@@ -124,6 +124,7 @@ internal static class LocalSeeder
         if (sales is { } rulesRoot) await SeedLearningRules(sp, rulesRoot, ct);
         if (sales is { } reserveRoot) await SeedReserve(sp, reserveRoot, ct);
         await SeedPlans(sp, ct);
+        if (sales is { } assessmentRoot) await SeedAssessments(sp, assessmentRoot, ct);
         if (sales is { } veteransRoot) await SeedVeterans(sp, veteransRoot, ct);
         await SeedVeteranSources(sp.GetRequiredService<VeteransDbContext>(), ct);
         await SeedControl(sp, ct);
@@ -505,6 +506,15 @@ internal static class LocalSeeder
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>Оцінка 360 на вигаданих даних (власник сесій — адміністратор навчання).</summary>
+    private static async Task SeedAssessments(IServiceProvider sp, Guid department, CancellationToken ct)
+    {
+        var users = await sp.GetRequiredService<AccessDbContext>().Users.AsNoTracking().Where(u => u.KeycloakId == LearningAdminSubject || u.KeycloakId == EmployeeSubject)
+            .Select(u => new { u.KeycloakId, u.Id, u.EmployeeId }).ToListAsync(ct);
+        if (users.FirstOrDefault(u => u.KeycloakId == LearningAdminSubject) is { } admin)
+            await AssessmentSeed.Run(sp, department, admin.Id, users.FirstOrDefault(u => u.KeycloakId == EmployeeSubject)?.EmployeeId, ct);
+    }
+
     /// <summary>
     /// ІПР (Local, зріз 2 розвитку): активний вигаданий план резервіста з першої номінації сіду резерву — три цілі й дії всіх видів (курс — призначення
     /// <c>source = idp</c>, програма — запис <c>source = idp</c> або наявний запис, завдання, наставництво, проєкт; одне завдання виконано). Тексти вигадані
@@ -696,6 +706,7 @@ internal static class LocalSeeder
             await SeedLearning(sp, demo, ct, runJobs: false);
             if (await Id(LearningAdminSubject) is { } learningAdmin) await StandDemoSeed.SeedTrainingEvent(sp, demo, learningAdmin, ct);
             await SeedReserve(sp, demo, ct);
+            await SeedAssessments(sp, demo, ct);
             await SeedHrEvents(sp, demo, ct);
         }
         // Шапка кабінету показує дату імпорту за джерелами підрозділів: демо-джерело теж має запис про імпорт (лише коли демо-відділ є).

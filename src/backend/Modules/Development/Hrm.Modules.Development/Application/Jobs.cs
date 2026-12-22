@@ -111,6 +111,16 @@ internal sealed class DevelopmentJobs(
                 afterPlan = page[^1].Id;
             }
         }
+
+        // 6. Оціночні сесії (тогл development.assessment): звільнені зникають з незавершених сесій, підрозділ-знімок; строк минув — завершення; нагадування
+        //    тим, хто ще не відповів, за remind-days до кінця (раз на дату).
+        if (await toggles.IsEnabled(DevelopmentFeatureKeys.Assessment, ct))
+        {
+            var remind = await DevelopmentSettings.Bounded(settings, DevelopmentSettings.AssessmentRemindDays, DevelopmentSettings.DefaultAssessmentRemindDays, 0, 30, logger, ct);
+            var ids = await db.AssessmentSessions.AsNoTracking().Where(s => s.Status == AssessmentSessionStatuses.Draft || s.Status == AssessmentSessionStatuses.Active)
+                .OrderBy(s => s.Id).Select(s => s.Id).ToListAsync(ct);
+            foreach (var id in ids) done += await Each(id.ToString(), (w, c) => w.ReconcileAssessment(id, today, remind, c), ct);
+        }
         return done;
     }
 
@@ -275,6 +285,8 @@ internal sealed class DevelopmentJobs(
                 .Union(db.Nominations.AsNoTracking().Where(n => n.PersonId.CompareTo(after) > 0).Select(n => n.PersonId))
                 .Union(db.Nominations.AsNoTracking().Where(n => n.MentorPersonId != null && n.MentorPersonId.Value.CompareTo(after) > 0).Select(n => n.MentorPersonId!.Value))
                 .Union(db.Idps.AsNoTracking().Where(p => p.PersonId.CompareTo(after) > 0).Select(p => p.PersonId))
+                .Union(db.AssessmentSubjects.AsNoTracking().Where(x => x.PersonId.CompareTo(after) > 0).Select(x => x.PersonId))
+                .Union(db.AssessmentRaters.AsNoTracking().Where(r => r.PersonId.CompareTo(after) > 0).Select(r => r.PersonId))
                 .Distinct().OrderBy(p => p).Take(Batch).ToListAsync(ct);
             // Місце роботи всієї сторінки — одним викликом Org; до обробки йдуть лише ті, чий строк минув.
             var before = today.AddYears(-years);
@@ -318,7 +330,7 @@ internal sealed class DevelopmentJobs(
 /// <summary>Обробка одного елемента джобою (власний scope = власний <see cref="DevelopmentDbContext"/>).</summary>
 internal sealed class DevelopmentWorker(
     DevelopmentDbContext db, LearningPeople people, IAccessDirectory access, IFeatureToggles toggles, ISettings settings, IHrTrainingRequests hr, ILmsGateway gateway,
-    ProgramProgress progress, TimeProvider time, ILogger<DevelopmentWorker> logger)
+    ProgramProgress progress, AssessmentCloser assessments, TimeProvider time, ILogger<DevelopmentWorker> logger)
 {
     public async Task<bool> Reconcile(Guid personId, CancellationToken ct)
     {
@@ -492,6 +504,15 @@ internal sealed class DevelopmentWorker(
             db.Idps.RemoveRange(plans);
             db.Publish(new DevelopmentPlansPurged(planIds), time);
         }
+        // Оцінювання особи з анкетами й відповідями (каскад) і її участь як оцінювача в інших.
+        var assessed = await db.AssessmentSubjects.Where(x => x.PersonId == personId).ToListAsync(ct);
+        if (assessed.Count > 0)
+        {
+            db.AssessmentSubjects.RemoveRange(assessed);
+            db.Publish(new AssessmentsPurged([], assessed.Select(x => x.Id).ToList()), time);
+        }
+        var assessedIds = assessed.Select(x => x.Id).ToList();
+        db.AssessmentRaters.RemoveRange(await db.AssessmentRaters.Where(r => r.PersonId == personId && !assessedIds.Contains(r.SubjectId)).ToListAsync(ct));
         db.Completions.RemoveRange(await db.Completions.Where(c => c.PersonId == personId).ToListAsync(ct));
         db.LearnerLinks.RemoveRange(await db.LearnerLinks.Where(l => l.PersonId == personId).ToListAsync(ct));
         await RemoveAssignments(ids, ct);
@@ -589,6 +610,44 @@ internal sealed class DevelopmentWorker(
         return true;
     }
 
+    /// <summary>
+    /// Незавершена сесія: звільнені (дані Org є, активних відносин немає) — без оцінювання й без незаповнених анкет; підрозділ-знімок оцінюваного; дата минула —
+    /// завершення; за <paramref name="remindDays"/> днів до кінця — <c>development.assessment-due</c> тим, хто не відповів.
+    /// </summary>
+    public async Task<bool> ReconcileAssessment(Guid id, DateOnly today, int remindDays, CancellationToken ct)
+    {
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            if (!await AssessmentCloser.Lock(db, id, ct)) return false;
+            var s = await db.AssessmentSessions.FirstAsync(x => x.Id == id, ct);
+            if (!s.IsOpen) return false;
+            var subjects = await db.AssessmentSubjects.Where(x => x.SessionId == id).ToListAsync(ct);
+            var subjectIds = subjects.Select(x => x.Id).ToList();
+            var raters = await db.AssessmentRaters.Where(r => subjectIds.Contains(r.SubjectId) && r.Status == AssessmentRaterStatuses.Invited).ToListAsync(ct);
+            var placements = await people.Placements(subjects.Select(x => x.PersonId).Concat(raters.Select(r => r.PersonId)), ct);
+            bool Left(Guid person) => placements.GetValueOrDefault(person) is { Active: false };
+            var gone = subjects.Where(x => Left(x.PersonId)).ToList();
+            var goneIds = gone.Select(x => x.Id).ToHashSet();
+            foreach (var x in subjects.Where(x => !goneIds.Contains(x.Id)))
+                if (placements.GetValueOrDefault(x.PersonId)?.DepartmentId is { } d && d != x.DepartmentId) x.SetDepartment(d);
+            db.AssessmentRaters.RemoveRange(raters.Where(r => goneIds.Contains(r.SubjectId) || Left(r.PersonId)));
+            db.AssessmentSubjects.RemoveRange(gone);
+            if (s.IsActive && s.EndsOn >= today && s.EndsOn <= today.AddDays(remindDays) && s.RemindedFor != s.EndsOn)
+            {
+                var pending = raters.Where(r => !goneIds.Contains(r.SubjectId) && !Left(r.PersonId)).Select(r => r.PersonId);
+                foreach (var user in (await people.Users(pending, ct)).Values.Distinct()) db.Publish(new AssessmentDue(id, user, s.EndsOn), time);
+                s.Reminded();
+            }
+            var changed = db.ChangeTracker.HasChanges();
+            var close = s.IsActive && s.EndsOn < today;
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            if (!close) return changed;
+        }
+        await assessments.Close(id, null, ct);
+        return true;
+    }
+
     /// <summary>Запис на програму: усі обов'язкові пройдено після старту — <c>completed</c>; особа вже не працює — <c>cancelled</c> (<c>employment_ended</c>).</summary>
     public async Task<bool> ReconcileEnrolment(Guid id, DateOnly today, CancellationToken ct)
     {
@@ -665,6 +724,17 @@ internal sealed class DevelopmentWorker(
             // Закриті номінації з переглядами (каскад) — 3 роки після закриття (припущення, Q-183).
             var cutoff = now.AddYears(-DevelopmentSettings.ClosedNominationRetentionYears);
             db.Nominations.RemoveRange(await db.Nominations.Where(n => n.Status != NominationStatuses.Active && n.ClosedAt != null && n.ClosedAt < cutoff).Take(1000).ToListAsync(ct));
+        }, ct);
+        any |= await Purge("assessments", async () =>
+        {
+            // Завершені й скасовані сесії з відповідями (каскад) — строк після закриття (припущення, Q-181).
+            var years = await DevelopmentSettings.Bounded(settings, DevelopmentSettings.AssessmentRetentionYears, DevelopmentSettings.DefaultAssessmentRetentionYears, 1, 10, logger, ct);
+            var cutoff = now.AddYears(-years);
+            var old = await db.AssessmentSessions.Where(x => x.ClosedAt != null && x.ClosedAt < cutoff).Take(100).ToListAsync(ct);
+            if (old.Count == 0) return;
+            var ids = old.Select(x => x.Id).ToList();
+            db.Publish(new AssessmentsPurged(ids, await db.AssessmentSubjects.Where(x => ids.Contains(x.SessionId)).Select(x => x.Id).ToListAsync(ct)), time);
+            db.AssessmentSessions.RemoveRange(old);
         }, ct);
         return any;
     }

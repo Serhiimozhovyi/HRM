@@ -26,6 +26,12 @@ public static class DevelopmentActionKinds
 
     /// <summary>Перегляд ІПР наближається (власнику плану, а плану без власника з доступом — тримачам області; заголовок — лише підрозділ, без ПІБ і назви плану).</summary>
     public const string IdpReview = "development.idp-review";
+
+    /// <summary>Незаповнені анкети оцінювання (одна дія на сесію; без ПІБ).</summary>
+    public const string Assessment = "development.assessment";
+
+    /// <summary>Сесію завершено, але не всім написано висновок і відкрито результат (автору сесії; без ПІБ).</summary>
+    public const string AssessmentRelease = "development.assessment-release";
 }
 
 /// <summary>Вхідні дії Development: запити на навчання й увага до LMS. Без ПІБ, назв курсів і оцінок.</summary>
@@ -120,7 +126,41 @@ internal sealed class DevelopmentActionSource(
             var part = await IdpReviews(today, max, ct);
             if (part.Total > 0) parts.Add(part);
         }
+        if (await toggles.IsEnabled(DevelopmentFeatureKeys.Assessment, ct))
+        {
+            var part = await Assessments(today, max, ct);
+            if (part.Total > 0) parts.Add(part);
+        }
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
+    }
+
+    /// <summary>Оцінка 360: кожному — незаповнені анкети активних сесій; автору завершеної сесії — люди області, яким ще не відкрито результат.</summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> Assessments(DateOnly today, int max, CancellationToken ct)
+    {
+        var items = new List<PendingAction>();
+        if (access.Employee is { } me)
+        {
+            var mine = await db.AssessmentRaters.AsNoTracking().Where(r => r.PersonId == me && r.Status == AssessmentRaterStatuses.Invited)
+                .Join(db.AssessmentSubjects, r => r.SubjectId, x => x.Id, (r, x) => x.SessionId)
+                .Join(db.AssessmentSessions.Where(s => s.Status == AssessmentSessionStatuses.Active), id => id, s => s.Id, (_, s) => new { s.Id, s.EndsOn })
+                .GroupBy(s => new { s.Id, s.EndsOn }).Select(g => new { g.Key.Id, g.Key.EndsOn, Count = g.Count() }).ToListAsync(ct);
+            items.AddRange(mine.Select(s => new PendingAction($"{DevelopmentActionKinds.Assessment}:{s.Id}", Module, DevelopmentActionKinds.Assessment,
+                $"Заповніть анкети оцінювання: {s.Count}", "Оцінка 360", null, s.EndsOn, s.EndsOn < today, "/me/assessments")));
+        }
+        if (user.Has(DevelopmentPermissionCodes.AssessmentManage))
+        {
+            var userId = user.UserId!.Value;
+            var selves = (await access.Selves(ct)).ToList();
+            var scope = await access.AssessmentManage(ct);
+            var ids = scope.DepartmentIds.ToList();
+            var all = scope.Unrestricted;
+            var waiting = await db.AssessmentSubjects.AsNoTracking().Where(x => x.ReleasedAt == null && !selves.Contains(x.PersonId) && (all || ids.Contains(x.DepartmentId)))
+                .Join(db.AssessmentSessions.Where(s => s.Status == AssessmentSessionStatuses.Closed && s.OwnerUserId == userId), x => x.SessionId, s => s.Id, (_, s) => new { s.Id })
+                .GroupBy(s => s.Id).Select(g => new { Id = g.Key, Count = g.Count() }).ToListAsync(ct);
+            items.AddRange(waiting.Select(s => new PendingAction($"{DevelopmentActionKinds.AssessmentRelease}:{s.Id}", Module, DevelopmentActionKinds.AssessmentRelease,
+                $"Результати оцінювання чекають висновку: {s.Count}", "Оцінка 360", null, null, false, $"/development/assessments/{s.Id}")));
+        }
+        return (PendingActionOrder.Sort(items).Take(max).ToList(), items.Count, items.Count(i => i.Overdue));
     }
 
     /// <summary>
@@ -208,6 +248,23 @@ internal sealed class DevelopmentActionSource(
 /// <summary>Дані для листів: назва курсу, дедлайн, підрозділ; кількості для дайджесту. Без ПІБ.</summary>
 internal sealed class LearningNoticeDirectory(DevelopmentDbContext db, IEmploymentFacts facts, IAccessDirectory access, TimeProvider time) : ILearningNoticeDirectory
 {
+    public async Task<AssessmentInvitationNotice?> AssessmentInvitation(Guid sessionId, Guid userId, CancellationToken ct = default)
+    {
+        var s = await db.AssessmentSessions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == sessionId && x.Status == AssessmentSessionStatuses.Active, ct);
+        if (s is null) return null;
+        var persons = await db.AssessmentRaters.AsNoTracking().Where(r => r.Status == AssessmentRaterStatuses.Invited)
+            .Join(db.AssessmentSubjects.Where(x => x.SessionId == sessionId), r => r.SubjectId, x => x.Id, (r, _) => r.PersonId).ToListAsync(ct);
+        var accounts = await access.FindUsersByEmployees(persons.Distinct().ToList(), ct);
+        var pending = persons.Count(p => accounts.TryGetValue(p, out var u) && u == userId);
+        return pending == 0 ? null : new AssessmentInvitationNotice(sessionId, pending, s.EndsOn);
+    }
+
+    public async Task<Guid?> AssessmentResultUser(Guid subjectId, CancellationToken ct = default)
+    {
+        var person = await db.AssessmentSubjects.AsNoTracking().Where(x => x.Id == subjectId && x.ReleasedAt != null).Select(x => (Guid?)x.PersonId).FirstOrDefaultAsync(ct);
+        return person is { } p ? await access.FindUserByEmployee(p, ct) : null;
+    }
+
     public async Task<LearningPlanNotice?> Plan(Guid idpId, CancellationToken ct = default)
     {
         var p = await db.Idps.AsNoTracking().FirstOrDefaultAsync(x => x.Id == idpId, ct);

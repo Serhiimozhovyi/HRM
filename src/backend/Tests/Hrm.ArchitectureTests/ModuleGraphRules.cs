@@ -341,7 +341,8 @@ public class ModuleGraphRules
             .Where(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Length > 0).ToList();
         events.SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
             .Select(a => a.Name).Order().ToList()
-            .ShouldBe(["development.assigned", "development.due-soon", "development.idp-activated", "development.idp-review-due", "development.idp-updated", "development.overdue",
+            .ShouldBe(["development.assessment-due", "development.assessment-released", "development.assessment-requested", "development.assessments-purged",
+                "development.assigned", "development.due-soon", "development.idp-activated", "development.idp-review-due", "development.idp-updated", "development.overdue",
                 "development.plans-purged", "development.program-assigned", "development.purged", "development.request-received", "development.team-digest"]);
         var allowed = new HashSet<string> { "Kind", "Week" };
         foreach (var e in events)

@@ -14269,6 +14269,1033 @@
         }
       }
     },
+    "/api/v1/development/assessments/models": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "operationId": "listCompetencyModels",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompetencyModelListDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Чернетка моделі; лише область «все» (403). Коди: title_invalid, model_invalid (422).",
+        "operationId": "createCompetencyModel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompetencyModelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompetencyModelDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/models/{id}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Коди: model_not_found (404).",
+        "operationId": "getCompetencyModel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompetencyModelDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Уся модель одним PUT, лише чернетка. Коди: model_not_found (404), title_invalid, model_invalid (422), model_locked (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.",
+        "operationId": "updateCompetencyModel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompetencyModelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompetencyModelDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/models/{id}/activate": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Чернетка → чинна. Коди: model_not_found (404), model_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.",
+        "operationId": "activateCompetencyModel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompetencyModelDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/models/{id}/archive": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Нові сесії модель не обирають, наявні її зберігають. Коди: model_not_found (404), model_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.",
+        "operationId": "archiveCompetencyModel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompetencyModelDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/models/{id}/copy": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Нова чернетка з тим самим змістом. Коди: model_not_found (404).",
+        "operationId": "copyCompetencyModel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompetencyModelDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/sessions": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Власні сесії й ті, де є працівники області. Коди: validation (422).",
+        "operationId": "listAssessmentSessions",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentSessionListDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Коди: title_invalid, assessment_roles_invalid, assessment_dates_invalid, model_not_active (422).",
+        "operationId": "createAssessmentSession",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentSessionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/sessions/{id}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Лише оцінювані області, без самого користувача. Коди: assessment_session_not_found (404).",
+        "operationId": "getAssessmentSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentSessionDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Автор або область «все» (інакше 403). Після запуску — лише назва й дата. Коди: assessment_session_not_found (404); title_invalid, assessment_roles_invalid, assessment_dates_invalid, model_not_active (422); assessment_locked, assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.",
+        "operationId": "updateAssessmentSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentSessionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/sessions/{id}/subjects": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Працівники області (не сам користувач); самооцінка й керівник додаються одразу. Коди: assessment_session_not_found, person_not_found (404); validation, assessment_too_many (422); assessment_status_invalid (409).",
+        "operationId": "addAssessmentSubjects",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentSubjectsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/sessions/{id}/activate": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Запуск збору й запрошення оцінювачам. Коди: assessment_empty, assessment_raters_missing (з subjects), assessment_dates_invalid (422); assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.",
+        "operationId": "activateAssessmentSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/sessions/{id}/close": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Завершення збору й підрахунок результатів. Коди: assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.",
+        "operationId": "closeAssessmentSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/sessions/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Скасування: зібрані відповіді видаляються. Коди: assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.",
+        "operationId": "cancelAssessmentSession",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/subjects/{id}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Оцінювачі, хто відповів; після завершення — результат, коментарі, висновок. Коди: assessment_not_found (404), access_log_unavailable (503). Чужа область, власне оцінювання й відсутнє — однаковий 404.",
+        "operationId": "getAssessmentSubject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/subjects/{id}/rater-options": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Без q — керівник, підлеглі й колеги підрозділу з підказаною роллю; з q — пошук працівників області. Коди: assessment_not_found (404). Чужа область, власне оцінювання й відсутнє — однаковий 404.",
+        "operationId": "listAssessmentRaterOptions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentRaterOptionsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/subjects/{id}/raters": {
+      "put": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Увесь перелік. Коди: assessment_not_found, person_not_found (404); assessment_raters_invalid (422); assessment_rater_locked (уже відповів чи відмовився), assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency. Чужа область, власне оцінювання й відсутнє — однаковий 404.",
+        "operationId": "setAssessmentRaters",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentRatersBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/subjects/{id}/remove": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Прибрати людину до завершення сесії разом із зібраними відповідями. Коди: assessment_not_found (404), assessment_status_invalid (409). version обов'язкова (422 version_required), застаріла — 409 concurrency.",
+        "operationId": "removeAssessmentSubject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/subjects/{id}/conclusion": {
+      "put": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Висновок HR (шифр) після завершення. Коди: assessment_not_found (404), conclusion_invalid (422), assessment_status_invalid, assessment_released (409). version обов'язкова (422 version_required), застаріла — 409 concurrency. Чужа область, власне оцінювання й відсутнє — однаковий 404.",
+        "operationId": "setAssessmentConclusion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentConclusionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/subjects/{id}/release": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Відкрити результат працівнику з повідомленням. Коди: assessment_not_found (404), conclusion_required (422), assessment_status_invalid, assessment_released (409). version обов'язкова (422 version_required), застаріла — 409 concurrency. Чужа область, власне оцінювання й відсутнє — однаковий 404.",
+        "operationId": "releaseAssessmentResult",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LearningVersionBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/team": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Результати завершених сесій працівників області без себе; без зв'язку з особою — порожньо. Коди: department_not_found (404), access_log_unavailable (503).",
+        "operationId": "listTeamAssessments",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentTeamPageDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/team/{id}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Оцінки за групами й висновок, без коментарів і переліку оцінювачів. Коди: assessment_not_found (404), access_log_unavailable (503). Чужа область, власне оцінювання й відсутнє — однаковий 404.",
+        "operationId": "getTeamAssessment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentTeamCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/me/assessments": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Анкети активних сесій і відкриті мені результати. Без зв'язку з особою — linked = false.",
+        "operationId": "getMyAssessments",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAssessmentsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/me/assessments/tasks/{taskId}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Коди: assessment_not_found (404), assessment_closed (409).",
+        "operationId": "getMyAssessmentForm",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAssessmentFormDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/me/assessments/answers": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Одна відповідь на анкету, змінити її не можна. Коди: assessment_not_found (404); assessment_scores_incomplete, assessment_score_invalid, assessment_comment_invalid (422); assessment_answered, assessment_closed, concurrency (409); assessment_not_saved (503, можна повторити).",
+        "operationId": "submitMyAssessment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentAnswerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/development/me/assessments/decline": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Відмова: «не працюю з цією людиною». Коди: assessment_not_found (404), assessment_self_decline (422), assessment_answered, assessment_closed (409).",
+        "operationId": "declineMyAssessment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentTaskBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/development/me/assessments/results/{id}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Лише відкритий HR результат. Коди: assessment_not_found (404).",
+        "operationId": "getMyAssessmentResult",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAssessmentResultDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/development/lms/import": {
       "post": {
         "tags": [
@@ -19739,6 +20766,927 @@
           }
         }
       },
+      "AssessmentAnswerBody": {
+        "required": [
+          "taskId",
+          "scores",
+          "strengths",
+          "growth"
+        ],
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scores": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AssessmentScoreBody"
+            }
+          },
+          "strengths": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "growth": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AssessmentCardDto": {
+        "required": [
+          "id",
+          "sessionId",
+          "sessionTitle",
+          "sessionStatus",
+          "endsOn",
+          "roles",
+          "minGroup",
+          "person",
+          "raters",
+          "progress",
+          "result",
+          "comments",
+          "conclusion",
+          "releasedAt",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionTitle": {
+            "type": "string"
+          },
+          "sessionStatus": {
+            "type": "string"
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "person": {
+            "$ref": "#/components/schemas/AssessmentPersonDto"
+          },
+          "raters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentRaterDto"
+            }
+          },
+          "progress": {
+            "$ref": "#/components/schemas/AssessmentProgressDto"
+          },
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AssessmentResultDto"
+              }
+            ]
+          },
+          "comments": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AssessmentCommentsDto"
+              }
+            ]
+          },
+          "conclusion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "releasedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "AssessmentCommentsDto": {
+        "required": [
+          "named",
+          "strengths",
+          "growth"
+        ],
+        "type": "object",
+        "properties": {
+          "named": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentNamedCommentDto"
+            }
+          },
+          "strengths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "growth": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "AssessmentCompetencyResultDto": {
+        "required": [
+          "id",
+          "category",
+          "title",
+          "description",
+          "scores",
+          "overall"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentGroupScoreDto"
+            }
+          },
+          "overall": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "AssessmentConclusionBody": {
+        "required": [
+          "conclusion",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "conclusion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "AssessmentGroupScoreDto": {
+        "required": [
+          "group",
+          "score"
+        ],
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "score": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "AssessmentNamedCommentDto": {
+        "required": [
+          "role",
+          "strengths",
+          "growth"
+        ],
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "strengths": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "growth": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AssessmentPersonDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "positionName",
+          "departmentName"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AssessmentProgressDto": {
+        "required": [
+          "submitted",
+          "total",
+          "declined"
+        ],
+        "type": "object",
+        "properties": {
+          "submitted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "declined": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "AssessmentRaterBody": {
+        "required": [
+          "personId",
+          "role"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AssessmentRaterDto": {
+        "required": [
+          "person",
+          "role",
+          "status",
+          "hasAccount"
+        ],
+        "type": "object",
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/AssessmentPersonDto"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "hasAccount": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AssessmentRaterOptionDto": {
+        "required": [
+          "person",
+          "suggestedRole"
+        ],
+        "type": "object",
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/AssessmentPersonDto"
+          },
+          "suggestedRole": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AssessmentRaterOptionsDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentRaterOptionDto"
+            }
+          }
+        }
+      },
+      "AssessmentRatersBody": {
+        "required": [
+          "raters",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "raters": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AssessmentRaterBody"
+            }
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "AssessmentResultDto": {
+        "required": [
+          "scale",
+          "competencies",
+          "groups",
+          "average",
+          "withheld"
+        ],
+        "type": "object",
+        "properties": {
+          "scale": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "competencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentCompetencyResultDto"
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentGroupScoreDto"
+            }
+          },
+          "average": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "withheld": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AssessmentScoreBody": {
+        "required": [
+          "competencyId",
+          "score"
+        ],
+        "type": "object",
+        "properties": {
+          "competencyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "score": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "AssessmentSessionBody": {
+        "required": [
+          "title",
+          "modelId",
+          "roles",
+          "endsOn",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modelId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "roles": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "endsOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "AssessmentSessionDto": {
+        "required": [
+          "id",
+          "title",
+          "modelId",
+          "modelTitle",
+          "modelIsSample",
+          "roles",
+          "endsOn",
+          "status",
+          "ownerName",
+          "canManage",
+          "minGroup",
+          "activatedAt",
+          "closedAt",
+          "subjects",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "modelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "modelTitle": {
+            "type": "string"
+          },
+          "modelIsSample": {
+            "type": "boolean"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "activatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "closedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentSubjectRowDto"
+            }
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "AssessmentSessionListDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentSessionSummaryDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AssessmentSessionSummaryDto": {
+        "required": [
+          "id",
+          "title",
+          "modelId",
+          "modelTitle",
+          "modelIsSample",
+          "roles",
+          "endsOn",
+          "status",
+          "ownerName",
+          "subjects",
+          "progress"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "modelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "modelTitle": {
+            "type": "string"
+          },
+          "modelIsSample": {
+            "type": "boolean"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "ownerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subjects": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/AssessmentProgressDto"
+          }
+        }
+      },
+      "AssessmentSubjectRowDto": {
+        "required": [
+          "id",
+          "person",
+          "progress",
+          "hasConclusion",
+          "releasedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "person": {
+            "$ref": "#/components/schemas/AssessmentPersonDto"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/AssessmentProgressDto"
+          },
+          "hasConclusion": {
+            "type": "boolean"
+          },
+          "releasedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "AssessmentSubjectsBody": {
+        "required": [
+          "personIds"
+        ],
+        "type": "object",
+        "properties": {
+          "personIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "AssessmentTaskBody": {
+        "required": [
+          "taskId"
+        ],
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AssessmentTeamCardDto": {
+        "required": [
+          "id",
+          "person",
+          "sessionTitle",
+          "closedAt",
+          "result",
+          "conclusion",
+          "released"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "person": {
+            "$ref": "#/components/schemas/AssessmentPersonDto"
+          },
+          "sessionTitle": {
+            "type": "string"
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "result": {
+            "$ref": "#/components/schemas/AssessmentResultDto"
+          },
+          "conclusion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "released": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AssessmentTeamPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentTeamRowDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AssessmentTeamRowDto": {
+        "required": [
+          "id",
+          "person",
+          "sessionTitle",
+          "closedAt",
+          "average",
+          "levels",
+          "released"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "person": {
+            "$ref": "#/components/schemas/AssessmentPersonDto"
+          },
+          "sessionTitle": {
+            "type": "string"
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "average": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "levels": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "released": {
+            "type": "boolean"
+          }
+        }
+      },
       "AssignMentorRequest": {
         "required": [
           "mentorUserId"
@@ -21816,6 +23764,250 @@
         "properties": {
           "text": {
             "type": "string"
+          }
+        }
+      },
+      "CompetencyBody": {
+        "required": [
+          "category",
+          "title",
+          "description",
+          "indicators"
+        ],
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "indicators": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CompetencyDto": {
+        "required": [
+          "id",
+          "category",
+          "title",
+          "description",
+          "indicators"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "indicators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CompetencyModelBody": {
+        "required": [
+          "title",
+          "description",
+          "scale",
+          "competencies",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scale": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "competencies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CompetencyBody"
+            }
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "CompetencyModelDto": {
+        "required": [
+          "id",
+          "title",
+          "description",
+          "status",
+          "isSample",
+          "scale",
+          "competencies",
+          "canManage",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "isSample": {
+            "type": "boolean"
+          },
+          "scale": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "competencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompetencyDto"
+            }
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "CompetencyModelListDto": {
+        "required": [
+          "items",
+          "canManage"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompetencyModelSummaryDto"
+            }
+          },
+          "canManage": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CompetencyModelSummaryDto": {
+        "required": [
+          "id",
+          "title",
+          "status",
+          "isSample",
+          "competencies",
+          "levels"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "isSample": {
+            "type": "boolean"
+          },
+          "competencies": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "levels": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -35093,6 +37285,152 @@
           }
         }
       },
+      "MyAssessmentFormDto": {
+        "required": [
+          "task",
+          "scale",
+          "competencies",
+          "minGroup"
+        ],
+        "type": "object",
+        "properties": {
+          "task": {
+            "$ref": "#/components/schemas/MyAssessmentTaskDto"
+          },
+          "scale": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "competencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompetencyDto"
+            }
+          },
+          "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "MyAssessmentResultDto": {
+        "required": [
+          "id",
+          "sessionTitle",
+          "releasedAt",
+          "result",
+          "conclusion"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionTitle": {
+            "type": "string"
+          },
+          "releasedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "result": {
+            "$ref": "#/components/schemas/AssessmentResultDto"
+          },
+          "conclusion": {
+            "type": "string"
+          }
+        }
+      },
+      "MyAssessmentResultRowDto": {
+        "required": [
+          "id",
+          "sessionTitle",
+          "releasedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionTitle": {
+            "type": "string"
+          },
+          "releasedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MyAssessmentsDto": {
+        "required": [
+          "linked",
+          "tasks",
+          "results"
+        ],
+        "type": "object",
+        "properties": {
+          "linked": {
+            "type": "boolean"
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyAssessmentTaskDto"
+            }
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyAssessmentResultRowDto"
+            }
+          }
+        }
+      },
+      "MyAssessmentTaskDto": {
+        "required": [
+          "id",
+          "sessionTitle",
+          "person",
+          "role",
+          "anonymous",
+          "endsOn",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sessionTitle": {
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/AssessmentPersonDto"
+          },
+          "role": {
+            "type": "string"
+          },
+          "anonymous": {
+            "type": "boolean"
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "MyBookingDto": {
         "required": [
           "id",
@@ -38898,6 +41236,36 @@
           }
         }
       },
+      "ReserveAssessmentDto": {
+        "required": [
+          "closedOn",
+          "average",
+          "levels"
+        ],
+        "type": "object",
+        "properties": {
+          "closedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "average": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "levels": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "ReserveCloseBody": {
         "required": [
           "comment",
@@ -39582,7 +41950,8 @@
           "idp",
           "lastReviewOn",
           "nextReviewOn",
-          "reviewOverdue"
+          "reviewOverdue",
+          "assessment"
         ],
         "type": "object",
         "properties": {
@@ -39629,6 +41998,16 @@
           },
           "reviewOverdue": {
             "type": "boolean"
+          },
+          "assessment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReserveAssessmentDto"
+              }
+            ]
           }
         }
       },

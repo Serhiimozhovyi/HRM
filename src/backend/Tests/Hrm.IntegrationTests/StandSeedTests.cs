@@ -297,6 +297,11 @@ public sealed class StandSeedLocalSeederTests() : StandSeedTestsBase(true)
         await RunLocalSeeder();
         (await Scalar("select count(*) from org.department where ext_ref = 'DEMO'")).ShouldBe(1);
         (await Scalar("select count(*) from onboard.checklist_template t join org.department d on d.id = t.department_id where d.ext_ref = 'DEMO' and t.active and t.process = 'onboarding' and t.position_id is null")).ShouldBe(1);
+        // Оцінка 360: одна тестова модель, завершена сесія з відкритим результатом входу employee (шифротекст) і сесія, що триває.
+        (await Scalar("select count(*) from develop.competency_model where is_sample and status = 'active'")).ShouldBe(1);
+        (await Scalar("select count(distinct status) from develop.assessment_session")).ShouldBe(2);
+        (await Scalar(@"select count(*) from develop.assessment_subject x join access.""user"" u on u.employee_id = x.person_id where x.released_at is not null and x.overall is not null")).ShouldBe(1);
+        (await Scalar("select count(*) from develop.assessment_answer where payload not like '%Вигаданий%'")).ShouldBe(9);
         (await Scalar("select count(*) from onboard.onboarding_case where newcomer_name in ('Іваненко Тест Вигаданий', 'Новачок Вигаданий', 'Працівенко Тест')")).ShouldBe(3);
         (await Scalar("select count(*) from recruit.candidate where full_name like 'Етапенко %'")).ShouldBeGreaterThan(5);
         await DemoAiResultsSeeded();

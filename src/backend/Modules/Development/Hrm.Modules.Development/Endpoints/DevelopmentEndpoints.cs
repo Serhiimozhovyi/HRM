@@ -209,6 +209,7 @@ internal static class DevelopmentEndpoints
         MapProgramsAndRules(g);
         MapReserve(g);
         MapPlans(g);
+        g.MapAssessments();
 
         // ---- LMS ----
         var lms = g.MapGroup("/lms");
