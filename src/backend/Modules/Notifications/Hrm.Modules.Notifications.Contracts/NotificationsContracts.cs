@@ -199,6 +199,12 @@ public static class VeteranTemplateCodes
 /// Шаблони алертів HR-метрик (Reports, PR 2; лише в застосунку): по одному на правило. Модель — білий список без ПІБ і сум: назви підприємства й підрозділу,
 /// код функції, числа (відсотки чи кількість), місяць, посилання.
 /// </summary>
+public static class CompensationTemplateCodes
+{
+    /// <summary>Надіслано «Вашу загальну винагороду» (лише в застосунку): рік і посилання, без сум.</summary>
+    public const string RewardSent = "compensation.reward-sent";
+}
+
 public static class ReportsTemplateCodes
 {
     public const string Prefix = "reports.";

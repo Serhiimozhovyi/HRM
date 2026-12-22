@@ -20,6 +20,8 @@ public sealed class CompensationDbContext(DbContextOptions<CompensationDbContext
     public DbSet<PayrollImport> PayrollImports => Set<PayrollImport>();
     public DbSet<PayrollReport> PayrollReports => Set<PayrollReport>();
 
+    public DbSet<RewardStatement> RewardStatements => Set<RewardStatement>();
+
     /// <summary>Одна чернетка звіту ФОП на (місяць, підприємство).</summary>
     public const string PayrollDraftIndex = "ux_payroll_report_draft";
 
@@ -76,6 +78,15 @@ public sealed class CompensationDbContext(DbContextOptions<CompensationDbContext
             b.Property(x => x.Source).HasMaxLength(64);
             b.Property(x => x.Errors).HasColumnType("jsonb");
             b.HasIndex(x => x.StartedAt);
+        });
+        modelBuilder.Entity<RewardStatement>(b =>
+        {
+            b.ToTable("reward_statement");
+            b.Ignore(x => x.Figures);
+            b.Property(x => x.MonthlySalary).HasPrecision(12, 2);
+            b.Property(x => x.SalaryTotal).HasPrecision(14, 2);
+            b.HasIndex(x => new { x.EmploymentId, x.Year }).IsUnique();
+            b.HasIndex(x => x.PersonId);
         });
         modelBuilder.Entity<PayrollReport>(b =>
         {

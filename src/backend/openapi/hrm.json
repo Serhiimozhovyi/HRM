@@ -21530,6 +21530,279 @@
         }
       }
     },
+    "/api/v1/compensation/rewards": {
+      "get": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Працівники з окладом у знімках року: ПІБ, підрозділ, посада, коли надіслано й переглянуто. Сум немає. state: sent, unsent. Область — comp.salary.read; кожен показ — у журналі доступу.",
+        "operationId": "listRewards",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardRowPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/rewards/search": {
+      "post": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Те саме, що listRewards, за частиною ПІБ (від 2 символів, до 50 людей). ПІБ — у тілі, а не в адресі.",
+        "operationId": "searchRewards",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRewardsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardRowPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/rewards/{employmentId}": {
+      "get": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Що отримає працівник за нинішніми даними й що вже надіслано. Поза областю чи без окладу за рік — 404 reward_not_found.",
+        "operationId": "previewReward",
+        "parameters": [
+          {
+            "name": "employmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardPreviewDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/rewards/send": {
+      "post": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Надсилає повідомлення вибраним (до 200). Уже надіслане замінюється новими цифрами. Без окладу за рік — пропущено. Хоч один поза областю — 404 і не надіслано нікому. 409 reward_conflict — одночасне надсилання.",
+        "operationId": "sendRewards",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendRewardsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendRewardsResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/me/rewards": {
+      "get": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Надіслані мені повідомлення про винагороду за роками, без сум. Без зв'язку з особою — порожньо.",
+        "operationId": "listMyRewards",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyRewardDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/me/rewards/{id}/open": {
+      "post": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Моє повідомлення із сумами; перший перегляд запам'ятовується. Чуже — 404 reward_not_found.",
+        "operationId": "openMyReward",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyRewardDetailsDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/compensation/salary-ranges/imports": {
       "post": {
         "tags": [
@@ -44617,6 +44890,78 @@
           }
         }
       },
+      "MyRewardDetailsDto": {
+        "required": [
+          "id",
+          "year",
+          "positionName",
+          "departmentName",
+          "sentAt",
+          "figures"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/RewardFiguresDto"
+          }
+        }
+      },
+      "MyRewardDto": {
+        "required": [
+          "id",
+          "year",
+          "sentAt",
+          "openedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "openedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "NewcomerRowDto": {
         "required": [
           "caseId",
@@ -50749,6 +51094,174 @@
           }
         }
       },
+      "RewardFiguresDto": {
+        "required": [
+          "monthlySalary",
+          "salaryTotal",
+          "months",
+          "courses",
+          "learningMinutes",
+          "missing"
+        ],
+        "type": "object",
+        "properties": {
+          "monthlySalary": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "salaryTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "months": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "courses": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "learningMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RewardPreviewDto": {
+        "required": [
+          "employee",
+          "year",
+          "current",
+          "sent"
+        ],
+        "type": "object",
+        "properties": {
+          "employee": {
+            "$ref": "#/components/schemas/RewardRowDto"
+          },
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "current": {
+            "$ref": "#/components/schemas/RewardFiguresDto"
+          },
+          "sent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RewardFiguresDto"
+              }
+            ]
+          }
+        }
+      },
+      "RewardRowDto": {
+        "required": [
+          "employmentId",
+          "fullName",
+          "departmentName",
+          "positionName",
+          "sentAt",
+          "openedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "employmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "openedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "RewardRowPage": {
+        "required": [
+          "year",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RewardRowDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "RoleDto": {
         "required": [
           "code",
@@ -51518,6 +52031,29 @@
           }
         }
       },
+      "SearchRewardsRequest": {
+        "required": [
+          "year",
+          "query"
+        ],
+        "type": "object",
+        "properties": {
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "query": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "SectionFlagsDto": {
         "required": [
           "vacancies",
@@ -51715,6 +52251,58 @@
               "string"
             ],
             "format": "uint32"
+          }
+        }
+      },
+      "SendRewardsRequest": {
+        "required": [
+          "year",
+          "employmentIds"
+        ],
+        "type": "object",
+        "properties": {
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "employmentIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "SendRewardsResult": {
+        "required": [
+          "sent",
+          "skipped"
+        ],
+        "type": "object",
+        "properties": {
+          "sent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "skipped": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

@@ -1043,6 +1043,18 @@ export type { AnalyzePayrollReport$Params as AnalyzePayrollReport$Params } from 
 export { analyzePayrollReport as analyzePayrollReport } from './fn/compensation/analyze-payroll-report';
 export type { PublishPayrollReport$Params as PublishPayrollReport$Params } from './fn/compensation/publish-payroll-report';
 export { publishPayrollReport as publishPayrollReport } from './fn/compensation/publish-payroll-report';
+export type { ListRewards$Params as ListRewards$Params } from './fn/compensation/list-rewards';
+export { listRewards as listRewards } from './fn/compensation/list-rewards';
+export type { SearchRewards$Params as SearchRewards$Params } from './fn/compensation/search-rewards';
+export { searchRewards as searchRewards } from './fn/compensation/search-rewards';
+export type { PreviewReward$Params as PreviewReward$Params } from './fn/compensation/preview-reward';
+export { previewReward as previewReward } from './fn/compensation/preview-reward';
+export type { SendRewards$Params as SendRewards$Params } from './fn/compensation/send-rewards';
+export { sendRewards as sendRewards } from './fn/compensation/send-rewards';
+export type { ListMyRewards$Params as ListMyRewards$Params } from './fn/compensation/list-my-rewards';
+export { listMyRewards as listMyRewards } from './fn/compensation/list-my-rewards';
+export type { OpenMyReward$Params as OpenMyReward$Params } from './fn/compensation/open-my-reward';
+export { openMyReward as openMyReward } from './fn/compensation/open-my-reward';
 export type { ListSalaryRangeImports$Params as ListSalaryRangeImports$Params } from './fn/compensation/list-salary-range-imports';
 export { listSalaryRangeImports as listSalaryRangeImports } from './fn/compensation/list-salary-range-imports';
 export type { ImportSalaryRanges$Params as ImportSalaryRanges$Params } from './fn/compensation/import-salary-ranges';

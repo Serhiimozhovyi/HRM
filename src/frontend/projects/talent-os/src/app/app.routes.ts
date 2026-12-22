@@ -178,6 +178,17 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/veterans/veterans.routes').then((m) => m.VETERANS_ROUTES),
       },
       {
+        // «Ваша загальна винагорода» (БВ-10): C&B переглядає й надсилає.
+        path: 'compensation/rewards',
+        canActivate: [permissionGuard(PERMISSIONS.salaryRead)],
+        loadComponent: () => import('./modules/rewards/rewards-page').then((m) => m.RewardsPage),
+      },
+      {
+        // Моя винагорода: кожному, хто ввійшов; сервер віддає лише власну.
+        path: 'me/rewards',
+        loadComponent: () => import('./modules/rewards/my-rewards').then((m) => m.MyRewards),
+      },
+      {
         path: 'compensation/salary-ranges',
         canActivate: [anyPermissionGuard(PERMISSIONS.salaryRead, PERMISSIONS.compImport, PERMISSIONS.salaryStats)],
         loadComponent: () => import('./modules/compensation/salary-ranges-page').then((m) => m.SalaryRangesPage),

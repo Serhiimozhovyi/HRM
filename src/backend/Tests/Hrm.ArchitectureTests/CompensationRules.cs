@@ -33,7 +33,7 @@ public class CompensationRules
     {
         var edges = Compensation.GetReferencedAssemblies().Select(a => a.Name!).Where(n => n.StartsWith("Hrm.Modules.", StringComparison.Ordinal)).Order().ToList();
         edges.ShouldBe(["Hrm.Modules.AiTasks.Contracts", "Hrm.Modules.Audit.Contracts", "Hrm.Modules.Compensation.Contracts", "Hrm.Modules.Org.Contracts"]);
-        foreach (var module in Modules.All.Where(m => m.Name is not ("Compensation" or "Reports" or "HrAdmin")))
+        foreach (var module in Modules.All.Where(m => m.Name is not ("Compensation" or "Reports" or "HrAdmin" or "Development" or "Notifications")))
             module.Implementation.GetReferencedAssemblies().Select(a => a.Name!).ShouldNotContain("Hrm.Modules.Compensation.Contracts", module.Name);
     }
 
@@ -67,6 +67,17 @@ public class CompensationRules
     }
 
     [Fact]
+    public void Development_and_notifications_touch_only_the_reward_contracts()
+    {
+        // ADR-0034: Development віддає курси й хвилини через порт, Notifications чує подію без сум.
+        List<string> Used(Type module) => ReportsRules.ReferencedTypeNames(module.Assembly)
+            .Where(t => t.Namespace == "Hrm.Modules.Compensation.Contracts").Select(t => t.Name).Distinct().Order().ToList();
+        Used(typeof(Hrm.Modules.Development.DevelopmentModule)).ShouldBe(["ILearningYearSource", "LearningYear"]);
+        Used(typeof(Hrm.Modules.Notifications.NotificationsModule)).ShouldBeSubsetOf(["CompensationFeatureKeys", "RewardStatementSent"]);
+        typeof(Hrm.Modules.Compensation.Contracts.RewardStatementSent).GetProperties().Select(p => p.Name).Order().ToList().ShouldBe(["PersonId", "StatementId", "Version", "Year"]);
+    }
+
+    [Fact]
     public void Salary_amounts_are_sensitive_everywhere_and_never_printed()
     {
         var amounts = new (Type Type, string[] Properties)[]
@@ -76,6 +87,8 @@ public class CompensationRules
             (typeof(SalaryRangeRow), ["Min", "Mid", "Max"]),
             (typeof(SalaryRangeDto), ["Min", "Mid", "Max"]),
             (typeof(SalaryStatsCellDto), ["Mean", "Median", "Min", "Max"]),
+            (typeof(RewardStatement), ["MonthlySalary", "SalaryTotal"]),
+            (typeof(RewardFiguresDto), ["MonthlySalary", "SalaryTotal"]),
             (typeof(BelowSalaryRangeRowDto), ["FullName", "Salary", "RangeMin", "Difference"])
         };
         foreach (var (type, properties) in amounts)
@@ -156,7 +169,8 @@ public class CompensationRules
             .ShouldBe(["analyzePayrollReport", "buildPayrollReport", "getPayrollControl", "getPayrollImportTemplate", "getPayrollReport", "importPayroll", "listPayrollImports",
                 "listPayrollMonths", "listPayrollReports", "publishPayrollReport", "updatePayrollReportSummary"]);
         endpoints.Where(e => !Payroll(e)).Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName).Order().ToList()
-            .ShouldBe(["getSalaryRangeImportTemplate", "getSalaryStats", "importSalaryRanges", "listBelowSalaryRange", "listSalaryRangeImports", "listSalaryRanges"]);
+            .ShouldBe(["getSalaryRangeImportTemplate", "getSalaryStats", "importSalaryRanges", "listBelowSalaryRange", "listMyRewards", "listRewards", "listSalaryRangeImports", "listSalaryRanges",
+                "openMyReward", "previewReward", "searchRewards", "sendRewards"]);
         foreach (var e in endpoints)
         {
             var toggles = e.Metadata.GetOrderedMetadata<Hrm.Platform.Security.RequireFeatureMetadata>().Select(m => m.Key).ToList();
@@ -164,7 +178,17 @@ public class CompensationRules
             toggles.ShouldContain(Payroll(e) ? "comp.payroll" : "comp.salary", e.DisplayName);
             // Збережена відповідь ключа ідемпотентності містила б суми.
             if (Payroll(e)) e.Metadata.GetMetadata<IdempotencyMetadata>().ShouldBeNull(e.DisplayName);
-            e.Metadata.GetMetadata<Hrm.Platform.Security.RequirePermissionMetadata>()!.Permission.ShouldStartWith("comp.", Case.Sensitive, e.DisplayName);
+            var permission = e.Metadata.GetMetadata<Hrm.Platform.Security.RequirePermissionMetadata>()!.Permission;
+            var rewards = e.RoutePattern.RawText!.Contains("/rewards", StringComparison.Ordinal);
+            if (rewards)
+            {
+                toggles.ShouldContain("comp.rewards", e.DisplayName);
+                e.Metadata.GetMetadata<IdempotencyMetadata>().ShouldBeNull(e.DisplayName);
+            }
+            // Власна винагорода — лише вхід і зв'язок з особою; решта — дозволи comp.*.
+            if (e.RoutePattern.RawText!.StartsWith("/api/v1/compensation/me/rewards", StringComparison.Ordinal)) permission.ShouldBe("access.me.read", e.DisplayName);
+            else if (rewards) permission.ShouldBe("comp.salary.read", e.DisplayName);
+            else permission.ShouldStartWith("comp.", Case.Sensitive, e.DisplayName);
         }
         // Імпорт — multipart: Idempotency-Key на файлових ендпоінтах заборонено (ADR-0019); повтор безпечний — повна заміна джерела, dryRun.
         var import = endpoints.Single(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName == "importSalaryRanges");
