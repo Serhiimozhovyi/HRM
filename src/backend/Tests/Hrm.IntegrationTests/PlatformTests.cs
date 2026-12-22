@@ -189,6 +189,8 @@ public class PlatformTests(HrmFixture fx)
     {
         (await fx.Sql<int>("select count(*)::int as \"Value\" from access.role where is_system")).ShouldBe(16); // 9 базових + facilities + psych_lead + military_clerk + military_lead + learning_admin + veteran_coordinator + veteran_lead
         (await fx.Sql<int>("select count(*)::int as \"Value\" from notify.template where code = 'requisition.submitted'")).ShouldBe(2);
+        (await fx.Sql<int>("select count(*)::int as \"Value\" from notify.template where subject like '%Talent OS%' or body like '%Talent OS%'")).ShouldBe(0);
+        (await fx.Sql<int>("select count(*)::int as \"Value\" from notify.template where code = 'requisition.submitted' and subject like 'HRM AgriChain:%'")).ShouldBe(1);
         (await fx.Sql<int>("select count(*)::int as \"Value\" from settings.feature_toggle")).ShouldBeGreaterThanOrEqualTo(4);
         (await fx.Sql<int>("select count(*)::int as \"Value\" from access.role_permission rp join access.role r on r.id = rp.role_id where r.code = 'hr_admin' and rp.permission_code = 'recruiting.requisition.approve'")).ShouldBe(1);
     }

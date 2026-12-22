@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSign
 import { HttpErrorResponse } from '@angular/common/http';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningEventDto } from 'api';
-import { UiButton, UiDateInput, UiFormField, UiToastService } from 'ui';
+import { UiButton, UiDateInput, UiTimeInput, UiFormField, UiToastService } from 'ui';
 import { kyivDay, kyivIso, kyivTime } from './kyiv-time';
 
 export type EventChange = 'reschedule' | 'cancel';
@@ -10,7 +10,7 @@ export type EventChange = 'reschedule' | 'cancel';
 /** Перенесення (нові дата й час, необов'язкова причина) або скасування (обов'язкова причина) заходу; кому піде повідомлення — сказано до підтвердження. */
 @Component({
   selector: 'app-event-change',
-  imports: [TranslocoPipe, UiButton, UiDateInput, UiFormField],
+  imports: [TranslocoPipe, UiButton, UiDateInput, UiTimeInput, UiFormField],
   template: `
     <form class="form" (submit)="$event.preventDefault(); submit()" data-test="evc">
       <h3>{{ ('development.events.change.' + mode()) | transloco }}</h3>
@@ -21,10 +21,10 @@ export type EventChange = 'reschedule' | 'cancel';
             <ui-date-input [inputId]="fd.controlId" [value]="day()" (valueChange)="day.set($event)" data-test="evc-day" />
           </ui-form-field>
           <ui-form-field [label]="'development.events.f.from' | transloco" #ff>
-            <input [id]="ff.controlId" type="time" [value]="from()" (input)="from.set($any($event.target).value)" data-test="evc-from" />
+            <ui-time-input [inputId]="ff.controlId" [value]="from()" (valueChange)="from.set($event)" data-test="evc-from" />
           </ui-form-field>
           <ui-form-field [label]="'development.events.f.to' | transloco" #ft>
-            <input [id]="ft.controlId" type="time" [value]="to()" (input)="to.set($any($event.target).value)" data-test="evc-to" />
+            <ui-time-input [inputId]="ft.controlId" [value]="to()" (valueChange)="to.set($event)" data-test="evc-to" />
           </ui-form-field>
         </div>
       }

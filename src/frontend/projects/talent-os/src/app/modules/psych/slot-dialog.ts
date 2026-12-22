@@ -1,13 +1,13 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { PsychologyService } from 'api';
-import { UiButton, UiDialog, UiFormField, UiToastService, UiDateInput } from 'ui';
+import { UiButton, UiDialog, UiFormField, UiToastService, UiDateInput, UiTimeInput } from 'ui';
 import { FORMATS, PSYCH_STYLES, addDays, kyivInstant, kyivToday, num } from './psych-common';
 
 /** Створення слотів: разовий слот або тижневий шаблон на період (БВ-1; сценарій 4 TDD). */
 @Component({
   selector: 'app-slot-dialog',
-  imports: [UiDateInput, TranslocoPipe, UiDialog, UiButton, UiFormField],
+  imports: [UiDateInput, UiTimeInput, TranslocoPipe, UiDialog, UiButton, UiFormField],
   template: `
     <ui-dialog [title]="(mode() === 'pattern' ? 'psych.schedule.patternTitle' : 'psych.schedule.slotTitle') | transloco"
                [closeLabel]="'app.close' | transloco" (closed)="closed.emit()">
@@ -39,10 +39,10 @@ import { FORMATS, PSYCH_STYLES, addDays, kyivInstant, kyivToday, num } from './p
             <ui-date-input [inputId]="g1.controlId" [value]="from()" (valueChange)="from.set($event)" data-test="slot-date" />
           </ui-form-field>
           <ui-form-field #g2 [label]="'psych.schedule.start' | transloco" [required]="true">
-            <input [id]="g2.controlId" type="time" [value]="start()" (input)="start.set($any($event.target).value)" data-test="slot-start" />
+            <ui-time-input [inputId]="g2.controlId" [value]="start()" (valueChange)="start.set($event)" data-test="slot-start" />
           </ui-form-field>
           <ui-form-field #g3 [label]="'psych.schedule.end' | transloco" [required]="true">
-            <input [id]="g3.controlId" type="time" [value]="end()" (input)="end.set($any($event.target).value)" data-test="slot-end" />
+            <ui-time-input [inputId]="g3.controlId" [value]="end()" (valueChange)="end.set($event)" data-test="slot-end" />
           </ui-form-field>
         </div>
       }
