@@ -6,7 +6,7 @@ import {
   DevelopmentService, LearningEventDepartmentDto, LearningEventDto, LearningEventRescheduleDto, LearningEventFillDto, LearningEventParticipantDto, LearningEventParticipantsBody, LearningEventPersonHitDto,
   LearningNeedCalcDto, LearningTrainingTypeDto,
 } from 'api';
-import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput } from 'ui';
+import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput, UiTimeInput } from 'ui';
 import { EventChange, EventChangeForm } from './event-change';
 import { kyivDate, kyivDay, kyivIso, kyivTime } from './kyiv-time';
 import { AuthService } from '../../core/auth/auth.service';
@@ -36,7 +36,7 @@ interface Draft {
  */
 @Component({
   selector: 'app-training-events',
-  imports: [UiDateInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm],
+  imports: [UiDateInput, UiTimeInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm],
   template: `
     <ui-page-header [title]="'development.events.title' | transloco" [subtitle]="'development.events.subtitle' | transloco">
       <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
@@ -100,10 +100,10 @@ interface Draft {
               <ui-date-input [inputId]="fd.controlId" [value]="d.day" [disabled]="d.datesLocked" (valueChange)="patch({ day: $event })" data-test="ev-f-day" />
             </ui-form-field>
             <ui-form-field [label]="'development.events.f.from' | transloco" #ff>
-              <input [id]="ff.controlId" type="time" [value]="d.from" [disabled]="d.datesLocked" (input)="patch({ from: $any($event.target).value })" />
+              <ui-time-input [inputId]="ff.controlId" [value]="d.from" [disabled]="d.datesLocked" (valueChange)="patch({ from: $event })" />
             </ui-form-field>
             <ui-form-field [label]="'development.events.f.to' | transloco" #fto>
-              <input [id]="fto.controlId" type="time" [value]="d.to" [disabled]="d.datesLocked" (input)="patch({ to: $any($event.target).value })" />
+              <ui-time-input [inputId]="fto.controlId" [value]="d.to" [disabled]="d.datesLocked" (valueChange)="patch({ to: $event })" />
             </ui-form-field>
           </div>
           <div class="row">

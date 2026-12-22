@@ -528,9 +528,13 @@ public sealed class PsychReadService(
         var groups = await db.GroupEvents.AsNoTracking()
             .Where(e => e.EndsAt >= groupFrom && e.EndsAt < groupFrom.AddDays(notice) && db.GroupParticipants.Any(p => p.EventId == e.Id))
             .OrderBy(e => e.EndsAt).Take(500).ToListAsync(ct);
+        var rowIds = rows.Select(r => r.Id).ToList();
+        var topics = (await db.ConsultationTopics.AsNoTracking().Where(t => rowIds.Contains(t.ConsultationId))
+                .Join(db.Topics.AsNoTracking(), t => t.TopicCode, x => x.Code, (t, x) => new { t.ConsultationId, t.TopicCode, x.Sort }).ToListAsync(ct))
+            .GroupBy(t => t.ConsultationId).ToDictionary(g => g.Key, g => (string?)g.OrderBy(t => t.Sort).First().TopicCode);
         if (rows.Count > 0) await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.Consultation, rows.Select(r => r.Id), ct);
         if (cards.Count > 0) await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.Assessment, cards.Select(r => r.Id), ct);
-        return rows.Select(r => new PendingRetentionDto(r.Id, r.StaffId, r.HeldOn, r.HeldOn.AddYears(years), r.Status, r.TopicCode, r.StaffId == me.Id))
+        return rows.Select(r => new PendingRetentionDto(r.Id, r.StaffId, r.HeldOn, r.HeldOn.AddYears(years), r.Status, topics.GetValueOrDefault(r.Id), r.StaffId == me.Id))
             .Concat(cards.Select(a => new PendingRetentionDto(a.Id, a.StaffId, a.HeldOn, a.HeldOn.AddYears(years), a.Status, null, a.StaffId == me.Id,
                 AccessEntityTypes.Assessment, a.Code)))
             .Concat(groups.Select(e =>

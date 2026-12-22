@@ -22840,7 +22840,8 @@
           "status",
           "hasNotes",
           "isMine",
-          "version"
+          "version",
+          "topicCodes"
         ],
         "type": "object",
         "properties": {
@@ -22919,6 +22920,12 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "topicCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -22930,7 +22937,8 @@
           "veteranStage",
           "topicCode",
           "format",
-          "status"
+          "status",
+          "topicCodes"
         ],
         "type": "object",
         "properties": {
@@ -22962,6 +22970,12 @@
           },
           "status": {
             "type": "string"
+          },
+          "topicCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -23032,6 +23046,15 @@
             ],
             "format": "int64",
             "default": 0
+          },
+          "topicCodes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -45351,7 +45374,8 @@
       "TopicDto": {
         "required": [
           "code",
-          "title"
+          "title",
+          "active"
         ],
         "type": "object",
         "properties": {
@@ -45360,6 +45384,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "active": {
+            "type": "boolean"
           }
         }
       },
@@ -45676,6 +45703,15 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "topicCodes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

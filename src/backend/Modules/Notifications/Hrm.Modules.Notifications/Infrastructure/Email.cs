@@ -18,7 +18,7 @@ public sealed class SmtpOptions
     public string? User { get; set; }
     public string? Password { get; set; }
     public string From { get; set; } = "talent-os@localhost";
-    public string FromName { get; set; } = "Talent OS";
+    public string FromName { get; set; } = "HRM AgriChain";
 }
 
 public interface IEmailTransport
