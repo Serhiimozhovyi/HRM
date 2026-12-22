@@ -176,6 +176,46 @@ public sealed class TrainingEvent : Entity
     }
 
     public bool Open => Status == TrainingEventStatuses.Planned;
+
+    /// <summary>Ще може бути скасований або проведений: заплановано чи триває.</summary>
+    public bool Active => Status is TrainingEventStatuses.Planned or TrainingEventStatuses.InProgress;
+
+    /// <summary>Час початку настав: «заплановано» → «триває». False — перехід неможливий або ще рано.</summary>
+    public bool Start(DateTimeOffset now)
+    {
+        if (!Open || StartsAt > now) return false;
+        Status = TrainingEventStatuses.InProgress;
+        return true;
+    }
+
+    /// <summary>Перенесення: захід лишається «заплановано», версія нагадувань зростає, попередні дати — в історію. Null — захід уже не запланований.</summary>
+    public TrainingEventReschedule? Reschedule(DateTimeOffset startsAt, DateTimeOffset endsAt, decimal durationHours, string? reason, Guid by, DateTimeOffset now)
+    {
+        if (!Open) return null;
+        var history = new TrainingEventReschedule(Id, StartsAt, EndsAt, startsAt, endsAt, reason, by, now);
+        StartsAt = startsAt;
+        EndsAt = endsAt;
+        DurationHours = durationHours;
+        RescheduleCount++;
+        return history;
+    }
+
+    /// <summary>Скасування запланованого заходу або того, що триває. False — стан уже кінцевий.</summary>
+    public bool Cancel(string reason)
+    {
+        if (!Active) return false;
+        Status = TrainingEventStatuses.Cancelled;
+        CancelReason = reason;
+        return true;
+    }
+
+    /// <summary>Обліковий запис відповідального з'явився або змінився після створення заходу.</summary>
+    public bool SetResponsibleUser(Guid? userId)
+    {
+        if (ResponsibleUserId == userId) return false;
+        ResponsibleUserId = userId;
+        return true;
+    }
 }
 
 /// <summary>Поля заходу, які задає адміністратор навчання (без статусу й факту).</summary>
@@ -195,6 +235,18 @@ public sealed class TrainingEventReschedule : Entity
     public DateTimeOffset At { get; private set; }
 
     private TrainingEventReschedule() { }
+
+    public TrainingEventReschedule(Guid eventId, DateTimeOffset oldStart, DateTimeOffset oldEnd, DateTimeOffset newStart, DateTimeOffset newEnd, string? reason, Guid by, DateTimeOffset at)
+    {
+        EventId = eventId;
+        OldStartsAt = oldStart;
+        OldEndsAt = oldEnd;
+        NewStartsAt = newStart;
+        NewEndsAt = newEnd;
+        Reason = reason;
+        ByUserId = by;
+        At = at;
+    }
 }
 
 /// <summary>Учасник заходу: підрозділ і підприємство — знімок на момент запису. <c>Attended</c> null — факт не внесено.</summary>
@@ -258,6 +310,56 @@ public sealed class EventReminder : Entity
     public DateTimeOffset At { get; private set; }
 
     private EventReminder() { }
+
+    public EventReminder(Guid eventId, Guid personId, string step, int version, string status, DateTimeOffset at)
+    {
+        EventId = eventId;
+        PersonId = personId;
+        Step = step;
+        Version = version;
+        Status = status;
+        At = at;
+    }
+}
+
+/// <summary>Крок нагадування: код і за скільки до початку заходу він настає.</summary>
+public readonly record struct EventReminderOffset(string Step, TimeSpan Before);
+
+/// <summary>Кроки нагадувань заходу (БВ-14) без доступу до даних.</summary>
+public static class EventReminderRules
+{
+    public const string DefaultSteps = "7d,1d,1h";
+
+    private static readonly Dictionary<string, EventReminderOffset> Known = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["7d"] = new(EventReminderSteps.D7, TimeSpan.FromDays(7)),
+        ["1d"] = new(EventReminderSteps.D1, TimeSpan.FromDays(1)),
+        ["1h"] = new(EventReminderSteps.H1, TimeSpan.FromHours(1))
+    };
+
+    /// <summary>Налаштування <c>7d,1d,1h</c>: невідомі значення пропускаються; жодного відомого — кроки за замовчуванням. Від найдальшого до найближчого.</summary>
+    public static IReadOnlyList<EventReminderOffset> Parse(string? value)
+    {
+        var steps = Pick(value);
+        return steps.Count > 0 ? steps : Pick(DefaultSteps);
+    }
+
+    private static List<EventReminderOffset> Pick(string? value) =>
+        (value ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Where(Known.ContainsKey).Select(v => Known[v])
+        .Distinct().OrderByDescending(o => o.Before).ToList();
+
+    /// <summary>
+    /// Кроки, що вже настали й ще не записані: надсилається лише найближчий до початку, решта — пропущені (наздоганяння після простою чи пізнього запису).
+    /// Найближчий уже оброблено — надсилати нічого. Після початку заходу кроків немає.
+    /// </summary>
+    public static (string? Send, IReadOnlyList<string> Skipped) Due(DateTimeOffset startsAt, DateTimeOffset now, IReadOnlyList<EventReminderOffset> steps, IReadOnlySet<string> done)
+    {
+        if (now >= startsAt) return (null, []);
+        var reached = steps.Where(s => now >= startsAt - s.Before).OrderBy(s => s.Before).Select(s => s.Step).ToList();
+        if (reached.Count == 0) return (null, []);
+        var send = done.Contains(reached[0]) ? null : reached[0];
+        return (send, reached.Skip(1).Where(s => !done.Contains(s)).ToList());
+    }
 }
 
 /// <summary>Місячний звіт: файл у сховищі платформи; <c>TotalsJson</c> — лише кількості. Виправлення після звіту — нова версія (Q-295).</summary>

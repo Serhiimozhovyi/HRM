@@ -38,6 +38,7 @@ builder.Services.AddScoped<DevelopmentTriggersJob>();
 builder.Services.AddScoped<DevelopmentLmsPullJob>();
 builder.Services.AddScoped<DevelopmentWeeklyJob>();
 builder.Services.AddScoped<DevelopmentRetentionJob>();
+builder.Services.AddScoped<DevelopmentEventsJob>();
 builder.Services.AddScoped<HrMilitarySyncJob>();
 builder.Services.AddScoped<HrDataCheckNightlyJob>();
 builder.Services.AddScoped<HrDeadlinesDailyJob>();

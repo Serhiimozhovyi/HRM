@@ -26,6 +26,9 @@ public static class DevelopmentActionKinds
 
     /// <summary>Перегляд ІПР наближається (власнику плану, а плану без власника з доступом — тримачам області; заголовок — лише підрозділ, без ПІБ і назви плану).</summary>
     public const string IdpReview = "development.idp-review";
+
+    /// <summary>Відповідальному за захід: учасників без облікового запису треба попередити особисто (Q-296; список — у картці заходу, у заголовку лише кількість).</summary>
+    public const string EventNotify = "development.event-notify";
 }
 
 /// <summary>Вхідні дії Development: запити на навчання й увага до LMS. Без ПІБ, назв курсів і оцінок.</summary>
@@ -120,7 +123,47 @@ internal sealed class DevelopmentActionSource(
             var part = await IdpReviews(today, max, ct);
             if (part.Total > 0) parts.Add(part);
         }
+        if (await toggles.IsEnabled(DevelopmentFeatureKeys.Events, ct))
+        {
+            var part = await EventNotices(today, max, ct);
+            if (part.Total > 0) parts.Add(part);
+        }
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
+    }
+
+    /// <summary>
+    /// Заходи, за які відповідає користувач і в яких нагадування (або повідомлення про перенесення чи скасування) не дійшло людям без облікового запису:
+    /// одна дія на захід до його початку. Дозволу навчання не потрібно — лише бути відповідальним.
+    /// </summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> EventNotices(DateOnly today, int max, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var userId = user.UserId!.Value;
+        var rows = await db.TrainingEvents.AsNoTracking()
+            .Where(e => e.ResponsibleUserId == userId && e.StartsAt > now && (e.Status == TrainingEventStatuses.Planned || e.Status == TrainingEventStatuses.Cancelled))
+            .Select(e => new
+            {
+                e.Id, e.StartsAt, e.Status, e.CourseId,
+                People = db.EventReminders.Where(r => r.EventId == e.Id && r.Version == e.RescheduleCount && r.Status == ReminderStatuses.SkippedNoUser && r.PersonId != e.ResponsiblePersonId
+                                                      && (e.Status == TrainingEventStatuses.Planned || r.Step == EventReminderSteps.Cancelled)
+                                                      && db.TrainingParticipants.Any(p => p.EventId == e.Id && p.PersonId == r.PersonId))
+                    .Select(r => r.PersonId).Distinct().Count()
+            })
+            .Where(x => x.People > 0).OrderBy(x => x.StartsAt).ThenBy(x => x.Id).ToListAsync(ct);
+        if (rows.Count == 0) return ([], 0, 0);
+        var courseIds = rows.Select(r => r.CourseId).Distinct().ToList();
+        var titles = await db.Courses.AsNoTracking().Where(c => courseIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Title, ct);
+        var items = rows.Take(max).Select(r =>
+        {
+            var due = Kyiv.DateOf(r.StartsAt);
+            var course = titles.GetValueOrDefault(r.CourseId);
+            var title = r.Status == TrainingEventStatuses.Cancelled
+                ? $"Попередити про скасування: {course} · без облікового запису — {r.People}"
+                : $"Попередити про захід: {course} · без облікового запису — {r.People}";
+            return new PendingAction($"{DevelopmentActionKinds.EventNotify}:{r.Id}", Module, DevelopmentActionKinds.EventNotify, title, "Обов'язкове навчання", null, due, due < today,
+                $"/development/my-events/{r.Id}");
+        }).ToList();
+        return (items, rows.Count, 0);
     }
 
     /// <summary>
@@ -208,6 +251,40 @@ internal sealed class DevelopmentActionSource(
 /// <summary>Дані для листів: назва курсу, дедлайн, підрозділ; кількості для дайджесту. Без ПІБ.</summary>
 internal sealed class LearningNoticeDirectory(DevelopmentDbContext db, IEmploymentFacts facts, IAccessDirectory access, TimeProvider time) : ILearningNoticeDirectory
 {
+    public async Task<TrainingEventAudience?> TrainingAudience(Guid eventId, CancellationToken ct = default)
+    {
+        if (await TrainingNotice(eventId, ct) is not { } n) return null;
+        var persons = await db.TrainingParticipants.AsNoTracking().Where(p => p.EventId == eventId).Select(p => p.PersonId).ToListAsync(ct);
+        var users = new HashSet<Guid>();
+        foreach (var chunk in persons.Chunk(1000))
+            foreach (var u in (await access.FindUsersByEmployees(chunk, ct)).Values) users.Add(u);
+        var lead = await access.FindUserByEmployee(n.Event.ResponsiblePersonId, ct);
+        if (lead is { } l) users.Remove(l);
+        return new TrainingEventAudience(Notice(n.Event, n.Title, persons.Count, 0), users.ToList(), lead);
+    }
+
+    public async Task<TrainingEventRecipient?> TrainingRecipient(Guid eventId, Guid personId, CancellationToken ct = default)
+    {
+        if (await TrainingNotice(eventId, ct) is not { } n) return null;
+        var user = await access.FindUserByEmployee(personId, ct);
+        if (n.Event.ResponsiblePersonId != personId)
+            return await db.TrainingParticipants.AsNoTracking().AnyAsync(p => p.EventId == eventId && p.PersonId == personId, ct)
+                ? new TrainingEventRecipient(Notice(n.Event, n.Title, 0, 0), user, false) : null;
+        var persons = await db.TrainingParticipants.AsNoTracking().Where(p => p.EventId == eventId).Select(p => p.PersonId).ToListAsync(ct);
+        var known = 0;
+        foreach (var chunk in persons.Chunk(1000)) known += (await access.FindUsersByEmployees(chunk, ct)).Count;
+        return new TrainingEventRecipient(Notice(n.Event, n.Title, persons.Count, persons.Count - known), user, true);
+    }
+
+    private async Task<(TrainingEvent Event, string Title)?> TrainingNotice(Guid eventId, CancellationToken ct)
+    {
+        var row = await db.TrainingEvents.AsNoTracking().Where(e => e.Id == eventId).Join(db.Courses, e => e.CourseId, c => c.Id, (e, c) => new { e, c.Title }).FirstOrDefaultAsync(ct);
+        return row is null ? null : (row.e, row.Title);
+    }
+
+    private static TrainingEventNotice Notice(TrainingEvent e, string title, int participants, int withoutAccount) =>
+        new(e.Id, title, e.StartsAt, e.Location, e.OnlineLinkText, e.Status, e.RescheduleCount, participants, withoutAccount);
+
     public async Task<LearningPlanNotice?> Plan(Guid idpId, CancellationToken ct = default)
     {
         var p = await db.Idps.AsNoTracking().FirstOrDefaultAsync(x => x.Id == idpId, ct);

@@ -14,11 +14,11 @@ namespace Hrm.Modules.Development.Application;
 /// <summary>
 /// Зріз 3 (ТЗ 8), PR 3: заходи (навчальні групи) й учасники. Створення й зміна — <c>development.events.manage</c>; читання, календар і наповнення —
 /// <c>development.events.read</c>; запис учасників — <c>manage</c> в області або керівник (<c>development.events.fact</c>) — людей свого піддерева в межах
-/// вільних місць (Q-293). Поіменні списки — лише в області читача й з записом у журнал доступу. ПІБ у <c>develop</c> не зберігаються.
+/// вільних місць (Q-293). PR 4: перенесення й скасування з повідомленнями. Поіменні списки — лише в області читача й з записом у журнал доступу. ПІБ у <c>develop</c> не зберігаються.
 /// </summary>
 internal sealed class TrainingEvents(
     DevelopmentDbContext db, LearningAccess access, LearningPeople people, IEmployeeDirectory directory, IOrgDirectory orgDir, IMetricFacts org, IEmploymentFacts facts, IAccessLog accessLog,
-    ISettings settings, CursorProtector cursors, TimeProvider time, ILogger<TrainingEvents> logger)
+    ISettings settings, CursorProtector cursors, TrainingEventWorker worker, TimeProvider time, ILogger<TrainingEvents> logger)
 {
     public const string ParticipantsMax = "development.events.participants-max";
     public const int DefaultParticipantsMax = 500;
@@ -85,7 +85,7 @@ internal sealed class TrainingEvents(
         if (await db.Database.SqlQuery<Guid>($"select id as \"Value\" from develop.training_event where id = {id} for update").AnyAsync(ct) is false) throw NotFound();
         var e = await db.TrainingEvents.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw NotFound();
         if (!await InScope(e, scope, ct)) throw NotFound();
-        if (!e.Open) throw Closed();
+        if (!e.Open) throw Closed(e);
         var count = await db.TrainingParticipants.CountAsync(p => p.EventId == id, ct);
         decimal? defaultDuration = null;
         if (body.CourseId != e.CourseId)
@@ -99,6 +99,9 @@ internal sealed class TrainingEvents(
         var fields = await Fields(body, defaultDuration, scope, ct);
         if (fields.Capacity < count)
             throw new AppException("capacity_below_participants", $"Учасників уже {count}: місць не може бути менше.", 422, new Dictionary<string, object?> { ["participants"] = count });
+        // Люди вже знають дату (записані або отримали нагадування) — дату змінює лише перенесення, з повідомленням кожному.
+        if ((fields.StartsAt != e.StartsAt || fields.EndsAt != e.EndsAt) && (count > 0 || await db.EventReminders.AnyAsync(r => r.EventId == id, ct)))
+            throw new AppException("dates_locked", "У заході вже є учасники: змініть дату через «Перенести», щоб усі отримали повідомлення.", 409);
         if (body.Version is { } v) db.Entry(e).Property<uint>("xmin").OriginalValue = v;
         e.Apply(fields);
         db.Touch(e);
@@ -107,12 +110,81 @@ internal sealed class TrainingEvents(
         return (await Dtos([(e, db.Entry(e).Property<uint>("xmin").CurrentValue)], ct))[0];
     }
 
+    /// <summary>Перенесення запланованого заходу: нові дати в майбутньому, запис в історію, нова версія нагадувань і повідомлення учасникам та відповідальному.</summary>
+    public async Task<LearningEventDto> Reschedule(Guid id, LearningEventRescheduleBody body, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var e = await LockManaged(id, body.Version, ct);
+        if (!e.Open) throw Closed(e);
+        ValidateDates(body.StartsAt, body.EndsAt);
+        if (body.StartsAt <= time.GetUtcNow()) throw new AppException("reschedule_in_past", "Нова дата має бути в майбутньому.");
+        if (body.StartsAt == e.StartsAt && body.EndsAt == e.EndsAt) throw new AppException("reschedule_same_dates", "Дата й час не змінилися.");
+        var reason = Trim(body.Reason, 500, "reason_too_long", "Причина — до 500 символів.");
+        // Тривалість у годинах: задана явно; інакше та сама, якщо захід не став довшим чи коротшим; інакше — з нових дат.
+        var duration = body.DurationHours ?? (body.EndsAt - body.StartsAt == e.EndsAt - e.StartsAt ? e.DurationHours : (decimal)Math.Round((body.EndsAt - body.StartsAt).TotalHours, 2));
+        ValidateDuration(duration);
+        db.TrainingEventReschedules.Add(e.Reschedule(body.StartsAt, body.EndsAt, Math.Round(duration, 2), reason, access.Me, time.GetUtcNow())!);
+        await worker.Announce(e, EventReminderSteps.Rescheduled, EventReminderRules.Parse(await settings.Get(TrainingEventWorker.ReminderSteps, EventReminderRules.DefaultSteps, ct)), ct);
+        db.Publish(new TrainingEventRescheduled(e.Id, e.RescheduleCount), time);
+        return await SaveManaged(e, tx, ct);
+    }
+
+    /// <summary>Скасування запланованого заходу або того, що триває, з причиною; учасники й відповідальний отримують повідомлення (без причини).</summary>
+    public async Task<LearningEventDto> Cancel(Guid id, LearningEventCancelBody body, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var e = await LockManaged(id, body.Version, ct);
+        if (!e.Active) throw Closed(e);
+        var reason = Trim(body.Reason, 500, "reason_too_long", "Причина — до 500 символів.") ?? throw new AppException("reason_required", "Вкажіть причину скасування.");
+        e.Cancel(reason);
+        await worker.Announce(e, EventReminderSteps.Cancelled, [], ct);
+        db.Publish(new TrainingEventCancelled(e.Id, e.RescheduleCount), time);
+        return await SaveManaged(e, tx, ct);
+    }
+
+    /// <summary>Історія перенесень, від останнього.</summary>
+    public async Task<IReadOnlyList<LearningEventRescheduleDto>> Reschedules(Guid id, CancellationToken ct)
+    {
+        var (e, _) = await Visible(id, await ReadScope(ct), ct);
+        return await db.TrainingEventReschedules.AsNoTracking().Where(r => r.EventId == e.Id).OrderByDescending(r => r.At).ThenByDescending(r => r.Id)
+            .Select(r => new LearningEventRescheduleDto(r.OldStartsAt, r.OldEndsAt, r.NewStartsAt, r.NewEndsAt, r.Reason, r.At)).ToListAsync(ct);
+    }
+
+    /// <summary>Захід під замком рядка (<c>for update</c>, як запис учасників) в області <c>development.events.manage</c>; версія з GET — 409 на розбіжність.</summary>
+    private async Task<TrainingEvent> LockManaged(Guid id, uint? version, CancellationToken ct)
+    {
+        var scope = await access.EventsManage(ct);
+        if (await db.Database.SqlQuery<Guid>($"select id as \"Value\" from develop.training_event where id = {id} for update").AnyAsync(ct) is false) throw NotFound();
+        var e = await db.TrainingEvents.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw NotFound();
+        if (!await InScope(e, scope, ct)) throw NotFound();
+        if (version is { } v) db.Entry(e).Property<uint>("xmin").OriginalValue = v;
+        return e;
+    }
+
+    private async Task<LearningEventDto> SaveManaged(TrainingEvent e, Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx, CancellationToken ct)
+    {
+        db.Touch(e);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return (await Dtos([(e, db.Entry(e).Property<uint>("xmin").CurrentValue)], ct))[0];
+    }
+
+    private static void ValidateDates(DateTimeOffset startsAt, DateTimeOffset endsAt)
+    {
+        if (endsAt <= startsAt) throw new AppException("dates_invalid", "Кінець заходу має бути пізніше початку.");
+        if (endsAt - startsAt > TimeSpan.FromDays(31)) throw new AppException("dates_invalid", "Захід триває не довше 31 дня.");
+    }
+
+    private static void ValidateDuration(decimal duration)
+    {
+        if (duration <= 0 || duration > MaxDurationHours) throw new AppException("duration_invalid", "Тривалість — більше 0 і не більше 999 годин.");
+    }
+
     private async Task<TrainingEventFields> Fields(LearningEventBody b, decimal? courseDuration, DepartmentScope scope, CancellationToken ct)
     {
-        if (b.EndsAt <= b.StartsAt) throw new AppException("dates_invalid", "Кінець заходу має бути пізніше початку.");
-        if (b.EndsAt - b.StartsAt > TimeSpan.FromDays(31)) throw new AppException("dates_invalid", "Захід триває не довше 31 дня.");
+        ValidateDates(b.StartsAt, b.EndsAt);
         var duration = b.DurationHours ?? courseDuration ?? (decimal)Math.Round((b.EndsAt - b.StartsAt).TotalHours, 2);
-        if (duration <= 0 || duration > MaxDurationHours) throw new AppException("duration_invalid", "Тривалість — більше 0 і не більше 999 годин.");
+        ValidateDuration(duration);
         var max = await settings.Get(ParticipantsMax, DefaultParticipantsMax, ct);
         if (b.Capacity < 1 || b.Capacity > max) throw new AppException("capacity_invalid", $"Кількість місць — від 1 до {max}.");
         var title = Trim(b.Title, 300, "title_too_long", "Назва — до 300 символів.");
@@ -181,7 +253,7 @@ internal sealed class TrainingEvents(
         var manage = access.Has(DevelopmentPermissionCodes.EventsManage);
         var scope = await EnrollScope(ct) ?? throw new ForbiddenException();
         var (e, _) = await Visible(id, await ReadScope(ct), ct);
-        if (!e.Open) throw Closed();
+        if (!e.Open) throw Closed(e);
         if (b.FromNeed is not null && !manage) throw new ForbiddenException("Записувати з потреби може лише адміністратор навчання.");
         if (b.DepartmentIds is not { Count: > 0 } && b.PersonIds is not { Count: > 0 } && b.FromNeed is null)
             throw new AppException("participants_required", "Оберіть підрозділи, людей або потребу.");
@@ -271,7 +343,7 @@ internal sealed class TrainingEvents(
     {
         var scope = await EnrollScope(ct) ?? throw new ForbiddenException();
         var (e, _) = await Visible(id, await ReadScope(ct), ct);
-        if (!e.Open) throw Closed();
+        if (!e.Open) throw Closed(e);
         var p = await db.TrainingParticipants.FirstOrDefaultAsync(x => x.EventId == e.Id && x.PersonId == personId, ct);
         if (p is null || !scope.Allows(p.DepartmentId)) throw new NotFoundException("participant_not_found", "Учасника не знайдено.");
         db.TrainingParticipants.Remove(p);
@@ -348,7 +420,7 @@ internal sealed class TrainingEvents(
         return (row.Event, row.Version);
     }
 
-    private async Task<List<LearningEventDto>> Dtos(IReadOnlyList<(TrainingEvent Event, uint Version)> events, CancellationToken ct)
+    internal async Task<List<LearningEventDto>> Dtos(IReadOnlyList<(TrainingEvent Event, uint Version)> events, CancellationToken ct)
     {
         if (events.Count == 0) return [];
         var ids = events.Select(x => x.Event.Id).ToList();
@@ -364,7 +436,7 @@ internal sealed class TrainingEvents(
             var n = counts.GetValueOrDefault(e.Id);
             return new LearningEventDto(e.Id, e.CourseId, titles.GetValueOrDefault(e.CourseId, "—"), e.Title, e.StartsAt, e.EndsAt, e.DurationHours, e.Location, e.OnlineLinkText,
                 e.ResponsiblePersonId, cards.TryGetValue(e.ResponsiblePersonId, out var c) ? c.FullName : "—", e.Capacity, n, Math.Max(0, e.Capacity - n), e.Status,
-                e.RescheduleCount, e.EnterpriseId, e.EnterpriseId is { } ent ? enterprises.GetValueOrDefault(ent) : null, x.Version);
+                e.RescheduleCount, e.EnterpriseId, e.EnterpriseId is { } ent ? enterprises.GetValueOrDefault(ent) : null, x.Version, e.CancelReason);
         }).ToList();
     }
 
@@ -372,7 +444,12 @@ internal sealed class TrainingEvents(
 
     private static NotFoundException NotFound() => new("event_not_found", "Захід не знайдено.");
 
-    private static AppException Closed() => new("event_closed", "Захід уже проведено або скасовано: змінювати його не можна.", 409);
+    private static AppException Closed(TrainingEvent e) => new("event_closed", e.Status switch
+    {
+        TrainingEventStatuses.InProgress => "Захід уже триває: змінити чи перенести його не можна.",
+        TrainingEventStatuses.Cancelled => "Захід скасовано: змінювати його не можна.",
+        _ => "Захід уже проведено: змінювати його не можна."
+    }, 409);
 }
 
 /// <summary>Захід. <c>DurationHours</c> пропущено — з виду навчання, інакше з дат. <c>EnterpriseId</c> обов'язкове, якщо область — не вся компанія. <c>Version</c> — xmin з GET.</summary>
@@ -384,7 +461,14 @@ public sealed record LearningEventBody(
 public sealed record LearningEventDto(
     Guid Id, Guid CourseId, string CourseTitle, string? Title, DateTimeOffset StartsAt, DateTimeOffset EndsAt, decimal DurationHours, string? Location,
     string? OnlineLinkText, Guid ResponsiblePersonId, string ResponsibleName, int Capacity, int ParticipantsCount, int FreeSeats, string Status, int RescheduleCount,
-    Guid? EnterpriseId, string? EnterpriseName, uint Version);
+    Guid? EnterpriseId, string? EnterpriseName, uint Version, string? CancelReason);
+
+/// <summary><c>DurationHours</c> пропущено — як було, а якщо захід став довшим чи коротшим — з нових дат. <c>Version</c> — xmin з GET.</summary>
+public sealed record LearningEventRescheduleBody(DateTimeOffset StartsAt, DateTimeOffset EndsAt, decimal? DurationHours, string? Reason, uint? Version);
+
+public sealed record LearningEventCancelBody(string Reason, uint? Version);
+
+public sealed record LearningEventRescheduleDto(DateTimeOffset OldStartsAt, DateTimeOffset OldEndsAt, DateTimeOffset NewStartsAt, DateTimeOffset NewEndsAt, string? Reason, DateTimeOffset At);
 
 /// <summary><c>Truncated</c> — у періоді понад 500 заходів: звузьте період.</summary>
 public sealed record LearningEventListDto(IReadOnlyList<LearningEventDto> Items, bool Truncated);
