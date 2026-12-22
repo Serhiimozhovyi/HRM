@@ -6,7 +6,7 @@ import {
   DevelopmentService, LearningEventDepartmentDto, LearningEventDto, LearningEventFillDto, LearningEventParticipantDto, LearningEventParticipantsBody, LearningEventPersonHitDto,
   LearningNeedCalcDto, LearningTrainingTypeDto,
 } from 'api';
-import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput } from 'ui';
+import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput, UiTimeInput } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS } from '../../core/permissions';
 
@@ -56,7 +56,7 @@ interface Draft {
  */
 @Component({
   selector: 'app-training-events',
-  imports: [UiDateInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge],
+  imports: [UiDateInput, UiTimeInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge],
   template: `
     <ui-page-header [title]="'development.events.title' | transloco" [subtitle]="'development.events.subtitle' | transloco">
       <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
@@ -114,10 +114,10 @@ interface Draft {
               <ui-date-input [inputId]="fd.controlId" [value]="d.day" (valueChange)="patch({ day: $event })" data-test="ev-f-day" />
             </ui-form-field>
             <ui-form-field [label]="'development.events.f.from' | transloco" #ff>
-              <input [id]="ff.controlId" type="time" [value]="d.from" (input)="patch({ from: $any($event.target).value })" />
+              <ui-time-input [inputId]="ff.controlId" [value]="d.from" (valueChange)="patch({ from: $event })" />
             </ui-form-field>
             <ui-form-field [label]="'development.events.f.to' | transloco" #fto>
-              <input [id]="fto.controlId" type="time" [value]="d.to" (input)="patch({ to: $any($event.target).value })" />
+              <ui-time-input [inputId]="fto.controlId" [value]="d.to" (valueChange)="patch({ to: $event })" />
             </ui-form-field>
           </div>
           <div class="row">
