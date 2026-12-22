@@ -6,6 +6,7 @@ export const AI_TYPES = {
   resumeParse: 'recruiting.resume-parse',
   shortlist: 'recruiting.shortlist',
   interviewQuestions: 'recruiting.interview-questions',
+  interviewReview: 'recruiting.interview-review',
 } as const;
 
 export type AiAvailabilityStatus = 'available' | 'disabled' | 'not_approved';

@@ -60,7 +60,20 @@ public interface IFileAccessPolicy
 /// Правила завантаження для модуля-власника (реєструє власник, по одному на модуль): білий список розширень (перетин із
 /// Settings files.allowed-extensions) і обов'язкова антивірусна перевірка. Без правил діють лише загальні ліміти Files.
 /// </summary>
-public sealed record FileUploadRules(string OwnerModule, IReadOnlySet<string> AllowedExtensions, bool RequireScan);
+public sealed record FileUploadRules(string OwnerModule, IReadOnlySet<string> AllowedExtensions, bool RequireScan)
+{
+    /// <summary>
+    /// Власна межа розміру для власника, що приймає типи поза загальним списком (аудіозаписи): тоді діють лише його розширення й ця межа.
+    /// Більше за <see cref="FileScanLimits.MaxBytes"/> антивірус не перевірить, тож такий файл не прийметься.
+    /// </summary>
+    public long? OwnMaxBytes { get; init; }
+}
+
+/// <summary>Скільки приймає ClamAV за один файл.</summary>
+public static class FileScanLimits
+{
+    public const long MaxBytes = 64L * 1024 * 1024;
+}
 
 /// <summary>
 /// Обмеження хоста: які модулі-власники файлів йому доступні (Files:AllowedOwnerModules). Порожньо — усі (Hrm.Web, Worker).

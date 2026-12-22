@@ -32,9 +32,14 @@ internal sealed class GetVacancyHandler(RecruitingDbContext db, Visibility visib
         return new VacancyDetailDto(
             VacancyViews.Summary(vacancy, counts.FirstOrDefault(c => c.Status == ApplicationStatus.Hired)?.Count ?? 0),
             counts.Sum(c => c.Count), counts.FirstOrDefault(c => c.Status == ApplicationStatus.Active)?.Count ?? 0,
-            publications.Select(p => new PublicationDto(p.Id, p.Site, p.Url, p.PublishedOn, p.CreatedBy,
-                p.CreatedBy is { } by ? names.GetValueOrDefault(by) : null, p.CreatedAt)).ToList());
+            publications.Select(p => PublicationViews.Dto(p, p.CreatedBy is { } by ? names.GetValueOrDefault(by) : null)).ToList());
     }
+}
+
+internal static class PublicationViews
+{
+    public static PublicationDto Dto(VacancyPublication p, string? byName) =>
+        new(p.Id, p.Site, p.Url, p.PublishedOn, p.CreatedBy, byName, p.CreatedAt, p.SiteCode, p.Status, p.Error, p.SyncedAt, p.ClosedAt);
 }
 
 public sealed record GetBoardQuery(Guid VacancyId) : IQuery<BoardDto>;
@@ -82,7 +87,7 @@ internal sealed class AddPublicationValidator : AbstractValidator<AddPublication
     }
 }
 
-internal sealed class AddPublicationHandler(RecruitingDbContext db, Visibility visibility, ICurrentUser user, TimeProvider time)
+internal sealed class AddPublicationHandler(RecruitingDbContext db, Visibility visibility, ICurrentUser user)
     : ICommandHandler<AddPublicationCommand, PublicationDto>
 {
     public async Task<PublicationDto> Handle(AddPublicationCommand command, CancellationToken ct)
@@ -91,18 +96,26 @@ internal sealed class AddPublicationHandler(RecruitingDbContext db, Visibility v
         var publication = new VacancyPublication(vacancy.Id, command.Site, command.Url, command.PublishedOn);
         db.Publications.Add(publication);
         await db.SaveChangesAsync(ct);
-        return new PublicationDto(publication.Id, publication.Site, publication.Url, publication.PublishedOn, user.UserId, user.Name, time.GetUtcNow());
+        return PublicationViews.Dto(publication, user.Name);
     }
 }
 
 public sealed record PublicationTextQuery(Guid VacancyId) : IQuery<PublicationTextDto>;
 
+internal sealed class PublicationTextHandler(AdvertText adverts, Visibility visibility) : IQueryHandler<PublicationTextQuery, PublicationTextDto>
+{
+    public async Task<PublicationTextDto> Handle(PublicationTextQuery query, CancellationToken ct)
+    {
+        var vacancy = await visibility.Vacancy(query.VacancyId, RecruitingPermissions.VacancyRead, ct);
+        return new PublicationTextDto(vacancy.Id, vacancy.Title, await adverts.For(vacancy, ct));
+    }
+}
+
 /// <summary>
-/// Текст для ручної публікації (ADR-0011): лише публічні поля заявки (description, responsibilities, requirements,
+/// Текст оголошення (ADR-0011): лише публічні поля заявки (description, responsibilities, requirements,
 /// conditions) і вилка для оголошення (Q-282); внутрішні (причина відкриття, точний оклад) у текст не потрапляють.
 /// </summary>
-internal sealed class PublicationTextHandler(RecruitingDbContext db, Visibility visibility)
-    : IQueryHandler<PublicationTextQuery, PublicationTextDto>
+internal sealed class AdvertText(RecruitingDbContext db)
 {
     private static readonly (string Key, string Heading)[] Sections =
     [
@@ -112,9 +125,8 @@ internal sealed class PublicationTextHandler(RecruitingDbContext db, Visibility 
         (RequisitionFields.Conditions, "Ми пропонуємо")
     ];
 
-    public async Task<PublicationTextDto> Handle(PublicationTextQuery query, CancellationToken ct)
+    public async Task<string> For(Vacancy vacancy, CancellationToken ct)
     {
-        var vacancy = await visibility.Vacancy(query.VacancyId, RecruitingPermissions.VacancyRead, ct);
         var source = await db.Requisitions.AsNoTracking().Where(r => r.Id == vacancy.RequisitionId)
             .Select(r => new { r.FieldsJson, r.AdvertSalaryMin, r.AdvertSalaryMax, r.AdvertSalaryNote }).FirstOrDefaultAsync(ct);
         var fields = RequisitionFields.PublicOnly(source?.FieldsJson ?? "{}");
@@ -139,7 +151,7 @@ internal sealed class PublicationTextHandler(RecruitingDbContext db, Visibility 
             foreach (var line in lines) text.AppendLine(value.ValueKind == JsonValueKind.Array ? $"- {line}" : line);
         }
         text.AppendLine().AppendLine("Надсилайте резюме відповіддю на це оголошення.");
-        return new PublicationTextDto(vacancy.Id, vacancy.Title, text.ToString().TrimEnd());
+        return text.ToString().TrimEnd();
     }
 }
 

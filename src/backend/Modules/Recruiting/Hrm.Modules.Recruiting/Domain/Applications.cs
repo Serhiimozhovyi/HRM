@@ -253,25 +253,6 @@ public sealed class ManagerDecision : Entity
     }
 }
 
-/// <summary>Ручна фіксація публікації вакансії на сайті (БВ-6, ADR-0011); автор — CreatedBy.</summary>
-public sealed class VacancyPublication : Entity
-{
-    public Guid VacancyId { get; private set; }
-    public string Site { get; private set; } = "";
-    public string Url { get; private set; } = "";
-    public DateOnly PublishedOn { get; private set; }
-
-    private VacancyPublication() { }
-
-    public VacancyPublication(Guid vacancyId, string site, string url, DateOnly publishedOn)
-    {
-        VacancyId = vacancyId;
-        Site = site.Trim();
-        Url = url.Trim();
-        PublishedOn = publishedOn;
-    }
-}
-
 public static class SecurityConclusions
 {
     public const string Recommended = "recommended";

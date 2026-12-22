@@ -13,7 +13,7 @@ import { join } from 'node:path';
 
 const BASE = (process.env.HRM_BASE_URL || 'http://localhost:15080').replace(/\/$/, '');
 const TOKEN = process.env.HRM_AGENT_TOKEN;
-const TYPES = (process.env.HRM_AGENT_TYPES || 'recruiting.shortlist,recruiting.interview-questions,recruiting.resume-parse').split(',');
+const TYPES = (process.env.HRM_AGENT_TYPES || 'recruiting.shortlist,recruiting.interview-questions,recruiting.resume-parse,recruiting.interview-review').split(',');
 const POLL_MS = +(process.env.HRM_AGENT_POLL_MS || 10000);
 const PARALLEL = +(process.env.HRM_AGENT_PARALLEL || 2);
 const CLAUDE = process.env.CLAUDE_BIN || 'claude';

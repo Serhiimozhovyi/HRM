@@ -4,9 +4,14 @@
 export interface PublicationDto {
   byId: (string | null);
   byName: (string | null);
+  closedAt: (string | null);
   createdAt: string;
+  error: (string | null);
   id: string;
   publishedOn: string;
   site: string;
-  url: string;
+  siteCode: (string | null);
+  status: string;
+  syncedAt: (string | null);
+  url: (string | null);
 }

@@ -60,7 +60,7 @@ internal sealed class TaskTransitions(AiDbContext db, IRealtimePublisher realtim
 
 internal sealed class AiTaskQueue(
     AiDbContext db, AiAvailability availability, ISettings settings, TimeProvider time, TaskTransitions transitions)
-    : IAiTaskQueue, IAiTaskResults
+    : IAiTaskQueue, IAiTaskResults, IAiTaskEraser
 {
     public async Task<AiTaskHandle> Enqueue(EnqueueAiTask request, CancellationToken ct = default)
     {
@@ -117,6 +117,16 @@ internal sealed class AiTaskQueue(
     public async Task<AiTaskView?> Latest(string type, string subjectType, Guid subjectId, CancellationToken ct = default) =>
         View(await db.Tasks.AsNoTracking().Where(t => t.Type == type && t.SubjectType == subjectType && t.SubjectId == subjectId)
             .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id).FirstOrDefaultAsync(ct));
+
+    public async Task Erase(string type, string subjectType, Guid subjectId, CancellationToken ct = default)
+    {
+        foreach (var task in await db.Tasks.Where(t => t.Type == type && t.SubjectType == subjectType && t.SubjectId == subjectId).ToListAsync(ct))
+        {
+            if (!task.IsFinal) task.Cancel(time.GetUtcNow());
+            task.Erase();
+        }
+        await db.SaveChangesAsync(ct);
+    }
 
     private static AiTaskView? View(AiTask? t) => t is null ? null : new AiTaskView(
         t.Id, t.Type, t.TypeVersion, t.Status, t.SubjectType, t.SubjectId, t.RequestedBy, t.Attempts, t.MaxAttempts, t.CreatedAt,

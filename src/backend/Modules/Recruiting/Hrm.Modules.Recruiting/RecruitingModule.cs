@@ -87,6 +87,18 @@ public sealed class RecruitingModule : ModuleBase
         RecruitingFeatureKeys.Outlook, "БВ-14", "Співбесіди в Outlook",
         "Вільні слоти враховують зайнятість учасників в Outlook, а призначена співбесіда стає зустріччю в календарі з посиланням Teams. Потребує recruiting.interviews і підключеного адаптера (Recruiting:Calendar:Adapter). Вимкнено — зайнятість лише з HRM, посилання вставляють вручну.");
 
+    public static readonly FeatureDefinition InterviewRecordingFeature = new(
+        RecruitingFeatureKeys.InterviewRecording, "БВ-12", "Запис співбесід",
+        "Вмикає згоду кандидата на запис, файл або запис із Teams, розшифровку й строк зберігання (Settings recruiting.recording-retention-days). Без внесеної згоди запис додати не можна. Потребує recruiting.interviews. Вимкнено — ендпоінти 404, записи недоступні, але джоба recruiting-recordings далі стирає їх після строку.");
+
+    public static readonly FeatureDefinition AiInterviewReviewFeature = new(
+        "recruiting.ai.interview-review", "БВ-12", "AI: огляд співбесіди",
+        "Вмикає задачу AI «огляд співбесіди» за розшифровкою (без імен): що підтвердилося, що уточнити. Балів і рішень немає. Обробляє ПД кандидата: поза Local потребує висновку юриста. Потребує recruiting.interview-recording. Вимкнено — кнопки немає.");
+
+    public static readonly FeatureDefinition JobBoardsFeature = new(
+        RecruitingFeatureKeys.JobBoards, "БВ-6", "Автопублікація вакансій",
+        "HRM сама публікує вакансію на підключених сайтах, оновлює стан оголошень і знімає їх, коли вакансію закрито (джоба recruiting-job-boards). Потребує хоча б одного підключеного сайту (Recruiting:JobBoards:Sites). Вимкнено — рекрутер публікує сам і вносить посилання; уже опубліковані оголошення знімаються далі.");
+
     public static readonly FeatureDefinition StageSettingsFeature = new(
         "recruiting.stage-settings", "БВ-10", "Налаштування етапів воронки",
         "Вмикає сторінку, де HR-адміністратор змінює назви, строки, листи й порядок етапів, додає власні етапи та вимикає зайві. Вимкнено — ендпоінти налаштування 404, збережені етапи діють далі.");
@@ -95,7 +107,7 @@ public sealed class RecruitingModule : ModuleBase
     public override string Schema => "recruit";
     public override Type DbContextType => typeof(RecruitingDbContext);
     public override IReadOnlyList<FeatureDefinition> Features =>
-        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, InterviewsFeature, OutlookFeature, StageSettingsFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature, OfferFeature];
+        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, InterviewsFeature, OutlookFeature, InterviewRecordingFeature, JobBoardsFeature, StageSettingsFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature, AiInterviewReviewFeature, OfferFeature];
 
     /// <summary>Налаштування, які адміністратор змінює через <c>POST /settings/batch</c>; <c>recruiting.bulk-max</c> не більше 500 (верхня межа масових дій).</summary>
     public override IReadOnlyList<SettingDefinition> Settings =>
@@ -105,7 +117,8 @@ public sealed class RecruitingModule : ModuleBase
         new(RecruitingActionSource.OfferApprovalDays, "Найм: строк погодження оферу, днів", SettingValueType.Int, "2", 0, 30, Permission: SettingDefinition.HrPolicyPermission),
         new(Application.InterviewSettings.DayStart, "Найм: початок робочого дня для слотів співбесід, година", SettingValueType.Int, "9", 0, 23, Permission: SettingDefinition.HrPolicyPermission),
         new(Application.InterviewSettings.DayEnd, "Найм: кінець робочого дня для слотів співбесід, година", SettingValueType.Int, "18", 1, 24, Permission: SettingDefinition.HrPolicyPermission),
-        new(Application.InterviewSettings.ReminderHours, "Найм: за скільки годин нагадувати про співбесіду", SettingValueType.Int, "24", 1, 168, Permission: SettingDefinition.HrPolicyPermission)
+        new(Application.InterviewSettings.ReminderHours, "Найм: за скільки годин нагадувати про співбесіду", SettingValueType.Int, "24", 1, 168, Permission: SettingDefinition.HrPolicyPermission),
+        new(Application.JobBoardSettings.AutoSites, "Найм: сайти, куди нова вакансія публікується одразу після погодження (коди через кому, порожньо — вручну)", SettingValueType.Text, "", MaxLength: 200, Permission: SettingDefinition.HrPolicyPermission)
     ];
 
     public override IReadOnlyList<Permission> Permissions =>
@@ -121,7 +134,7 @@ public sealed class RecruitingModule : ModuleBase
         new(RecruitingPermissions.ApplicationMove, "Переміщення кандидатів між етапами воронки"),
         new(RecruitingPermissions.ScorecardWrite, "Оцінки інтерв'юера й коментарі в карті найму"),
         new(RecruitingPermissions.DecisionWrite, "Рішення керівника за кандидатом"),
-        new(RecruitingPermissions.PublicationWrite, "Фіксація публікацій вакансії на сайтах"),
+        new(RecruitingPermissions.PublicationWrite, "Публікація вакансії на сайтах і посилання на оголошення"),
         new(RecruitingPermissions.SecurityCheckWrite, "Висновок служби безпеки за заявкою кандидата"),
         new(RecruitingPermissions.AiRequest, "Запуск AI-задач рекрутингу (розбір резюме, short list, питання до інтерв'ю)"),
         new(RecruitingPermissions.ShortlistWrite, "Позначка short list на заявці кандидата"),
@@ -169,11 +182,30 @@ public sealed class RecruitingModule : ModuleBase
         services.AddScoped<Application.InterviewCalendar>();
         services.AddScoped<IFeatureGuard, Application.InterviewCalendarGuard>();
         services.AddHostedService<Application.InterviewCalendarStartupCheck>();
+        // Записи співбесід (ADR-0037) і сайти вакансій (ADR-0038): адаптери з конфігурації, заборонений чи нереалізований не дає хосту стартувати.
+        services.AddSingleton(new FileUploadRules(Application.RecordingFileOwner.Module, Application.RecordingFileOwner.Extensions, RequireScan: false)
+            { OwnMaxBytes = Application.RecordingFileOwner.MaxBytes });
+        if (Application.MeetingRecordingAdapters.Configured(configuration) == Application.MeetingRecordingAdapters.Stub)
+            services.AddSingleton<Application.IMeetingRecordings, Application.StubMeetingRecordings>();
+        else services.AddSingleton<Application.IMeetingRecordings, Application.ManualMeetingRecordings>();
+        services.AddScoped<Application.RecordingAccess>();
+        services.AddScoped<Application.RecordingViews>();
+        services.AddScoped<Application.RecordingStore>();
+        services.AddScoped<IFileAccessPolicy, Application.RecordingFileAccessPolicy>();
+        services.AddScoped<IRecordingJobs, Application.RecordingJobs>();
+        foreach (var site in Application.JobBoardSites.All.Where(s => Application.JobBoardSites.IsStub(configuration, s.Code)))
+            services.AddSingleton<Application.IJobBoard>(new Application.StubJobBoard(site.Code));
+        services.AddScoped<Application.AdvertText>();
+        services.AddScoped<Application.JobBoardPublisher>();
+        services.AddScoped<IFeatureGuard, Application.JobBoardGuard>();
+        services.AddScoped<IJobBoardJobs, Application.JobBoardJobs>();
+        services.AddHostedService<Application.RecruitingAdaptersStartupCheck>();
         services.AddScoped<IInterviewNoticeDirectory, Application.InterviewNoticeDirectory>();
         services.AddScoped<IRecruitingJobs, Application.RecruitingJobs>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ResumeParseTaskType>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ShortlistTaskType>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.InterviewQuestionsTaskType>();
+        services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.InterviewReviewTaskType>();
         services.AddHandlersFrom(typeof(RecruitingModule).Assembly);
     }
 

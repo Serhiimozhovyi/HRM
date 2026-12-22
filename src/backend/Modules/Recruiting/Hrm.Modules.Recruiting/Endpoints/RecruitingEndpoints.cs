@@ -49,6 +49,9 @@ public sealed record OfferRequest(
     string? Conditions, DateOnly? RespondBy, uint? RowVersion, bool? ClearSalary = null);
 public sealed record AcceptPsychConclusionResponsibilityRequest(Guid AssessmentId, int Revision);
 public sealed record AdvertSalaryRequest(decimal? Min, decimal? Max, string? Note);
+public sealed record RecordingConsentRequest(string Consent, DateOnly On, string? Method);
+public sealed record TranscriptRequest(string Text);
+public sealed record PublishVacancyRequest(IReadOnlyList<string>? Sites, string Text);
 public sealed record PublicationRequest(string Site, string Url, DateOnly PublishedOn);
 public sealed record ResumeParseRequest(Guid FileId);
 public sealed record ApplyResumeParseRequest(IReadOnlyList<ItemDecisionDto>? Fields, IReadOnlyList<ItemDecisionDto>? Profile);
@@ -192,6 +195,88 @@ internal static class RecruitingEndpoints
         MapCandidates(g);
         MapAi(g);
         MapInterviews(g);
+        MapRecordings(g);
+        MapJobBoards(g);
+    }
+
+    private static void MapRecordings(RouteGroupBuilder root)
+    {
+        const long maxUpload = RecordingFileOwner.MaxBytes + 1024 * 1024;
+        var g = root.MapGroup("/interviews/{id:guid}/recording").RequireFeature(RecruitingModule.CandidatesFeature.Key)
+            .RequireFeature(RecruitingModule.InterviewsFeature.Key).RequireFeature(RecruitingModule.InterviewRecordingFeature.Key);
+
+        g.MapGet("", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetInterviewRecordingQuery(id), ct))
+            .WithName("getInterviewRecording")
+            .WithDescription("Згода кандидата й стан запису без вмісту. Бачать ті, хто керує співбесідою, її учасники й організатор; решта — 404.")
+            .RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapGet("/content", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetInterviewRecordingContentQuery(id), ct))
+            .WithName("getInterviewRecordingContent")
+            .WithDescription("Розшифровка й огляд AI; перегляд іде в журнал доступу. Сам файл — GET /files/{id}.")
+            .RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPut("/consent", (Guid id, RecordingConsentRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new SetRecordingConsentCommand(id, body.Consent, body.On, body.Method), ct))
+            .WithName("setRecordingConsent")
+            .WithDescription("Відповідь кандидата: given, refused, withdrawn. Відмова чи відкликання одразу закриває доступ до запису й стирає його.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPost("", async (Guid id, IFormFile? file, IDispatcher d, CancellationToken ct) =>
+            {
+                if (file is null || file.Length == 0) throw new AppException("file_missing", "Додайте файл у полі «file».", 400);
+                await using var stream = file.OpenReadStream();
+                return await d.Send(new UploadRecordingCommand(id, stream, file.FileName, file.ContentType), ct);
+            })
+            .WithName("uploadInterviewRecording")
+            .WithDescription("Файл запису: mp3, m4a, ogg, wav, webm, mp4 до 60 МБ. 409 recording_consent_required — немає згоди кандидата.")
+            .WithMetadata(new RequestSizeLimitAttribute(maxUpload), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = maxUpload })
+            .DisableAntiforgery()
+            .Accepts<IFormFile>("multipart/form-data")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPost("/fetch", (Guid id, IDispatcher d, CancellationToken ct) => d.Send(new FetchRecordingCommand(id), ct))
+            .WithName("fetchInterviewRecording").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPut("/transcript", (Guid id, TranscriptRequest body, IDispatcher d, CancellationToken ct) => d.Send(new SetTranscriptCommand(id, body.Text), ct))
+            .WithName("setInterviewTranscript").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapDelete("", (Guid id, IDispatcher d, CancellationToken ct) => d.Send(new DeleteRecordingCommand(id), ct))
+            .WithName("deleteInterviewRecording").RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPost("/ai/review", async (Guid id, IDispatcher d, CancellationToken ct) =>
+                TypedResults.Accepted((string?)null, await d.Send(new StartInterviewReviewCommand(id), ct)))
+            .WithName("startInterviewReview").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(AiFeatureKeys.Tasks).RequireFeature(RecruitingModule.AiInterviewReviewFeature.Key)
+            .RequirePermission(RecruitingPermissions.AiRequest);
+    }
+
+    private static void MapJobBoards(RouteGroupBuilder root)
+    {
+        var g = root.MapGroup("").RequireFeature(RecruitingModule.CandidatesFeature.Key).RequireFeature(RecruitingModule.JobBoardsFeature.Key);
+
+        g.MapGet("/job-boards", (IDispatcher d, CancellationToken ct) => d.Query(new ListJobBoardsQuery(), ct))
+            .WithName("listJobBoards").RequirePermission(RecruitingPermissions.VacancyRead);
+
+        g.MapPost("/vacancies/{id:guid}/publications/publish", async (Guid id, PublishVacancyRequest body, IDispatcher d, CancellationToken ct) =>
+                TypedResults.Accepted((string?)null, await d.Send(new PublishVacancyCommand(id, body.Sites ?? [], body.Text), ct)))
+            .WithName("publishVacancy")
+            .WithDescription("Поставити оголошення в чергу на підключені сайти. 409 publication_exists — на сайті вже є чинне оголошення цієї вакансії.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.PublicationWrite);
+
+        g.MapPost("/vacancies/{id:guid}/publications/{publicationId:guid}/retry", (Guid id, Guid publicationId, IDispatcher d, CancellationToken ct) =>
+                d.Send(new ChangePublicationCommand(id, publicationId, false), ct))
+            .WithName("retryPublication").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.PublicationWrite);
+
+        g.MapPost("/vacancies/{id:guid}/publications/{publicationId:guid}/close", (Guid id, Guid publicationId, IDispatcher d, CancellationToken ct) =>
+                d.Send(new ChangePublicationCommand(id, publicationId, true), ct))
+            .WithName("closePublication").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.PublicationWrite);
     }
 
     private static void MapInterviews(RouteGroupBuilder root)

@@ -28,13 +28,14 @@ internal sealed class FileStore(
         var rules = uploadRules.FirstOrDefault(r => string.Equals(r.OwnerModule, owner.Module, StringComparison.Ordinal));
         var safeName = FileRules.SafeName(name);
         var extension = FileRules.ExtensionOf(safeName);
-        var allowed = FileRules.ParseAllowed(await settings.Get(AllowedExtensionsKey, FileRules.DefaultAllowedExtensions, ct));
-        if (rules is not null) allowed.IntersectWith(FileRules.ParseAllowed(string.Join(',', rules.AllowedExtensions)));
+        var allowed = rules is { OwnMaxBytes: not null } ? FileRules.ParseAllowed(string.Join(',', rules.AllowedExtensions))
+            : FileRules.ParseAllowed(await settings.Get(AllowedExtensionsKey, FileRules.DefaultAllowedExtensions, ct));
+        if (rules is { OwnMaxBytes: null }) allowed.IntersectWith(FileRules.ParseAllowed(string.Join(',', rules.AllowedExtensions)));
         if (extension.Length == 0 || !allowed.Contains(extension) || FileRules.ContentTypeFor(extension) is not { } canonicalType)
             throw new AppException("file_type_not_allowed",
                 $"Тип файлу не дозволено. Дозволені: {string.Join(", ", allowed.Where(e => e != "jpeg").Order())}.", StatusCodes.Status415UnsupportedMediaType);
 
-        var maxBytes = await settings.Get(MaxBytesKey, FileRules.DefaultMaxBytes, ct);
+        var maxBytes = rules?.OwnMaxBytes ?? await settings.Get(MaxBytesKey, FileRules.DefaultMaxBytes, ct);
         await using var buffer = new FileStream(Path.Combine(Path.GetTempPath(), $"hrm-upload-{Guid.NewGuid():N}"),
             FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
         var (size, sha256, head) = await Copy(content, buffer, maxBytes, ct);

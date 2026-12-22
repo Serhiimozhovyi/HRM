@@ -1,13 +1,12 @@
 import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, input, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Params, Router } from '@angular/router';
-import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { SILENT_ERRORS } from '../../../core/http/error.interceptor';
 
-import { BoardCardDto, BoardDto, PublicationDto, PublicationTextDto, RecruitingService, ShortlistDto, ShortlistRankDto, StageDto, VacancyDetailDto } from 'api';
-import { UiButton, UiFormField, UiIcon, UiPageHeader, UiStatusBadge, UiTab, UiTabs, UiToastService, UiDateInput } from 'ui';
+import { BoardCardDto, BoardDto, RecruitingService, ShortlistDto, ShortlistRankDto, StageDto, VacancyDetailDto } from 'api';
+import { UiButton, UiIcon, UiPageHeader, UiStatusBadge, UiTab, UiTabs, UiToastService } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
@@ -19,6 +18,7 @@ import { InterviewQuestions } from '../ai/interview-questions';
 import { ShortlistPanel } from '../ai/shortlist-panel';
 import { Board, MoveRequest, ShortlistRequest, visibleCards } from './board';
 import { OfferRules } from './offer-rules';
+import { VacancyPublications } from './vacancy-publications';
 import { ApplicationPeek } from '../applications/application-peek';
 import { SCORE_THRESHOLDS } from '../ai-score';
 
@@ -26,13 +26,11 @@ const silent = () => new HttpContext().set(SILENT_ERRORS, true);
 
 type Tab = 'board' | 'shortlist' | 'questions' | 'publications';
 
-const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date());
-
 @Component({
   selector: 'app-vacancy-page',
-  imports: [UiDateInput, UiTabs,
-    ReactiveFormsModule, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiIcon, UiStatusBadge,
-    HasPermissionDirective, Board, MoveDialog, ApplyDialog, KyivDatePipe, ShortlistPanel, InterviewQuestions, ApplicationPeek, OfferRules,
+  imports: [UiTabs,
+    TranslocoPipe, UiPageHeader, UiButton, UiIcon, UiStatusBadge,
+    HasPermissionDirective, Board, MoveDialog, ApplyDialog, KyivDatePipe, ShortlistPanel, InterviewQuestions, ApplicationPeek, OfferRules, VacancyPublications,
   ],
   template: `
     @if (detail(); as d) {
@@ -50,7 +48,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
       </ui-page-header>
       <app-offer-rules *hasPermission="perms.offerRead" [vacancyId]="id()" />
 
-      <ui-tabs class="tabs" idPrefix="vac" [tabs]="tabs()" [selected]="tab()" [label]="d.vacancy.title" (selectedChange)="pickTab($any($event))" />
+      <ui-tabs class="tabs" idPrefix="vac" [tabs]="tabs()" [selected]="tab()" [label]="d.vacancy.title" (selectedChange)="setTab($any($event))" />
 
       @if (tab() === 'board') {
         <div class="toolbar" data-test="board-toolbar">
@@ -87,45 +85,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
       } @else if (tab() === 'questions') {
         <app-interview-questions [vacancyId]="id()" />
       } @else {
-        <section class="pubs">
-          <div class="card">
-            <h2>{{ 'publications.text' | transloco }}</h2>
-            @if (text(); as t) {
-              <pre data-test="pub-text">{{ t.text }}</pre>
-              <button uiButton type="button" (click)="copy(t)" data-test="copy-text"><ui-icon name="copy" /> {{ 'publications.copy' | transloco }}</button>
-            }
-          </div>
-          <div class="card">
-            <h2>{{ 'publications.list' | transloco }}</h2>
-            @if (d.publications.length === 0) {
-              <p class="ui-mute">{{ 'publications.empty' | transloco }}</p>
-            }
-            <ul>
-              @for (p of d.publications; track p.id) {
-                <li>
-                  <strong>{{ p.site }}</strong>
-                  <a [href]="p.url" target="_blank" rel="noopener noreferrer">{{ p.url }}</a>
-                  <span class="ui-mute ui-mono">{{ p.publishedOn | kyivDate }}</span>
-                  <span class="ui-mute">{{ p.byName }}</span>
-                </li>
-              }
-            </ul>
-            <form *hasPermission="perms.publicationWrite" [formGroup]="pubForm" (ngSubmit)="addPublication()" novalidate>
-              <ui-form-field #s [label]="'publications.site' | transloco" [required]="true">
-                <input [id]="s.controlId" formControlName="site" data-test="pub-site" />
-              </ui-form-field>
-              <ui-form-field #u [label]="'publications.url' | transloco" [required]="true">
-                <input [id]="u.controlId" formControlName="url" type="url" data-test="pub-url" />
-              </ui-form-field>
-              <ui-form-field #dt [label]="'publications.date' | transloco" [required]="true">
-                <ui-date-input [inputId]="dt.controlId" formControlName="publishedOn" />
-              </ui-form-field>
-              <button uiButton variant="primary" type="submit" [disabled]="pubForm.invalid || busy()" data-test="pub-add">
-                {{ 'publications.add' | transloco }}
-              </button>
-            </form>
-          </div>
-        </section>
+        <app-vacancy-publications [vacancyId]="id()" [open]="d.vacancy.status === 'open'" [publications]="d.publications" (changed)="loadDetail()" />
       }
 
       @if (peekId(); as pid) {
@@ -152,14 +112,6 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
     .only select { font: 13px var(--ui-sans); padding: 3px 6px; border: 1px solid var(--ui-line-2); border-radius: 6px; background: var(--ui-bg); }
     .ai-note { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; }
     .hint { margin-left: auto; font-size: 12px; }
-    .pubs { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-    .card { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
-    h2 { font-size: 14px; font-weight: 600; }
-    pre { white-space: pre-wrap; font: 12px/1.5 var(--ui-sans); margin: 0; background: var(--ui-bg-2); padding: 10px; border-radius: var(--ui-r); }
-    ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
-    li { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
-    form { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--ui-line); padding-top: 12px; }
-    button[uiButton] { align-self: flex-start; }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -174,11 +126,9 @@ export class VacancyPage implements OnInit {
   protected readonly detail = signal<VacancyDetailDto | null>(null);
   protected readonly board = signal<BoardDto | null>(null);
   protected readonly stages = signal<StageDto[]>([]);
-  protected readonly text = signal<PublicationTextDto | null>(null);
   protected readonly tab = signal<Tab>('board');
   protected readonly applying = signal(false);
   protected readonly moving = signal<MoveRequest | null>(null);
-  protected readonly busy = signal(false);
   private readonly auth = inject(AuthService);
   private readonly ai = inject(AiAvailability);
   protected readonly canMove = this.auth.hasPermission(PERMISSIONS.applicationMove);
@@ -219,12 +169,6 @@ export class VacancyPage implements OnInit {
   /** Вкладка «AI short list»: тип увімкнено (або лише замок не відкрито — тоді всередині підказка). */
   protected readonly showShortlist = computed(() => this.ai.status(AI_TYPES.shortlist, 'vacancy') !== 'disabled');
 
-  protected readonly pubForm = new FormGroup({
-    site: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-    url: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-    publishedOn: new FormControl(todayKyiv(), { nonNullable: true, validators: [Validators.required] }),
-  });
-
   /** Колонка, у якій стоїть картка (для виключення поточного етапу з цілей). */
   private readonly stageByCard = computed(() => {
     const map = new Map<string, string>();
@@ -238,18 +182,12 @@ export class VacancyPage implements OnInit {
     this.loadBoard();
     this.loadRanking();
     const t = this.route.snapshot.queryParamMap.get('tab');
-    if (t === 'shortlist' || t === 'questions') this.tab.set(t);
-    else if (t === 'publications') this.openPublications();
+    if (t === 'shortlist' || t === 'questions' || t === 'publications') this.tab.set(t);
   }
 
   protected readonly tabs = computed<UiTab[]>(() => (['board', 'shortlist', 'questions', 'publications'] as const)
     .filter((k) => k !== 'shortlist' || this.showShortlist())
     .map((key) => ({ key, label: this.i18n.translate(`vacancies.tabs.${key}`), count: key === 'publications' ? this.detail()?.publications.length : null })));
-
-  protected pickTab(t: Tab): void {
-    if (t === 'publications') this.openPublications();
-    else this.setTab(t);
-  }
 
   protected setTab(t: Tab): void {
     this.tab.set(t);
@@ -311,32 +249,5 @@ export class VacancyPage implements OnInit {
     this.toast.success(this.i18n.translate('apply.done'));
     this.loadBoard();
     this.loadDetail();
-  }
-
-  protected openPublications(): void {
-    this.setTab('publications');
-    if (!this.text()) this.api.getPublicationText({ id: this.id() }).subscribe((t) => this.text.set(t));
-  }
-
-  protected copy(t: PublicationTextDto): void {
-    navigator.clipboard.writeText(t.text).then(
-      () => this.toast.success(this.i18n.translate('publications.copied')),
-      () => this.toast.error(this.i18n.translate('publications.copyFailed')),
-    );
-  }
-
-  protected addPublication(): void {
-    if (this.pubForm.invalid || this.busy()) return;
-    this.busy.set(true);
-    const v = this.pubForm.getRawValue();
-    this.api.addPublication({ id: this.id(), body: { site: v.site.trim(), url: v.url.trim(), publishedOn: v.publishedOn } }).subscribe({
-      next: (p: PublicationDto) => {
-        this.busy.set(false);
-        this.detail.update((d) => (d ? { ...d, publications: [p, ...d.publications] } : d));
-        this.pubForm.patchValue({ site: '', url: '' });
-        this.toast.success(this.i18n.translate('publications.added'));
-      },
-      error: () => this.busy.set(false),
-    });
   }
 }

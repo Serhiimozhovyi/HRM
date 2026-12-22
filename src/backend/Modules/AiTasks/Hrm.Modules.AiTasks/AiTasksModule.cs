@@ -66,6 +66,7 @@ public sealed class AiTasksModule : ModuleBase
         services.AddScoped<AiTaskQueue>();
         services.AddScoped<IAiTaskQueue>(sp => sp.GetRequiredService<AiTaskQueue>());
         services.AddScoped<IAiTaskResults>(sp => sp.GetRequiredService<AiTaskQueue>());
+        services.AddScoped<IAiTaskEraser>(sp => sp.GetRequiredService<AiTaskQueue>());
         services.AddScoped<IAiTaskJobs, AiTaskJobs>();
         services.AddScoped<AccessToTask>();
         services.AddScoped<AgentContext>();

@@ -15,6 +15,7 @@ public static class RecruitingTemplateCodes
     public const string ManagerNotice = "application.manager-notice";
     public const string SlaOverdue = "application.sla-overdue";
     public const string VacancyAge = "vacancy.age";
+    public const string PublicationFailed = "vacancy.publication-failed";
 
     /// <summary>Перемикач листів кандидатам (Recruiting: recruiting.letters).</summary>
     public const string LettersToggle = "recruiting.letters";
@@ -121,6 +122,29 @@ internal sealed class VacancyAgeThresholdHandler(NotificationsDbContext db, IAcc
             var model = new { vacancy = evt.VacancyTitle, department = evt.DepartmentName, days = evt.Days, link };
             var dedupe = $"{RecruitingTemplateCodes.VacancyAge}:{evt.VacancyId}:{evt.Days}";
             foreach (var user in recipients)
+                if (!await db.InboxItems.AnyAsync(i => i.UserId == user.UserId && i.DedupeKey == dedupe, ct))
+                    db.InboxItems.Add(new InboxItem(user.UserId, Scribe.Render(template.Subject, model), Scribe.Render(template.Body, model), link, dedupe));
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Сайт не прийняв, не зняв або сам прибрав оголошення: повідомлення тому, хто публікував; для автоматичних — рекрутерам області.</summary>
+internal sealed class VacancyPublicationFailedHandler(NotificationsDbContext db, IAccessDirectory access, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<VacancyPublicationFailed>
+{
+    public async Task Handle(VacancyPublicationFailed evt, CancellationToken ct)
+    {
+        var template = await db.Templates.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Code == RecruitingTemplateCodes.PublicationFailed && t.Channel == Channels.InApp, ct);
+        if (template is not null)
+        {
+            var recipients = evt.RequestedBy is { } by ? await access.GetActiveUsers([by], ct) : [];
+            if (recipients.Count == 0) recipients = await access.FindUsersByRole("recruiter", evt.DepartmentId, ct);
+            var link = $"/recruiting/vacancies/{evt.VacancyId}";
+            var model = new { vacancy = evt.VacancyTitle, site = evt.Site, link };
+            var dedupe = $"{RecruitingTemplateCodes.PublicationFailed}:{evt.NoticeId}";
+            foreach (var user in recipients.DistinctBy(u => u.UserId))
                 if (!await db.InboxItems.AnyAsync(i => i.UserId == user.UserId && i.DedupeKey == dedupe, ct))
                     db.InboxItems.Add(new InboxItem(user.UserId, Scribe.Render(template.Subject, model), Scribe.Render(template.Body, model), link, dedupe));
         }

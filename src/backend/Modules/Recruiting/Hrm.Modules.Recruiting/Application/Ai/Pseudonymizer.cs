@@ -31,6 +31,9 @@ internal static partial class Pseudonymizer
 
     public static string Apply(string text, Candidate candidate) => Clean(text, KnownPattern(candidate));
 
+    /// <summary>Розмова кількох людей: крім кандидата, приховуються імена <paramref name="others"/> (хто проводив співбесіду).</summary>
+    public static string Apply(string text, Candidate candidate, IReadOnlyCollection<string> others) => Clean(text, KnownPattern(candidate, others));
+
     private static JsonNode? Walk(JsonNode? node, Regex? known)
     {
         switch (node)
@@ -60,10 +63,10 @@ internal static partial class Pseudonymizer
     }
 
     /// <summary>Токени ПІБ (від 2 літер; з можливими закінченнями відмінків), email, телефони, місто.</summary>
-    private static Regex? KnownPattern(Candidate candidate)
+    private static Regex? KnownPattern(Candidate candidate, IReadOnlyCollection<string>? others = null)
     {
         var parts = new List<string>();
-        foreach (var token in Regex.Split(candidate.FullName ?? "", @"[^\p{L}'’\-]+").Where(t => t.Trim('\'', '’', '-').Length >= 2).Distinct())
+        foreach (var token in Regex.Split(string.Join(' ', [candidate.FullName ?? "", .. others ?? []]), @"[^\p{L}'’\-]+").Where(t => t.Trim('\'', '’', '-').Length >= 2).Distinct())
         {
             // Відмінки: від 5 літер — основа без останньої літери й до 4 літер закінчення («Мирослава» → «Мирославою»).
             var bare = token.Trim('\'', '’', '-');

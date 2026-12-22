@@ -18,6 +18,7 @@ export interface InterviewDto {
   organizerName: (string | null);
   participants: Array<InterviewPersonDto>;
   place: (string | null);
+  recording?: (string | null);
   startsAt: string;
   status: string;
   vacancyId: string;

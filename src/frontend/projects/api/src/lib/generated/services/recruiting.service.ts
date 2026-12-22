@@ -41,6 +41,8 @@ import { CandidateFileDto } from '../models/candidate-file-dto';
 import { CandidateMatchDto } from '../models/candidate-match-dto';
 import { CandidateSearchResult } from '../models/candidate-search-result';
 import { CandidateViewDto } from '../models/candidate-view-dto';
+import { closePublication } from '../fn/recruiting/close-publication';
+import { ClosePublication$Params } from '../fn/recruiting/close-publication';
 import { CommentDto } from '../models/comment-dto';
 import { completeInterview } from '../fn/recruiting/complete-interview';
 import { CompleteInterview$Params } from '../fn/recruiting/complete-interview';
@@ -65,8 +67,12 @@ import { DecideShortlist$Params } from '../fn/recruiting/decide-shortlist';
 import { DecisionDto } from '../models/decision-dto';
 import { deleteCandidateView } from '../fn/recruiting/delete-candidate-view';
 import { DeleteCandidateView$Params } from '../fn/recruiting/delete-candidate-view';
+import { deleteInterviewRecording } from '../fn/recruiting/delete-interview-recording';
+import { DeleteInterviewRecording$Params } from '../fn/recruiting/delete-interview-recording';
 import { editRequisition } from '../fn/recruiting/edit-requisition';
 import { EditRequisition$Params } from '../fn/recruiting/edit-requisition';
+import { fetchInterviewRecording } from '../fn/recruiting/fetch-interview-recording';
+import { FetchInterviewRecording$Params } from '../fn/recruiting/fetch-interview-recording';
 import { getAdvertSalaryQueue } from '../fn/recruiting/get-advert-salary-queue';
 import { GetAdvertSalaryQueue$Params } from '../fn/recruiting/get-advert-salary-queue';
 import { getApplication } from '../fn/recruiting/get-application';
@@ -83,6 +89,10 @@ import { getInterviewOptions } from '../fn/recruiting/get-interview-options';
 import { GetInterviewOptions$Params } from '../fn/recruiting/get-interview-options';
 import { getInterviewQuestions } from '../fn/recruiting/get-interview-questions';
 import { GetInterviewQuestions$Params } from '../fn/recruiting/get-interview-questions';
+import { getInterviewRecording } from '../fn/recruiting/get-interview-recording';
+import { GetInterviewRecording$Params } from '../fn/recruiting/get-interview-recording';
+import { getInterviewRecordingContent } from '../fn/recruiting/get-interview-recording-content';
+import { GetInterviewRecordingContent$Params } from '../fn/recruiting/get-interview-recording-content';
 import { getOffer } from '../fn/recruiting/get-offer';
 import { GetOffer$Params } from '../fn/recruiting/get-offer';
 import { getOfferRules } from '../fn/recruiting/get-offer-rules';
@@ -107,6 +117,9 @@ import { HiringCardDto } from '../models/hiring-card-dto';
 import { InterviewDto } from '../models/interview-dto';
 import { InterviewOptionsDto } from '../models/interview-options-dto';
 import { InterviewQuestionsDto } from '../models/interview-questions-dto';
+import { InterviewRecordingContentDto } from '../models/interview-recording-content-dto';
+import { InterviewRecordingDto } from '../models/interview-recording-dto';
+import { JobBoardDto } from '../models/job-board-dto';
 import { LetterPreviewDto } from '../models/letter-preview-dto';
 import { listCandidates } from '../fn/recruiting/list-candidates';
 import { ListCandidates$Params } from '../fn/recruiting/list-candidates';
@@ -114,6 +127,8 @@ import { listCandidateViews } from '../fn/recruiting/list-candidate-views';
 import { ListCandidateViews$Params } from '../fn/recruiting/list-candidate-views';
 import { listInterviews } from '../fn/recruiting/list-interviews';
 import { ListInterviews$Params } from '../fn/recruiting/list-interviews';
+import { listJobBoards } from '../fn/recruiting/list-job-boards';
+import { ListJobBoards$Params } from '../fn/recruiting/list-job-boards';
 import { listRequisitions } from '../fn/recruiting/list-requisitions';
 import { ListRequisitions$Params } from '../fn/recruiting/list-requisitions';
 import { listRequisitionTemplates } from '../fn/recruiting/list-requisition-templates';
@@ -154,6 +169,8 @@ import { ProfileDto } from '../models/profile-dto';
 import { PsychConclusionDto } from '../models/psych-conclusion-dto';
 import { PublicationDto } from '../models/publication-dto';
 import { PublicationTextDto } from '../models/publication-text-dto';
+import { publishVacancy } from '../fn/recruiting/publish-vacancy';
+import { PublishVacancy$Params } from '../fn/recruiting/publish-vacancy';
 import { putCandidateProfile } from '../fn/recruiting/put-candidate-profile';
 import { PutCandidateProfile$Params } from '../fn/recruiting/put-candidate-profile';
 import { putInterviewQuestions } from '../fn/recruiting/put-interview-questions';
@@ -170,6 +187,8 @@ import { RequisitionVersionDto } from '../models/requisition-version-dto';
 import { respondOffer } from '../fn/recruiting/respond-offer';
 import { RespondOffer$Params } from '../fn/recruiting/respond-offer';
 import { ResumeParseDto } from '../models/resume-parse-dto';
+import { retryPublication } from '../fn/recruiting/retry-publication';
+import { RetryPublication$Params } from '../fn/recruiting/retry-publication';
 import { returnRequisition } from '../fn/recruiting/return-requisition';
 import { ReturnRequisition$Params } from '../fn/recruiting/return-requisition';
 import { runCandidateBulkAction } from '../fn/recruiting/run-candidate-bulk-action';
@@ -184,8 +203,12 @@ import { sendOffer } from '../fn/recruiting/send-offer';
 import { SendOffer$Params } from '../fn/recruiting/send-offer';
 import { setApplicationShortlist } from '../fn/recruiting/set-application-shortlist';
 import { SetApplicationShortlist$Params } from '../fn/recruiting/set-application-shortlist';
+import { setInterviewTranscript } from '../fn/recruiting/set-interview-transcript';
+import { SetInterviewTranscript$Params } from '../fn/recruiting/set-interview-transcript';
 import { setOfferRules } from '../fn/recruiting/set-offer-rules';
 import { SetOfferRules$Params } from '../fn/recruiting/set-offer-rules';
+import { setRecordingConsent } from '../fn/recruiting/set-recording-consent';
+import { SetRecordingConsent$Params } from '../fn/recruiting/set-recording-consent';
 import { setRequisitionAdvertSalary } from '../fn/recruiting/set-requisition-advert-salary';
 import { SetRequisitionAdvertSalary$Params } from '../fn/recruiting/set-requisition-advert-salary';
 import { ShortlistDto } from '../models/shortlist-dto';
@@ -195,6 +218,8 @@ import { StageDto } from '../models/stage-dto';
 import { StageSettingsDto } from '../models/stage-settings-dto';
 import { startInterviewQuestions } from '../fn/recruiting/start-interview-questions';
 import { StartInterviewQuestions$Params } from '../fn/recruiting/start-interview-questions';
+import { startInterviewReview } from '../fn/recruiting/start-interview-review';
+import { StartInterviewReview$Params } from '../fn/recruiting/start-interview-review';
 import { startResumeParse } from '../fn/recruiting/start-resume-parse';
 import { StartResumeParse$Params } from '../fn/recruiting/start-resume-parse';
 import { startShortlist } from '../fn/recruiting/start-shortlist';
@@ -215,6 +240,8 @@ import { updateStage } from '../fn/recruiting/update-stage';
 import { UpdateStage$Params } from '../fn/recruiting/update-stage';
 import { uploadCandidateFile } from '../fn/recruiting/upload-candidate-file';
 import { UploadCandidateFile$Params } from '../fn/recruiting/upload-candidate-file';
+import { uploadInterviewRecording } from '../fn/recruiting/upload-interview-recording';
+import { UploadInterviewRecording$Params } from '../fn/recruiting/upload-interview-recording';
 import { VacancyDetailDto } from '../models/vacancy-detail-dto';
 import { VacancyDto } from '../models/vacancy-dto';
 
@@ -2583,6 +2610,350 @@ export class RecruitingService extends BaseService {
     const resp = this.getInterviewCalendar$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<string>): string => r.body)
+    );
+  }
+
+  /** Path part for operation `getInterviewRecording()` */
+  static readonly GetInterviewRecordingPath = '/api/v1/recruiting/interviews/{id}/recording';
+
+  /**
+   * Згода кандидата й стан запису без вмісту. Бачать ті, хто керує співбесідою, її учасники й організатор; решта — 404.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getInterviewRecording()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getInterviewRecording$Response(params: GetInterviewRecording$Params, context?: HttpContext): Observable<StrictHttpResponse<InterviewRecordingDto>> {
+    const obs = getInterviewRecording(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Згода кандидата й стан запису без вмісту. Бачать ті, хто керує співбесідою, її учасники й організатор; решта — 404.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getInterviewRecording$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getInterviewRecording(params: GetInterviewRecording$Params, context?: HttpContext): Observable<InterviewRecordingDto> {
+    const resp = this.getInterviewRecording$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<InterviewRecordingDto>): InterviewRecordingDto => r.body)
+    );
+  }
+
+  /** Path part for operation `uploadInterviewRecording()` */
+  static readonly UploadInterviewRecordingPath = '/api/v1/recruiting/interviews/{id}/recording';
+
+  /**
+   * Файл запису: mp3, m4a, ogg, wav, webm, mp4 до 60 МБ. 409 recording_consent_required — немає згоди кандидата.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `uploadInterviewRecording()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  uploadInterviewRecording$Response(params: UploadInterviewRecording$Params, context?: HttpContext): Observable<StrictHttpResponse<InterviewRecordingDto>> {
+    const obs = uploadInterviewRecording(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Файл запису: mp3, m4a, ogg, wav, webm, mp4 до 60 МБ. 409 recording_consent_required — немає згоди кандидата.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `uploadInterviewRecording$Response()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  uploadInterviewRecording(params: UploadInterviewRecording$Params, context?: HttpContext): Observable<InterviewRecordingDto> {
+    const resp = this.uploadInterviewRecording$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<InterviewRecordingDto>): InterviewRecordingDto => r.body)
+    );
+  }
+
+  /** Path part for operation `deleteInterviewRecording()` */
+  static readonly DeleteInterviewRecordingPath = '/api/v1/recruiting/interviews/{id}/recording';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `deleteInterviewRecording()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  deleteInterviewRecording$Response(params: DeleteInterviewRecording$Params, context?: HttpContext): Observable<StrictHttpResponse<InterviewRecordingDto>> {
+    const obs = deleteInterviewRecording(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `deleteInterviewRecording$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  deleteInterviewRecording(params: DeleteInterviewRecording$Params, context?: HttpContext): Observable<InterviewRecordingDto> {
+    const resp = this.deleteInterviewRecording$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<InterviewRecordingDto>): InterviewRecordingDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getInterviewRecordingContent()` */
+  static readonly GetInterviewRecordingContentPath = '/api/v1/recruiting/interviews/{id}/recording/content';
+
+  /**
+   * Розшифровка й огляд AI; перегляд іде в журнал доступу. Сам файл — GET /files/{id}.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getInterviewRecordingContent()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getInterviewRecordingContent$Response(params: GetInterviewRecordingContent$Params, context?: HttpContext): Observable<StrictHttpResponse<InterviewRecordingContentDto>> {
+    const obs = getInterviewRecordingContent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Розшифровка й огляд AI; перегляд іде в журнал доступу. Сам файл — GET /files/{id}.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getInterviewRecordingContent$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getInterviewRecordingContent(params: GetInterviewRecordingContent$Params, context?: HttpContext): Observable<InterviewRecordingContentDto> {
+    const resp = this.getInterviewRecordingContent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<InterviewRecordingContentDto>): InterviewRecordingContentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `setRecordingConsent()` */
+  static readonly SetRecordingConsentPath = '/api/v1/recruiting/interviews/{id}/recording/consent';
+
+  /**
+   * Відповідь кандидата: given, refused, withdrawn. Відмова чи відкликання одразу закриває доступ до запису й стирає його.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `setRecordingConsent()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setRecordingConsent$Response(params: SetRecordingConsent$Params, context?: HttpContext): Observable<StrictHttpResponse<InterviewRecordingDto>> {
+    const obs = setRecordingConsent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Відповідь кандидата: given, refused, withdrawn. Відмова чи відкликання одразу закриває доступ до запису й стирає його.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `setRecordingConsent$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setRecordingConsent(params: SetRecordingConsent$Params, context?: HttpContext): Observable<InterviewRecordingDto> {
+    const resp = this.setRecordingConsent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<InterviewRecordingDto>): InterviewRecordingDto => r.body)
+    );
+  }
+
+  /** Path part for operation `fetchInterviewRecording()` */
+  static readonly FetchInterviewRecordingPath = '/api/v1/recruiting/interviews/{id}/recording/fetch';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `fetchInterviewRecording()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  fetchInterviewRecording$Response(params: FetchInterviewRecording$Params, context?: HttpContext): Observable<StrictHttpResponse<InterviewRecordingDto>> {
+    const obs = fetchInterviewRecording(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `fetchInterviewRecording$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  fetchInterviewRecording(params: FetchInterviewRecording$Params, context?: HttpContext): Observable<InterviewRecordingDto> {
+    const resp = this.fetchInterviewRecording$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<InterviewRecordingDto>): InterviewRecordingDto => r.body)
+    );
+  }
+
+  /** Path part for operation `setInterviewTranscript()` */
+  static readonly SetInterviewTranscriptPath = '/api/v1/recruiting/interviews/{id}/recording/transcript';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `setInterviewTranscript()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setInterviewTranscript$Response(params: SetInterviewTranscript$Params, context?: HttpContext): Observable<StrictHttpResponse<InterviewRecordingDto>> {
+    const obs = setInterviewTranscript(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `setInterviewTranscript$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setInterviewTranscript(params: SetInterviewTranscript$Params, context?: HttpContext): Observable<InterviewRecordingDto> {
+    const resp = this.setInterviewTranscript$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<InterviewRecordingDto>): InterviewRecordingDto => r.body)
+    );
+  }
+
+  /** Path part for operation `startInterviewReview()` */
+  static readonly StartInterviewReviewPath = '/api/v1/recruiting/interviews/{id}/recording/ai/review';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `startInterviewReview()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  startInterviewReview$Response(params: StartInterviewReview$Params, context?: HttpContext): Observable<StrictHttpResponse<AiTaskStartedDto>> {
+    const obs = startInterviewReview(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `startInterviewReview$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  startInterviewReview(params: StartInterviewReview$Params, context?: HttpContext): Observable<AiTaskStartedDto> {
+    const resp = this.startInterviewReview$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AiTaskStartedDto>): AiTaskStartedDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listJobBoards()` */
+  static readonly ListJobBoardsPath = '/api/v1/recruiting/job-boards';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listJobBoards()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listJobBoards$Response(params?: ListJobBoards$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<JobBoardDto>>> {
+    const obs = listJobBoards(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listJobBoards$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listJobBoards(params?: ListJobBoards$Params, context?: HttpContext): Observable<Array<JobBoardDto>> {
+    const resp = this.listJobBoards$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<JobBoardDto>>): Array<JobBoardDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `publishVacancy()` */
+  static readonly PublishVacancyPath = '/api/v1/recruiting/vacancies/{id}/publications/publish';
+
+  /**
+   * Поставити оголошення в чергу на підключені сайти. 409 publication_exists — на сайті вже є чинне оголошення цієї вакансії.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `publishVacancy()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  publishVacancy$Response(params: PublishVacancy$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<PublicationDto>>> {
+    const obs = publishVacancy(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Поставити оголошення в чергу на підключені сайти. 409 publication_exists — на сайті вже є чинне оголошення цієї вакансії.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `publishVacancy$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  publishVacancy(params: PublishVacancy$Params, context?: HttpContext): Observable<Array<PublicationDto>> {
+    const resp = this.publishVacancy$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<PublicationDto>>): Array<PublicationDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `retryPublication()` */
+  static readonly RetryPublicationPath = '/api/v1/recruiting/vacancies/{id}/publications/{publicationId}/retry';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `retryPublication()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  retryPublication$Response(params: RetryPublication$Params, context?: HttpContext): Observable<StrictHttpResponse<PublicationDto>> {
+    const obs = retryPublication(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `retryPublication$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  retryPublication(params: RetryPublication$Params, context?: HttpContext): Observable<PublicationDto> {
+    const resp = this.retryPublication$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PublicationDto>): PublicationDto => r.body)
+    );
+  }
+
+  /** Path part for operation `closePublication()` */
+  static readonly ClosePublicationPath = '/api/v1/recruiting/vacancies/{id}/publications/{publicationId}/close';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `closePublication()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  closePublication$Response(params: ClosePublication$Params, context?: HttpContext): Observable<StrictHttpResponse<PublicationDto>> {
+    const obs = closePublication(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `closePublication$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  closePublication(params: ClosePublication$Params, context?: HttpContext): Observable<PublicationDto> {
+    const resp = this.closePublication$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PublicationDto>): PublicationDto => r.body)
     );
   }
 

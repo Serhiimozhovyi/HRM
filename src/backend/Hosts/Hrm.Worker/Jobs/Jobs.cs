@@ -95,6 +95,31 @@ public sealed class RecruitingInterviewsJob(IFeatureToggles toggles, IRecruiting
     }
 }
 
+/// <summary>Кожні 15 хвилин: записи співбесід після строку стираються (тогл на це не впливає), записи онлайн-зустрічей забираються.</summary>
+public sealed class RecruitingRecordingsJob(IFeatureToggles toggles, IRecordingJobs jobs, ILogger<RecruitingRecordingsJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        var erased = await jobs.EraseExpired(ct);
+        if (erased > 0) log.LogInformation("Записів співбесід стерто: {Count}", erased);
+        if (!await toggles.IsEnabled(RecruitingModule.InterviewsFeature.Key, ct) || !await toggles.IsEnabled(RecruitingModule.InterviewRecordingFeature.Key, ct)) return;
+        var fetched = await jobs.FetchFromMeetings(ct);
+        if (fetched > 0) log.LogInformation("Записів співбесід отримано із зустрічей: {Count}", fetched);
+    }
+}
+
+/// <summary>Кожні 15 хвилин: повтор невдалих дій із сайтами вакансій, зняття оголошень закритих вакансій, звірка стану раз на добу.</summary>
+public sealed class RecruitingJobBoardsJob(IJobBoardJobs jobs, ILogger<RecruitingJobBoardsJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.Sync(ct);
+        if (count > 0) log.LogInformation("Оголошень на сайтах оновлено: {Count}", count);
+    }
+}
+
 /// <summary>Щодня: надіслані офери без відповіді після строку → «Строк минув», рекрутер і керівник отримують сповіщення.</summary>
 public sealed class RecruitingOffersJob(IFeatureToggles toggles, IRecruitingJobs jobs, ILogger<RecruitingOffersJob> log)
 {

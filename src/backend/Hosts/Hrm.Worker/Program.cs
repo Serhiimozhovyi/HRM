@@ -54,6 +54,8 @@ builder.Services.AddScoped<CompSalarySnapshotJob>();
 builder.Services.AddScoped<CompRetentionJob>();
 builder.Services.AddScoped<EngagementTickJob>();
 builder.Services.AddScoped<RecruitingSlaJob>();
+builder.Services.AddScoped<RecruitingRecordingsJob>();
+builder.Services.AddScoped<RecruitingJobBoardsJob>();
 builder.Services.AddScoped<RecruitingOffersJob>();
 builder.Services.AddScoped<VacancyAgeJob>();
 builder.Services.AddScoped<PortalRetentionJob>();
