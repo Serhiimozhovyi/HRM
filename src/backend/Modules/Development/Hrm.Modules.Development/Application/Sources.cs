@@ -35,12 +35,13 @@ public static class DevelopmentActionKinds
 
     /// <summary>Відповідальному за захід: учасників без облікового запису треба попередити особисто (Q-296; список — у картці заходу, у заголовку лише кількість).</summary>
     public const string EventNotify = "development.event-notify";
+    public const string EventFact = "development.event-fact";
 }
 
 /// <summary>Вхідні дії Development: запити на навчання й увага до LMS. Без ПІБ, назв курсів і оцінок.</summary>
 internal sealed class DevelopmentActionSource(
     DevelopmentDbContext db, LearningAccess access, ReserveViewers viewers, ICurrentUser user, IFeatureToggles toggles, ISettings settings, IEmploymentFacts facts,
-    IAccessDirectory directory, TimeProvider time, Microsoft.Extensions.Logging.ILogger<DevelopmentActionSource> logger)
+    IAccessDirectory directory, LearningPeople people, TrainingEvents events, TimeProvider time, Microsoft.Extensions.Logging.ILogger<DevelopmentActionSource> logger)
     : IPendingActionSource
 {
     public string Module => "Development";
@@ -138,6 +139,8 @@ internal sealed class DevelopmentActionSource(
         {
             var part = await EventNotices(today, max, ct);
             if (part.Total > 0) parts.Add(part);
+            var factsDue = await EventFacts(today, max, ct);
+            if (factsDue.Total > 0) parts.Add(factsDue);
         }
         return parts.Count == 0 ? PendingActionPage.Empty : PendingActionOrder.Merge(parts, max);
     }
@@ -169,6 +172,42 @@ internal sealed class DevelopmentActionSource(
                 $"Результати оцінювання чекають висновку: {s.Count}", "Оцінка 360", null, null, false, $"/development/assessments/{s.Id}")));
         }
         return (PendingActionOrder.Sort(items).Take(max).ToList(), items.Count, items.Count(i => i.Overdue));
+    }
+
+    /// <summary>
+    /// Захід закінчився понад <c>development.events.fact-due-hours</c> тому, а факту немає: дія відповідального. Якщо сповістити його нікуди (немає активного
+    /// облікового запису) — адміністраторам навчання, які керують цим заходом, щоб захід не загубився.
+    /// </summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> EventFacts(DateOnly today, int max, CancellationToken ct)
+    {
+        var hours = await settings.Get(TrainingFacts.FactDueHours, TrainingFacts.DefaultFactDueHours, ct);
+        var before = time.GetUtcNow().AddHours(-hours);
+        var userId = user.UserId!.Value;
+        var person = user.EmployeeId;
+        var q = db.TrainingEvents.AsNoTracking().Where(e => (e.Status == TrainingEventStatuses.Planned || e.Status == TrainingEventStatuses.InProgress) && e.EndsAt <= before);
+        var rows = await q.Where(e => e.ResponsibleUserId == userId || (person != null && e.ResponsiblePersonId == person)).ToListAsync(ct);
+        if (user.Has(DevelopmentPermissionCodes.EventsManage))
+        {
+            var rights = await events.FactRights(ct);
+            var mine = rows.Select(r => r.Id).ToHashSet();
+            var others = (await q.ToListAsync(ct)).Where(e => !mine.Contains(e.Id)).ToList();
+            var ids = others.Select(e => e.Id).ToList();
+            var departments = (await db.TrainingParticipants.AsNoTracking().Where(p => ids.Contains(p.EventId)).Select(p => new { p.EventId, p.DepartmentId }).Distinct().ToListAsync(ct))
+                .ToLookup(p => p.EventId, p => p.DepartmentId);
+            others = others.Where(e => rights.AsAdmin(e, departments[e.Id].ToList())).ToList();
+            var (users, _) = others.Count == 0 ? ([], []) : await people.Reach(others.Select(e => e.ResponsiblePersonId).Distinct().ToList(), ct);
+            rows.AddRange(others.Where(e => !users.ContainsKey(e.ResponsiblePersonId)));
+        }
+        if (rows.Count == 0) return ([], 0, 0);
+        var courseIds = rows.Select(r => r.CourseId).Distinct().ToList();
+        var titles = await db.Courses.AsNoTracking().Where(c => courseIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Title, ct);
+        var items = rows.OrderBy(r => r.EndsAt).ThenBy(r => r.Id).Select(r =>
+        {
+            var due = Kyiv.DateOf(r.EndsAt.AddHours(hours));
+            return new PendingAction($"{DevelopmentActionKinds.EventFact}:{r.Id}", Module, DevelopmentActionKinds.EventFact,
+                $"Внести факт заходу: {titles.GetValueOrDefault(r.CourseId)} · {Kyiv.DateOf(r.StartsAt):dd.MM.yyyy}", "Обов'язкове навчання", null, due, due < today, $"/development/events/{r.Id}/fact");
+        }).ToList();
+        return (items.Take(max), items.Count, items.Count(i => i.Overdue));
     }
 
     /// <summary>

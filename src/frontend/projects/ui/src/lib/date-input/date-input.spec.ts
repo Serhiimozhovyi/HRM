@@ -2,6 +2,7 @@ import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { UiDateInput } from './date-input';
+import { UiTimeInput, parseTime } from './time-input';
 import { addMonths, formatDate, monthGrid, parseDate } from './date-math';
 
 @Component({ imports: [UiDateInput, ReactiveFormsModule], template: `<ui-date-input inputId="d" [formControl]="c" />` })
@@ -46,7 +47,7 @@ describe('UiDateInput', () => {
     expect(c.value).toBe('2027-01-07');
     type(el, '31.02.2027');
     expect(c.value).toBe('');
-    expect(c.hasError('uiDate')).toBe(true);
+    expect(c.hasError('uiParse')).toBe(true);
     el.dispatchEvent(new Event('blur'));
     await f.whenStable();
     expect(el.value).toBe('31.02.2027');
@@ -127,5 +128,32 @@ describe('UiDateInput', () => {
     await f.whenStable();
     expect(day('2026-12-22')).toBeNull();
     f.nativeElement.remove();
+  });
+});
+
+@Component({ imports: [UiTimeInput, ReactiveFormsModule], template: `<ui-time-input [formControl]="c" />` })
+class TimeHost { readonly c = new FormControl('09:30:00'); }
+
+describe('UiTimeInput', () => {
+  it('розбирає лише 24-годинний час', () => {
+    expect(parseTime('9:05')).toBe('09:05');
+    expect(parseTime('2359')).toBe('23:59');
+    for (const bad of ['24:00', '12:60', '12', '12:3', '930', '1:30 PM']) expect(parseTime(bad)).toBeNull();
+  });
+
+  it('показує й віддає HH:mm, двокрапку ставить само, помилковий час робить форму недійсною', async () => {
+    const f = TestBed.createComponent(TimeHost);
+    await f.whenStable();
+    const el = field(f.nativeElement);
+    const c = f.componentInstance.c;
+    expect(el.value).toBe('09:30');
+    type(el, '14'); expect(el.value).toBe('14:');
+    type(el, '14:45');
+    expect(c.value).toBe('14:45');
+    type(el, '25:00');
+    el.dispatchEvent(new Event('blur'));
+    await f.whenStable();
+    expect(c.hasError('uiParse')).toBe(true);
+    expect(f.nativeElement.querySelector('[role="alert"]')).toBeTruthy();
   });
 });

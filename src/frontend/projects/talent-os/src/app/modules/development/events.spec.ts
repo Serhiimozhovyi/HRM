@@ -13,7 +13,7 @@ const at = (time: string) => kyivIso(today, time);
 const ev = (over: Partial<LearningEventDto> = {}): LearningEventDto => ({
   id: 'e1', courseId: 'c1', courseTitle: 'Вигадана охорона праці', title: 'Група 1', startsAt: at('09:00'), endsAt: at('13:00'), durationHours: 4, location: 'Клас',
   onlineLinkText: null, responsiblePersonId: 'p0', responsibleName: 'Вигаданий Тренер', capacity: 3, participantsCount: 1, freeSeats: 2, status: 'planned',
-  cancelReason: null, datesLocked: true, manageable: true,
+  cancelReason: null, datesLocked: true, manageable: true, actualDate: null, actualDurationHours: null, attendedCount: 0, canRecordFact: true,
   rescheduleCount: 0, enterpriseId: 'ent1', enterpriseName: 'Вигадане підприємство', version: 7, ...over,
 });
 
@@ -30,7 +30,7 @@ describe('ТЗ 8: заходи обов\'язкового навчання', () 
     api.getTrainingEventFill.mockReturnValue(of({ eventId: 'e1', capacity: 3, participantsCount: 2, freeSeats: 1, otherCount: 1,
       rows: [{ departmentId: 'd1', departmentName: 'Вигаданий цех', enterpriseName: 'Вигадане підприємство', count: 1 }] }));
     api.listTrainingEventParticipants.mockReturnValue(of({ items: [{ personId: 'p1', fullName: 'Вигаданий Учасник', departmentName: 'Вигаданий цех', positionName: null,
-      addedAt: '2026-12-14T10:00:00Z', addedByMe: true, removable: true }], nextCursor: null }));
+      addedAt: '2026-12-14T10:00:00Z', addedByMe: true, removable: true, planned: true, attended: null }], nextCursor: null }));
     api.listTrainingEventDepartments.mockReturnValue(of([{ id: 'd1', parentId: null, name: 'Вигаданий цех', depth: 0, enterpriseName: null },
       { id: 'd2', parentId: 'd1', name: 'Вигадана дільниця', depth: 1, enterpriseName: null }]));
     api.listNeedCalcs.mockReturnValue(of({ items: [] }));

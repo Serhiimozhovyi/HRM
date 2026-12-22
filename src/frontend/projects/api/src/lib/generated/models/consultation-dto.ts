@@ -17,6 +17,7 @@ export interface ConsultationDto {
   startsAt: string;
   status: string;
   topicCode: (string | null);
+  topicCodes: Array<string>;
   version: (number | string);
   veteranStage: (string | null);
   visitType: string;

@@ -27,6 +27,25 @@ internal static partial class OrgEndpoints
             .WithName("listStaffingUnits")
             .RequirePermission(OrgPermissions.StaffingUnitRead);
 
+        // Кластери підприємств і категорії посад, поки їх не передає 1С (Q-291).
+        g.MapGet("/dimensions", (string? q, bool? missing, OrgDimensions o, CancellationToken ct) => o.Get(q, missing, ct))
+            .WithName("getOrgDimensions").RequirePermission(OrgPermissions.Import)
+            .WithDescription("Підприємства з кластером і посади з категорією (q — частина назви, missing — лише без категорії, до 200). Лише область «все», інакше 403.");
+        g.MapPut("/dimensions/clusters", async (OrgDimensionBody body, OrgDimensions o, CancellationToken ct) =>
+            {
+                await o.SetCluster(body, ct);
+                return Results.NoContent();
+            })
+            .WithName("setEnterpriseCluster").RequirePermission(OrgPermissions.Import).Produces(StatusCodes.Status204NoContent)
+            .WithDescription("Коди: enterprise_not_found (404); value_from_1c (409); ids_invalid, value_too_long (422).");
+        g.MapPut("/dimensions/categories", async (OrgDimensionBody body, OrgDimensions o, CancellationToken ct) =>
+            {
+                await o.SetCategory(body, ct);
+                return Results.NoContent();
+            })
+            .WithName("setPositionCategory").RequirePermission(OrgPermissions.Import).Produces(StatusCodes.Status204NoContent)
+            .WithDescription("Коди: position_not_found (404); value_from_1c (409); ids_invalid, value_too_long (422).");
+
         g.MapPost("/import", async (IFormFile? file, string? source, bool? confirmDeletes, IDispatcher d, CancellationToken ct) =>
             {
                 if (file is null || file.Length == 0)
