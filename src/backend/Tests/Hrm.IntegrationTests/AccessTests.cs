@@ -107,6 +107,64 @@ public class AccessTests(HrmFixture fx)
         (await local.Post(Url, Assign(target, "hrbp", "subtree", org.Sales))).StatusCode.ShouldBe(HttpStatusCode.Created);
     }
 
+    private const string Search = "/api/v1/access/users/search";
+
+    /// <summary>Екран «Користувачі й ролі»: знайти, видати, побачити, зняти; одразу після зняття права немає.</summary>
+    [Fact]
+    public async Task Admin_finds_a_user_assigns_and_revokes_a_role()
+    {
+        var hrAdminUser = await fx.CreateUser("hr_admin", ScopeKind.All, null);
+        var hrAdmin = fx.ClientFor(hrAdminUser);
+        var target = await fx.CreateUser("employee", ScopeKind.Own, null);
+        var tag = $"Пошуковий{Guid.NewGuid():N}"[..18];
+        await fx.Exec($"update access.\"user\" set name = '{tag}' where id = '{target.Id}'");
+
+        var created = await hrAdmin.Post(Url, Assign(target, "cnb", "all"));
+        var assignment = (await hrAdmin.Read<JsonNode>(created))["id"]!.GetValue<Guid>();
+        async Task<JsonNode> Card() => (await hrAdmin.Read<JsonNode>(await hrAdmin.Post(Search, new { query = tag.ToLowerInvariant() })))["items"]!.AsArray().ShouldHaveSingleItem()!;
+        var roles = (await Card())["roles"]!.AsArray();
+        roles.Select(r => (string)r!["roleCode"]!).ShouldBe(["cnb", "employee"], ignoreOrder: true);
+        roles.ShouldAllBe(r => (bool)r!["canRevoke"]!);
+
+        (await hrAdmin.Delete($"{Url}/{assignment}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Card())["roles"]!.AsArray().Select(r => (string)r!["roleCode"]!).ShouldBe(["employee"]);
+        (await (await hrAdmin.Delete($"{Url}/{assignment}")).Code()).ShouldBe("assignment_not_found");
+    }
+
+    [Fact]
+    public async Task Revoking_follows_the_same_limits_as_assigning()
+    {
+        var hrAdminUser = await fx.CreateUser("hr_admin", ScopeKind.All, null);
+        var itAdmin = fx.ClientFor(await fx.CreateUser("it_admin", ScopeKind.All, null));
+        async Task<string> AssignmentOf(TestUser u) => (await fx.Sql<Guid>($"select id from access.role_assignment where user_id = '{u.Id}'")).ToString();
+
+        // Себе — ні; психолога знімає лише модуль; роль, якої не можна видати, не можна й зняти.
+        (await (await fx.ClientFor(hrAdminUser).Delete($"{Url}/{await AssignmentOf(hrAdminUser)}")).Code()).ShouldBe("self_assignment");
+        var psychologist = await fx.CreateUser("psychologist", ScopeKind.All, null);
+        (await (await fx.ClientFor(hrAdminUser).Delete($"{Url}/{await AssignmentOf(psychologist)}")).Code()).ShouldBe("role_managed_by_module");
+        (await (await itAdmin.Delete($"{Url}/{await AssignmentOf(hrAdminUser)}")).Code()).ShouldBe("role_exceeds_permissions");
+
+        // Адміністратор підрозділу не бачить і не чіпає людей поза ним; рівно ту саму відповідь дає неіснуюче призначення.
+        var admin = fx.ClientFor(hrAdminUser);
+        var org = await fx.ImportSample(admin, Guid.NewGuid().ToString("N")[..6]);
+        var local = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.Subtree, org.Sales));
+        var outsider = await fx.CreateUser("cnb", ScopeKind.All, null);
+        (await (await local.Delete($"{Url}/{await AssignmentOf(outsider)}")).Code()).ShouldBe("assignment_not_found");
+        var insider = await fx.CreateUser("hrbp", ScopeKind.Subtree, org.Sales);
+        var tag = $"Межовий{Guid.NewGuid():N}"[..16];
+        await fx.Exec($"update access.\"user\" set name = '{tag}' where id in ('{outsider.Id}', '{insider.Id}')");
+        var found = (await local.Read<JsonNode>(await local.Post(Search, new { query = tag })))["items"]!.AsArray();
+        found.Select(i => i!["id"]!.GetValue<Guid>()).ShouldBe([insider.Id]);
+        (await local.Delete($"{Url}/{await AssignmentOf(insider)}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        // Рекрутер екрана не має.
+        (await fx.ClientFor(await fx.CreateUser("recruiter", ScopeKind.All, null)).Post(Search, new { })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var assignable = (await local.Read<JsonNode>(await local.Get("/api/v1/access/assignable-roles"))).AsArray();
+        assignable.Select(r => (string)r!["code"]!).ShouldContain("cnb");
+        assignable.Select(r => (string)r!["code"]!).ShouldNotContain("psychologist");
+        assignable.ShouldAllBe(r => !(bool)r!["canAll"]!);
+    }
+
     [Fact]
     public async Task Scope_cannot_be_wider_than_the_callers_own()
     {

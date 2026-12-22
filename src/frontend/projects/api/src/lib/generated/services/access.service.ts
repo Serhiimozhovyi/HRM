@@ -10,17 +10,25 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { AccessUserPage } from '../models/access-user-page';
 import { addRolePermission } from '../fn/access/add-role-permission';
 import { AddRolePermission$Params } from '../fn/access/add-role-permission';
 import { AnonymousTypeOfGuid } from '../models/anonymous-type-of-guid';
+import { AssignableRoleDto } from '../models/assignable-role-dto';
 import { assignRole } from '../fn/access/assign-role';
 import { AssignRole$Params } from '../fn/access/assign-role';
 import { getMe } from '../fn/access/get-me';
 import { GetMe$Params } from '../fn/access/get-me';
+import { listAssignableRoles } from '../fn/access/list-assignable-roles';
+import { ListAssignableRoles$Params } from '../fn/access/list-assignable-roles';
 import { listRoles } from '../fn/access/list-roles';
 import { ListRoles$Params } from '../fn/access/list-roles';
 import { MeDto } from '../models/me-dto';
+import { revokeRole } from '../fn/access/revoke-role';
+import { RevokeRole$Params } from '../fn/access/revoke-role';
 import { RoleDto } from '../models/role-dto';
+import { searchAccessUsers } from '../fn/access/search-access-users';
+import { SearchAccessUsers$Params } from '../fn/access/search-access-users';
 
 @Injectable({ providedIn: 'root' })
 export class AccessService extends BaseService {
@@ -133,6 +141,99 @@ export class AccessService extends BaseService {
     const resp = this.assignRole$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<AnonymousTypeOfGuid>): AnonymousTypeOfGuid => r.body)
+    );
+  }
+
+  /** Path part for operation `revokeRole()` */
+  static readonly RevokeRolePath = '/api/v1/access/assignments/{id}';
+
+  /**
+   * Знімає роль у тих самих межах, що й призначення: не із себе, не роль модуля, не ширшу область. Поза областю — 404 assignment_not_found.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `revokeRole()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  revokeRole$Response(params: RevokeRole$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = revokeRole(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Знімає роль у тих самих межах, що й призначення: не із себе, не роль модуля, не ширшу область. Поза областю — 404 assignment_not_found.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `revokeRole$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  revokeRole(params: RevokeRole$Params, context?: HttpContext): Observable<void> {
+    const resp = this.revokeRole$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `searchAccessUsers()` */
+  static readonly SearchAccessUsersPath = '/api/v1/access/users/search';
+
+  /**
+   * Користувачі з ролями за ПІБ чи email (у тілі), роллю або без ролей. Адміністратор з обмеженою областю бачить тих, хто працює чи має роль у його підрозділах.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `searchAccessUsers()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  searchAccessUsers$Response(params: SearchAccessUsers$Params, context?: HttpContext): Observable<StrictHttpResponse<AccessUserPage>> {
+    const obs = searchAccessUsers(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Користувачі з ролями за ПІБ чи email (у тілі), роллю або без ролей. Адміністратор з обмеженою областю бачить тих, хто працює чи має роль у його підрозділах.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `searchAccessUsers$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  searchAccessUsers(params: SearchAccessUsers$Params, context?: HttpContext): Observable<AccessUserPage> {
+    const resp = this.searchAccessUsers$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<AccessUserPage>): AccessUserPage => r.body)
+    );
+  }
+
+  /** Path part for operation `listAssignableRoles()` */
+  static readonly ListAssignableRolesPath = '/api/v1/access/assignable-roles';
+
+  /**
+   * Ролі, які може призначити той, хто дивиться.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listAssignableRoles()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listAssignableRoles$Response(params?: ListAssignableRoles$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<AssignableRoleDto>>> {
+    const obs = listAssignableRoles(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Ролі, які може призначити той, хто дивиться.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listAssignableRoles$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listAssignableRoles(params?: ListAssignableRoles$Params, context?: HttpContext): Observable<Array<AssignableRoleDto>> {
+    const resp = this.listAssignableRoles$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<AssignableRoleDto>>): Array<AssignableRoleDto> => r.body)
     );
   }
 

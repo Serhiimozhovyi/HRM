@@ -134,6 +134,7 @@ export class NavModel {
         it(onb && has(P.onboardingTemplateRead), 'onboardingTemplates', 'layout-template', '/onboarding/templates'),
         it(has(P.orgImport), 'orgImport', 'file-up', '/org/import'),
         it(has(P.processRunManage), 'processes', 'workflow', '/admin/processes'),
+        it(has(P.accessAssignmentWrite), 'users', 'users', '/admin/users'),
         it(has(P.togglesRead), 'toggles', 'toggle', '/admin/toggles'),
         it(has(P.togglesRead), 'settingsValues', 'settings', '/admin/settings'),
         it(has(P.aiAgentClientManage), 'aiAgents', 'bot', '/admin/ai'),

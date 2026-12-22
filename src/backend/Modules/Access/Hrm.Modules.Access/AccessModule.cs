@@ -1,3 +1,4 @@
+using Hrm.Modules.Access.Application;
 using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Access.Endpoints;
 using Hrm.Modules.Access.Infrastructure;
@@ -16,11 +17,23 @@ public static class AccessPermissions
     public const string RoleWrite = "access.role.write";
 }
 
+public static class AccessFeatureKeys
+{
+    /// <summary>Екран «Користувачі й ролі»: пошук користувачів, призначення й зняття ролей.</summary>
+    public const string UserAdmin = "access.user-admin";
+}
+
 public sealed class AccessModule : ModuleBase
 {
     public override string Name => "Access";
     public override string Schema => "access";
     public override Type DbContextType => typeof(AccessDbContext);
+
+    public static readonly FeatureDefinition UserAdminFeature = new(
+        AccessFeatureKeys.UserAdmin, "БВ-22", "Користувачі й ролі",
+        "Адміністратор шукає користувачів, призначає й знімає ролі у межах своєї області.");
+
+    public override IReadOnlyList<FeatureDefinition> Features => [UserAdminFeature];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -38,6 +51,8 @@ public sealed class AccessModule : ModuleBase
         services.AddScoped<IAccessDirectory, AccessDirectory>();
         services.AddScoped<IModuleRoleAssignments, ModuleRoleAssignments>();
         services.AddScoped<IUserAccountLifecycle, UserAccountLifecycle>();
+        services.AddScoped<RoleGranting>();
+        services.AddScoped<UserVisibility>();
         services.AddHandlersFrom(typeof(AccessModule).Assembly);
     }
 

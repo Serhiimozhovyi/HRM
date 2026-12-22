@@ -1,4 +1,5 @@
 using Hrm.Modules.Access.Application;
+using Hrm.Platform.Domain;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
 
@@ -6,6 +7,8 @@ namespace Hrm.Modules.Access.Endpoints;
 
 public sealed record AddRolePermissionRequest(string Permission);
 public sealed record AssignRoleRequest(Guid UserId, string RoleCode, ScopeKind Scope, Guid? RootDepartmentId);
+
+public sealed record SearchUsersRequest([property: Sensitive] string? Query, string? RoleCode, string? Filter, int? Offset);
 
 internal static class AccessEndpoints
 {
@@ -35,6 +38,29 @@ internal static class AccessEndpoints
                 return TypedResults.Created($"/api/v1/access/assignments/{id}", new { id });
             })
             .WithName("assignRole")
+            .RequirePermission(AccessPermissions.AssignmentWrite);
+
+        g.MapDelete("/assignments/{id:guid}", async (Guid id, IDispatcher d, CancellationToken ct) =>
+            {
+                await d.Send(new RevokeRoleCommand(id), ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("revokeRole")
+            .WithDescription("Знімає роль у тих самих межах, що й призначення: не із себе, не роль модуля, не ширшу область. Поза областю — 404 assignment_not_found.")
+            .RequireFeature(AccessFeatureKeys.UserAdmin)
+            .RequirePermission(AccessPermissions.AssignmentWrite);
+
+        g.MapPost("/users/search", (SearchUsersRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Query(new SearchUsersQuery(body.Query, body.RoleCode, body.Filter, body.Offset), ct))
+            .WithName("searchAccessUsers")
+            .WithDescription("Користувачі з ролями за ПІБ чи email (у тілі), роллю або без ролей. Адміністратор з обмеженою областю бачить тих, хто працює чи має роль у його підрозділах.")
+            .RequireFeature(AccessFeatureKeys.UserAdmin)
+            .RequirePermission(AccessPermissions.AssignmentWrite);
+
+        g.MapGet("/assignable-roles", (IDispatcher d, CancellationToken ct) => d.Query(new ListAssignableRolesQuery(), ct))
+            .WithName("listAssignableRoles")
+            .WithDescription("Ролі, які може призначити той, хто дивиться.")
+            .RequireFeature(AccessFeatureKeys.UserAdmin)
             .RequirePermission(AccessPermissions.AssignmentWrite);
     }
 }
