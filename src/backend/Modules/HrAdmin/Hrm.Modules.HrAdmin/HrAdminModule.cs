@@ -50,6 +50,10 @@ public sealed class HrAdminModule : ModuleBase
         HrControlFeatureKeys.MilitaryManagerNotice, "—", "Повідомлення керівнику про бронювання",
         "Вмикає повідомлення керівнику за 14 днів до кінця строку бронювання й картку повідомлення (лише ПІБ, посада, підрозділ і дата). Потребує тоглу hr-military. Вимкнено — керівник нічого не отримує, ланцюжок для військово-облікового столу триває.");
 
+    public static readonly FeatureDefinition PersonalDataReminderFeature = new(
+        HrControlFeatureKeys.PersonalDataReminder, "—", "Нагадування про зміну облікових даних",
+        "Раз на добу (джоба hr-deadlines-daily) нагадує працівникам повідомляти кадрову службу про зміну прізвища, адреси, сімейного стану й документів: після прийому й щороку в дату прийому. Повідомлення в застосунку й лист; без облікового запису — лист на робочу пошту. Вимкнено — нічого не надсилається.");
+
     public static readonly FeatureDefinition HrEventsFeature = new(
         HrEventFeatureKeys.Module, "—", "Кадрові події",
         "Вмикає журнал кадрових подій (прийом, переведення, зміна окладу, звільнення) з кроками обробки наказу «дані → 1С → DocNet → копія 1С»: ендпоінти /hr-events, ручні події, позначки кроків, вхідні дії, повідомлення й джобу hr-events-daily. Вимкнено — ендпоінти повертають 404, джоба нічого не робить, запити й справи працюють як раніше.");
@@ -72,7 +76,7 @@ public sealed class HrAdminModule : ModuleBase
 
     public override IReadOnlyList<FeatureDefinition> Features =>
     [
-        ModuleFeature, PayFeature, DismissalFeature, DeadlinesFeature, DataCheckFeature, MilitaryFeature, MilitarySyncFeature, MilitaryManagerNoticeFeature, HrEventsFeature,
+        ModuleFeature, PayFeature, DismissalFeature, DeadlinesFeature, DataCheckFeature, MilitaryFeature, MilitarySyncFeature, MilitaryManagerNoticeFeature, PersonalDataReminderFeature, HrEventsFeature,
         HrEventRequestsFeature, HrEventReconcileFeature, HrEventOnboardingFeature
     ];
 

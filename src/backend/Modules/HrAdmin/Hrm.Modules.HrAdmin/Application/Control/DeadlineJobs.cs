@@ -22,6 +22,7 @@ internal sealed class DeadlineJobs(
     ILogger<DeadlineJobs> logger)
 {
     private const int Batch = 200;
+    private const int PlacementBatch = 1000;
 
     public async Task<int> Run(CancellationToken ct)
     {
@@ -29,7 +30,8 @@ internal sealed class DeadlineJobs(
         var deadlinesOn = await toggles.IsEnabled(HrControlFeatureKeys.Deadlines, ct);
         var militaryOn = await military.IsOn(ct);
         var dataOn = await toggles.IsEnabled(HrControlFeatureKeys.DataCheck, ct);
-        if (!deadlinesOn && !militaryOn && !dataOn) return 0;
+        var reminderOn = await toggles.IsEnabled(HrControlFeatureKeys.PersonalDataReminder, ct);
+        if (!deadlinesOn && !militaryOn && !dataOn && !reminderOn) return 0;
         var today = Kyiv.Today(time);
         var cfg = await ControlConfig.Load(settings, ct);
 
@@ -39,6 +41,7 @@ internal sealed class DeadlineJobs(
             total += await Phase(CheckJobs.MilitaryDeadlines, cfg, c => Reservations(today, cfg, c), ct);
             total += await Phase(CheckJobs.MilitaryEvents, cfg, c => MilitaryEvents(today, c), ct);
         }
+        if (reminderOn) total += await Phase(CheckJobs.PersonalDataReminder, cfg, c => PersonalDataReminders(today, c), ct);
         if (dataOn) total += await Digest(ct);
         return total;
     }
@@ -166,6 +169,28 @@ internal sealed class DeadlineJobs(
         return (found, opened, 0, failed);
     }
 
+    // ---- Нагадування про зміну облікових даних (ТЗ 3 §19, Q-309) ----
+
+    private async Task<(int, int, int, int)> PersonalDataReminders(DateOnly today, CancellationToken ct)
+    {
+        int found = 0, opened = 0, failed = 0;
+        Guid? after = null;
+        while (true)
+        {
+            var page = await facts.ListMainPlacements(after, PlacementBatch, today, ct);
+            if (page.LastPersonId is null) break;
+            after = page.LastPersonId;
+            var due = page.Items.Select(p => (p.PersonId, DueOn: PersonalDataReminder.DueDate(p.StartDate, today)))
+                .Where(p => p.DueOn is not null).Select(p => (p.PersonId, p.DueOn!.Value)).ToList();
+            if (due.Count == 0) continue;
+            found += due.Count;
+            var (done, ok) = await Each(w => w.RemindPersonalData(due, ct), CheckJobs.PersonalDataReminder);
+            opened += done;
+            if (!ok) failed += due.Count;
+        }
+        return (found, opened, 0, failed);
+    }
+
     // ---- Ранковий дайджест задач даних ----
 
     /// <summary>
@@ -221,6 +246,20 @@ internal sealed class DeadlineJobs(
 internal sealed class DeadlineWorker(
     HrAdminDbContext db, ControlRecipients recipients, IAccessDirectory directory, IEmployeeDirectory people, IEmploymentFacts facts, IFeatureToggles toggles, TimeProvider time)
 {
+    /// <summary>Записує нагадування й подію однією транзакцією; кому вже нагадали нещодавно — пропускає.</summary>
+    public async Task<int> RemindPersonalData(IReadOnlyList<(Guid PersonId, DateOnly DueOn)> due, CancellationToken ct)
+    {
+        var ids = due.Select(d => d.PersonId).ToList();
+        var since = due.Min(d => d.DueOn).AddDays(-PersonalDataReminder.MinGapDays);
+        var recent = (await db.PersonalDataReminders.AsNoTracking().Where(r => ids.Contains(r.PersonId) && r.DueOn > since)
+            .Select(r => new { r.PersonId, r.DueOn }).ToListAsync(ct)).ToLookup(r => r.PersonId, r => r.DueOn);
+        var fresh = due.Where(d => !recent[d.PersonId].Any(on => on > d.DueOn.AddDays(-PersonalDataReminder.MinGapDays))).ToList();
+        if (fresh.Count == 0) return 0;
+        db.PersonalDataReminders.AddRange(fresh.Select(d => new PersonalDataReminder(d.PersonId, d.DueOn)));
+        await db.SaveChangesAsync(ct);
+        return fresh.Count;
+    }
+
     public async Task<int> ProcessTerm(TermEnd t, DateOnly today, ControlConfig cfg, CancellationToken ct)
     {
         try

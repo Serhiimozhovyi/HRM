@@ -71,6 +71,9 @@ public sealed class Questionnaire : Entity
 
     public bool IsEditableByCandidate => Status is QuestionnaireStatuses.Sent or QuestionnaireStatuses.Opened && PurgedAt is null;
 
+    /// <summary>Кандидат ще не надіслав анкету: підпису й згоди немає, зміст і документи працівникам не показуємо (Q-319).</summary>
+    public bool IsDraft => Status is QuestionnaireStatuses.Sent or QuestionnaireStatuses.Opened;
+
     public void MarkOpened(DateTimeOffset now)
     {
         if (Status != QuestionnaireStatuses.Sent) return;
