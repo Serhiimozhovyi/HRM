@@ -763,6 +763,14 @@ export type { ListTrainingEventDepartments$Params as ListTrainingEventDepartment
 export { listTrainingEventDepartments as listTrainingEventDepartments } from './fn/development/list-training-event-departments';
 export type { SearchTrainingEventPeople$Params as SearchTrainingEventPeople$Params } from './fn/development/search-training-event-people';
 export { searchTrainingEventPeople as searchTrainingEventPeople } from './fn/development/search-training-event-people';
+export type { ListMyTrainingRatings$Params as ListMyTrainingRatings$Params } from './fn/development/list-my-training-ratings';
+export { listMyTrainingRatings as listMyTrainingRatings } from './fn/development/list-my-training-ratings';
+export type { RateTrainingEvent$Params as RateTrainingEvent$Params } from './fn/development/rate-training-event';
+export { rateTrainingEvent as rateTrainingEvent } from './fn/development/rate-training-event';
+export type { ListTrainingRatings$Params as ListTrainingRatings$Params } from './fn/development/list-training-ratings';
+export { listTrainingRatings as listTrainingRatings } from './fn/development/list-training-ratings';
+export type { GetTrainingEventRating$Params as GetTrainingEventRating$Params } from './fn/development/get-training-event-rating';
+export { getTrainingEventRating as getTrainingEventRating } from './fn/development/get-training-event-rating';
 export type { ListLearningRequests$Params as ListLearningRequests$Params } from './fn/development/list-learning-requests';
 export { listLearningRequests as listLearningRequests } from './fn/development/list-learning-requests';
 export type { GetLearningRequest$Params as GetLearningRequest$Params } from './fn/development/get-learning-request';
@@ -835,6 +843,12 @@ export type { ReviewReserveNomination$Params as ReviewReserveNomination$Params }
 export { reviewReserveNomination as reviewReserveNomination } from './fn/development/review-reserve-nomination';
 export type { CloseReserveNomination$Params as CloseReserveNomination$Params } from './fn/development/close-reserve-nomination';
 export { closeReserveNomination as closeReserveNomination } from './fn/development/close-reserve-nomination';
+export type { ListReserveProposals$Params as ListReserveProposals$Params } from './fn/development/list-reserve-proposals';
+export { listReserveProposals as listReserveProposals } from './fn/development/list-reserve-proposals';
+export type { AcceptReserveProposal$Params as AcceptReserveProposal$Params } from './fn/development/accept-reserve-proposal';
+export { acceptReserveProposal as acceptReserveProposal } from './fn/development/accept-reserve-proposal';
+export type { DismissReserveProposal$Params as DismissReserveProposal$Params } from './fn/development/dismiss-reserve-proposal';
+export { dismissReserveProposal as dismissReserveProposal } from './fn/development/dismiss-reserve-proposal';
 export type { ListDevelopmentPlans$Params as ListDevelopmentPlans$Params } from './fn/development/list-development-plans';
 export { listDevelopmentPlans as listDevelopmentPlans } from './fn/development/list-development-plans';
 export type { CreateDevelopmentPlan$Params as CreateDevelopmentPlan$Params } from './fn/development/create-development-plan';
@@ -1015,6 +1029,10 @@ export type { GetManagerVacancies$Params as GetManagerVacancies$Params } from '.
 export { getManagerVacancies as getManagerVacancies } from './fn/manager-cabinet/get-manager-vacancies';
 export type { GetManagerNewcomers$Params as GetManagerNewcomers$Params } from './fn/manager-cabinet/get-manager-newcomers';
 export { getManagerNewcomers as getManagerNewcomers } from './fn/manager-cabinet/get-manager-newcomers';
+export type { GetManagerRisks$Params as GetManagerRisks$Params } from './fn/manager-cabinet/get-manager-risks';
+export { getManagerRisks as getManagerRisks } from './fn/manager-cabinet/get-manager-risks';
+export type { GetManagerPeople$Params as GetManagerPeople$Params } from './fn/manager-cabinet/get-manager-people';
+export { getManagerPeople as getManagerPeople } from './fn/manager-cabinet/get-manager-people';
 export type { GetManagerAbsences$Params as GetManagerAbsences$Params } from './fn/manager-cabinet/get-manager-absences';
 export { getManagerAbsences as getManagerAbsences } from './fn/manager-cabinet/get-manager-absences';
 export type { GetManagerDeadlines$Params as GetManagerDeadlines$Params } from './fn/manager-cabinet/get-manager-deadlines';

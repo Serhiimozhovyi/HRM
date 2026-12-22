@@ -24,6 +24,19 @@ public static class AbsenceMetrics
     public static string? TopKind(IEnumerable<string> kinds) =>
         kinds.OrderByDescending(AbsenceKinds.Priority).FirstOrDefault();
 
+    /// <summary>Кількість окремих відсутностей: інтервали, що перетинаються або йдуть день у день (продовження лікарняного), — одна.</summary>
+    public static int Episodes(IEnumerable<(DateOnly Start, DateOnly End)> intervals)
+    {
+        var count = 0;
+        DateOnly? end = null;
+        foreach (var (start, stop) in intervals.OrderBy(i => i.Start))
+        {
+            if (end is not { } e || start > e.AddDays(1)) count++;
+            if (end is not { } last || stop > last) end = stop;
+        }
+        return count;
+    }
+
     public static PresenceByKind ByKind(IEnumerable<string> topKindPerPerson)
     {
         int annual = 0, unpaid = 0, sick = 0, maternity = 0, other = 0;

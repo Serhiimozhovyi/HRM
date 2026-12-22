@@ -41,7 +41,8 @@ public class ModuleGraphRules
         // Manager Cabinet → Org, Recruiting, Onboarding (читання через IOrgOverview, IRecruitingOverview, IOnboardingOverview), Access (імена
         // користувачів), Audit (журнал доступу до календаря відсутностей, зріз 2). Вхідні дії — платформний порт IPendingActionSource, ребер
         // не додає. Лист графа: на нього ніхто не посилається.
-        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access", "Audit", "Development"],
+        // → Reports: лише IDepartmentTrendReader (динаміка укомплектованості й плинності для HR-ризиків, БВ-7).
+        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access", "Audit", "Development", "Reports"],
         // Development (ADR-0018) → Org (місця роботи, працівники, контакти), Access (користувачі, власники черги), Audit (журнал доступу),
         // HrAdmin (подія training-approved і IHrTrainingRequests). Сповіщення — лише через події: на Notifications не посилається.
         // → Compensation (ADR-0034): лише порт ILearningYearSource (курси й хвилини за рік).
@@ -134,7 +135,7 @@ public class ModuleGraphRules
     [Fact]
     public void Manager_cabinet_edges_are_exactly_org_recruiting_onboarding_access_audit()
     {
-        Actual()["ManagerCabinet"].Order().ToList().ShouldBe(["Access", "Audit", "Development", "Onboarding", "Org", "Recruiting"]);
+        Actual()["ManagerCabinet"].Order().ToList().ShouldBe(["Access", "Audit", "Development", "Onboarding", "Org", "Recruiting", "Reports"]);
     }
 
     [Fact]
@@ -348,7 +349,7 @@ public class ModuleGraphRules
             .ShouldBe(["development.assessment-due", "development.assessment-released", "development.assessment-requested", "development.assessments-purged",
                 "development.assigned", "development.due-soon", "development.event-cancelled", "development.event-reminder", "development.event-rescheduled",
                 "development.idp-activated", "development.idp-review-due", "development.idp-updated", "development.monthly-report-ready", "development.overdue",
-                "development.plans-purged", "development.program-assigned", "development.purged", "development.request-received", "development.team-digest"]);
+                "development.plans-purged", "development.program-assigned", "development.purged", "development.rating-requested", "development.request-received", "development.team-digest"]);
         var allowed = new HashSet<string> { "Kind", "Week", "Step", "Version", "Month" };
         foreach (var e in events)
             e.GetProperties().Where(p => p.PropertyType == typeof(string) && !allowed.Contains(p.Name)).Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty();

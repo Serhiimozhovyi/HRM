@@ -1146,6 +1146,72 @@ namespace Hrm.Modules.Development.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.EventRating", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Comment")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<DateTimeOffset>("RatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rated_at");
+
+                    b.Property<int>("Stars")
+                        .HasColumnType("integer")
+                        .HasColumnName("stars");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_event_rating");
+
+                    b.HasIndex("RatedAt")
+                        .HasDatabaseName("ix_event_rating_rated_at");
+
+                    b.HasIndex("EventId", "PersonId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_event_rating_event_id_person_id");
+
+                    b.ToTable("event_rating", "develop", t =>
+                        {
+                            t.HasCheckConstraint("ck_event_rating_stars", "stars between 1 and 5");
+                        });
+                });
+
             modelBuilder.Entity("Hrm.Modules.Development.Domain.EventReminder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2771,6 +2837,77 @@ namespace Hrm.Modules.Development.Migrations
                     b.ToTable("reminder_step", "develop");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.ReserveProposalDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("decision");
+
+                    b.Property<Guid>("NominationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("nomination_id");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<Guid>("RuleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rule_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_reserve_proposal_decision");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("ix_reserve_proposal_decision_person_id");
+
+                    b.HasIndex("RuleId")
+                        .HasDatabaseName("ix_reserve_proposal_decision_rule_id");
+
+                    b.HasIndex("NominationId", "RuleId", "PersonId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_reserve_proposal_decision_nomination_id_rule_id_person_id");
+
+                    b.ToTable("reserve_proposal_decision", "develop");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Development.Domain.RuleApplication", b =>
                 {
                     b.Property<Guid>("RuleId")
@@ -3550,6 +3687,16 @@ namespace Hrm.Modules.Development.Migrations
                         .HasConstraintName("fk_completion_course_course_id");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.EventRating", b =>
+                {
+                    b.HasOne("Hrm.Modules.Development.Domain.TrainingEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_rating_training_event_event_id");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Development.Domain.EventReminder", b =>
                 {
                     b.HasOne("Hrm.Modules.Development.Domain.TrainingEvent", null)
@@ -3717,6 +3864,23 @@ namespace Hrm.Modules.Development.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_reminder_step_assignment_assignment_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.ReserveProposalDecision", b =>
+                {
+                    b.HasOne("Hrm.Modules.Development.Domain.Nomination", null)
+                        .WithMany()
+                        .HasForeignKey("NominationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_reserve_proposal_decision_nomination_nomination_id");
+
+                    b.HasOne("Hrm.Modules.Development.Domain.AssignmentRule", null)
+                        .WithMany()
+                        .HasForeignKey("RuleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_reserve_proposal_decision_assignment_rule_rule_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Development.Domain.RuleApplication", b =>

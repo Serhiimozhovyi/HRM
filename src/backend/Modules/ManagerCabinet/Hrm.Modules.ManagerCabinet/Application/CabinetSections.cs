@@ -1,3 +1,4 @@
+using Hrm.Modules.Development.Contracts;
 using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Recruiting.Contracts;
@@ -15,7 +16,7 @@ internal sealed record VacancySection(IReadOnlyList<VacancyOverview> Items, Sour
 /// </summary>
 internal sealed class CabinetSections(
     CabinetAreaResolver resolver, ICurrentUser user, IFeatureToggles toggles, IRecruitingOverview recruiting, IOnboardingOverview onboarding,
-    IAbsenceOverview absences, ISettings settings, TimeProvider time)
+    IAbsenceOverview absences, ILearningOverview learning, ISettings settings, TimeProvider time)
 {
     public const string VacancyPermission = "recruiting.vacancy.read";
     public const string CasePermission = "onboarding.case.read";
@@ -125,5 +126,15 @@ internal sealed class CabinetSections(
         if (source.Own && !source.Unrestricted && user.UserId is { } me && area.Selected.Count > 0)
             foreach (var e in await onboarding.ListUpcomingExits(area.Selected, me, from, to, ct)) exits[e.CaseId] = e;
         return exits.Values.OrderBy(e => e.LastDay).ThenBy(e => e.CaseId).ToList();
+    }
+
+    /// <summary>«Навчання команди»: лише з <c>development.team.read</c> і тоглом <c>development</c>; підрозділ поза областю — <c>null</c> (як інші плитки).</summary>
+    public async Task<LearningTileDto?> Learning(CabinetArea area, CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct)) return null;
+        var source = await resolver.Source(area, DevelopmentPermissionCodes.TeamRead, ct);
+        if (!source.VisibleFor(area, false)) return null;
+        var s = await learning.GetTeamSummary(source.Ids.ToList(), ct);
+        return new LearningTileDto(s.Employees, s.Assigned, s.InProgress, s.Completed, s.Overdue, s.MandatoryCompletionPercent);
     }
 }

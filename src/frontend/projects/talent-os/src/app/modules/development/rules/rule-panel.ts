@@ -1,11 +1,14 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningRuleApplicationDto, LearningRuleDto } from 'api';
 import { UiButton, UiDialog, UiDrawer, UiStatusBadge, UiToastService } from 'ui';
+import { AuthService } from '../../../core/auth/auth.service';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
+import { PERMISSIONS } from '../../../core/permissions';
 import { ADMIN_STYLES, AdminDepartment, PagedList, errorTitle, isStale, quiet } from '../admin/admin-common';
 import { AdminProblem } from '../admin/admin-parts';
-import { ruleText } from './rule-text';
+import { proposesOnly, ruleText } from './rule-text';
 
 export const RULE_TONE: Record<string, 'neutral' | 'ok' | 'warn'> = { draft: 'neutral', active: 'ok', paused: 'warn', archived: 'neutral' };
 const OUTCOMES = ['assigned', 'enrolled', 'skipped_existing', 'skipped_completed', 'skipped_inactive', 'skipped_stale', 'skipped_target_archived'];
@@ -13,15 +16,18 @@ const OUTCOMES = ['assigned', 'enrolled', 'skipped_existing', 'skipped_completed
 /** Правило: що воно робить, запуск, пауза, архів і журнал спрацювань із результатом для кожної людини. */
 @Component({
   selector: 'app-rule-panel',
-  imports: [TranslocoPipe, KyivDatePipe, UiDrawer, UiButton, UiStatusBadge, UiDialog, AdminProblem],
+  imports: [TranslocoPipe, RouterLink, KyivDatePipe, UiDrawer, UiButton, UiStatusBadge, UiDialog, AdminProblem],
   template: `
     @let r = rule();
     <ui-drawer [title]="r.title" [width]="720" (closed)="closed.emit()">
       <ui-status-badge uiDrawerHead [tone]="tone[r.status] ?? 'neutral'">{{ 'devAdmin.rule.st.' + r.status | transloco }}</ui-status-badge>
       <p data-test="rule-words">{{ say() }}</p>
       @if (r.status === 'draft') { <p class="note">{{ 'devAdmin.rule.draftNote' | transloco }}</p> }
-      @if (r.status === 'paused') { <p class="note">{{ 'devAdmin.rule.pausedNote' | transloco }}</p> }
+      @if (r.status === 'paused') { <p class="note">{{ (proposes() ? 'devAdmin.rule.proposeMove.pause' : 'devAdmin.rule.pausedNote') | transloco }}</p> }
       @if (r.activatedAt) { <p class="note">{{ 'devAdmin.rule.since' | transloco: { at: (r.activatedAt | kyivDate: true) } }}</p> }
+      @if (proposes()) {
+        <p class="note" data-test="rule-proposes">{{ 'devAdmin.rule.proposeNote' | transloco }} @if (reserve) { <a routerLink="/development/reserve" [queryParams]="{ tab: 'proposals' }">{{ 'devAdmin.rule.proposeLink' | transloco }}</a> }</p>
+      } @else {
       <div class="row"><h3>{{ 'devAdmin.rule.log' | transloco }}</h3>
         <select class="push" [attr.aria-label]="'devAdmin.rule.outcome.label' | transloco" (change)="outcome.set($any($event.target).value); list.load()" data-test="rule-outcome">
           <option value="">{{ 'devAdmin.rule.outcome.any' | transloco }}</option>
@@ -38,6 +44,7 @@ const OUTCOMES = ['assigned', 'enrolled', 'skipped_existing', 'skipped_completed
         </table>
         @if (list.cursor()) { <button uiButton type="button" [disabled]="list.loading()" (click)="list.load(true)">{{ 'devAdmin.more' | transloco }}</button> }
       }
+      }
       @if (error()) { <p class="err" role="alert" data-test="rule-move-error">{{ error() }}</p> }
       <div uiDrawerActions class="row">
         @if (r.status !== 'archived') {
@@ -51,7 +58,7 @@ const OUTCOMES = ['assigned', 'enrolled', 'skipped_existing', 'skipped_completed
     @if (asking(); as m) {
       <ui-dialog [title]="'devAdmin.rule.move.' + m + '.title' | transloco" (closed)="asking.set(null)">
         @if (m === 'activate') { <p>{{ say() }}</p> }
-        <p>{{ 'devAdmin.rule.move.' + m + '.text' | transloco }}</p>
+        <p>{{ (proposes() && m !== 'archive' ? 'devAdmin.rule.proposeMove.' + m : 'devAdmin.rule.move.' + m + '.text') | transloco }}</p>
         <button uiDialogActions uiButton variant="ghost" type="button" (click)="asking.set(null)">{{ 'app.cancel' | transloco }}</button>
         <button uiDialogActions uiButton variant="primary" type="button" [disabled]="busy()" (click)="move(m)" data-test="rule-move-yes">{{ 'devAdmin.rule.move.' + m + '.yes' | transloco }}</button>
       </ui-dialog>
@@ -76,10 +83,12 @@ export class RulePanel implements OnInit {
   protected readonly asking = signal<'activate' | 'pause' | 'archive' | null>(null);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly proposes = computed(() => proposesOnly(this.rule().trigger));
+  protected readonly reserve = [PERMISSIONS.learningReserveManage, PERMISSIONS.learningAssignmentManage].every((p) => inject(AuthService).hasPermission(p));
   protected readonly say = computed(() => ruleText(this.i18n, this.rule(), this.departments()));
   protected readonly list = new PagedList<LearningRuleApplicationDto>((cursor) => this.api.listLearningRuleApplications({ id: this.rule().id, outcome: this.outcome() || undefined, cursor }, quiet()));
 
-  ngOnInit(): void { this.list.load(); }
+  ngOnInit(): void { if (!this.proposes()) this.list.load(); }
 
   protected move(to: 'activate' | 'pause' | 'archive'): void {
     if (this.busy()) return;

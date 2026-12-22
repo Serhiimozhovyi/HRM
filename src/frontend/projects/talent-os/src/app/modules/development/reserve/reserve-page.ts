@@ -13,6 +13,7 @@ import { DEV_STYLES, DevLookups, LoadProblem, loadProblem, problemOf, quiet } fr
 import { KeyPositionCreate } from './key-position-create';
 import { READINESS, READINESS_TONES } from './nominate-drawer';
 import { NominationPanel } from './nomination-panel';
+import { ReserveProposals } from './reserve-proposals';
 import { DevelopmentNav } from '../development-nav';
 
 type Row = ReserveKeyPositionDto | ReserveNominationDto;
@@ -22,7 +23,7 @@ const TILES = ['keyPositions', 'covered', 'readyNow', 'withoutSuccessors', 'nomi
 /** «Кадровий резерв» (`/development/reserve`): ключові посади й наступники. Список наступників читається лише на своїй вкладці: кожне читання — у журналі доступу. */
 @Component({
   selector: 'app-reserve-page',
-  imports: [DevelopmentNav, TranslocoPipe, RouterLink, KyivDatePipe, UiPageHeader, UiButton, UiTabs, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, KeyPositionCreate, NominationPanel],
+  imports: [DevelopmentNav, TranslocoPipe, RouterLink, KyivDatePipe, UiPageHeader, UiButton, UiTabs, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, KeyPositionCreate, NominationPanel, ReserveProposals],
   template: `
     <ui-page-header [title]="'devTeam.reserve.title' | transloco" [subtitle]="'devTeam.reserve.subtitle' | transloco">
       @if (manages && !problem()) { <button uiButton variant="primary" type="button" (click)="creating.set(true)" data-test="key-create">{{ 'devTeam.key.create' | transloco }}</button> }
@@ -38,8 +39,9 @@ const TILES = ['keyPositions', 'covered', 'readyNow', 'withoutSuccessors', 'nomi
           @for (t of tiles; track t) { <div class="tile"><small>{{ 'devTeam.reserve.tile.' + t | transloco }}</small><b [class.bad]="t === 'reviewOverdue' && +s[t] > 0">{{ s[t] }}</b></div> }
         </div>
       }
-      <ui-tabs [tabs]="tabs()" [selected]="tab()" idPrefix="reserve" (selectedChange)="set({ tab: $event === 'people' ? 'people' : '' })" />
+      <ui-tabs [tabs]="tabs()" [selected]="tab()" idPrefix="reserve" (selectedChange)="set({ tab: $event === 'positions' ? '' : $event })" />
       <div role="tabpanel" class="panel" [id]="'reserve-panel-' + tab()" [attr.aria-labelledby]="'reserve-tab-' + tab()">
+        @if (tab() === 'proposals') { <app-reserve-proposals /> } @else {
         <div class="ui-filters">
           @if (tab() === 'positions') {
             <select [attr.aria-label]="'devTeam.key.coverage' | transloco" (change)="set({ coverage: $any($event.target).value })" data-test="coverage">
@@ -67,6 +69,7 @@ const TILES = ['keyPositions', 'covered', 'readyNow', 'withoutSuccessors', 'nomi
           <ng-template uiCell="readiness" let-r><ui-status-badge [tone]="tones[r.readiness] ?? 'neutral'">{{ 'devTeam.readiness.' + r.readiness | transloco }}</ui-status-badge></ng-template>
           <ng-template uiCell="nextReviewOn" let-r>@if (r.nextReviewOn) { <span [class.bad]="r.reviewOverdue">{{ r.nextReviewOn | kyivDate }}</span> } @else { — }</ng-template>
         </ui-data-table>
+        }
       </div>
     }
     @if (creating()) { <app-key-position-create (closed)="creating.set(false)" /> }
@@ -82,11 +85,15 @@ export class ReservePage implements OnInit {
   protected readonly lookups = inject(DevLookups);
   protected readonly ls = listState('development-reserve');
   protected readonly manages = inject(AuthService).hasPermission(PERMISSIONS.learningReserveManage);
+  /** Пропозиції бачить той, хто веде резерв і сам призначає навчання. */
+  private readonly proposes = this.manages && inject(AuthService).hasPermission(PERMISSIONS.learningAssignmentManage);
   /** Наставників сервер керівнику не показує (завжди 0), тож і плитки в нього немає. */
   protected readonly tiles = TILES.filter((t) => t !== 'mentors' || this.manages);
   protected readonly coverage = COVERAGE;
   protected readonly readiness = READINESS;
   protected readonly tones = READINESS_TONES;
+
+  private readonly tabKeys = ['positions', 'people', ...(this.proposes ? ['proposals'] : [])];
 
   protected readonly summary = signal<ReserveSummaryDto | null>(null);
   protected readonly rows = signal<Row[]>([]);
@@ -95,8 +102,8 @@ export class ReservePage implements OnInit {
   protected readonly problem = signal<LoadProblem | null>(null);
   protected readonly creating = signal(false);
   protected readonly open = signal<string | null>(null);
-  protected readonly tab = computed(() => (this.ls.v('tab') === 'people' ? 'people' : 'positions'));
-  protected readonly tabs = computed(() => ['positions', 'people'].map((key) => ({ key, label: this.i18n.translate(`devTeam.reserve.tab.${key}`) })));
+  protected readonly tab = computed(() => this.tabKeys.find((k) => k === this.ls.v('tab')) ?? 'positions');
+  protected readonly tabs = computed(() => this.tabKeys.map((key) => ({ key, label: this.i18n.translate(`devTeam.reserve.tab.${key}`) })));
   protected readonly columns = computed<UiColumn[]>(() =>
     (this.tab() === 'positions' ? ['positionName', 'departmentName', 'coverage', 'successors', 'nextReviewOn'] : ['person', 'positionName', 'keyPositionDepartmentName', 'readiness', 'nextReviewOn'])
       .map((key) => ({ key, header: this.i18n.translate(`devTeam.reserve.col.${key}`) })));
@@ -134,6 +141,7 @@ export class ReservePage implements OnInit {
 
   protected load(more: boolean): void {
     const request = ++this.request;
+    if (this.tab() === 'proposals') return;
     this.loading.set(true);
     this.page(more ? this.cursor() ?? undefined : undefined, quiet()).subscribe({
       next: (p) => {

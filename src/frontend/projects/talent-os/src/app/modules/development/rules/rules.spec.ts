@@ -47,6 +47,25 @@ describe('Керування навчанням: правила', () => {
       kind: 'mandatory', dueDays: null, departmentIds: [], positionIds: [], skipIfCompleted: true, version: null } });
   });
 
+  it('резерв і наставник: правило лише пропонує, журналу людей немає', async () => {
+    api.listLearningRules.mockReturnValue(page([rule('r1', { trigger: 'reserve', status: 'active' })]));
+    const p = await mountAdmin(Rules, api, ALL);
+    await p.openRow();
+    expect(p.text('rule-words')).toContain("Коли людину внесено до кадрового резерву у підрозділах: Тестовий підрозділ (разом із підпорядкованими), система пропонує координатору призначити обов'язковий курс");
+    expect(p.text('rule-proposes')).toContain('лише пропонує');
+    expect(p.$('rule-log')).toBeNull();
+    expect(api.listLearningRuleApplications).not.toHaveBeenCalled();
+  });
+
+  it('форма попереджає, що для резерву HRM сам нічого не призначить', async () => {
+    const p = await mountAdmin(Rules, api, ALL);
+    await p.click('rule-create');
+    expect(p.text('rule-form')).not.toContain('нічого не призначить сам');
+    await p.change('rule-trigger', 'mentor');
+    expect(p.text('rule-form')).toContain('нічого не призначить сам');
+    expect(p.text('rule-say')).toContain('Коли людина стає наставником наступника з резерву');
+  });
+
   it('правило, яке вже запускали: подія й курс закриті, решту змінити можна', async () => {
     api.listLearningRules.mockReturnValue(page([rule('r1', { status: 'paused', firstActivatedAt: '2026-12-02T08:00:00Z', positionIds: ['gone'] })]));
     const p = await mountAdmin(Rules, api, ALL);

@@ -137,6 +137,9 @@ public static class DevelopmentTemplateCodes
     /// <summary>Захід скасовано (учасникам і відповідальному); причини в повідомленні немає.</summary>
     public const string EventCancelled = "development.event-cancelled";
 
+    /// <summary>Прохання оцінити проведене навчання (учаснику: email і в застосунку): вид навчання, дата, посилання.</summary>
+    public const string RatingRequested = "development.rating-requested";
+
     /// <summary>Місячний звіт сформовано (тим, хто має право на звіт в області «все»): місяць, версія, посилання.</summary>
     public const string MonthlyReport = "development.monthly-report";
 

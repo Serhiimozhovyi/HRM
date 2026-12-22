@@ -313,3 +313,46 @@ public sealed class NominationReview : Entity
         ByUserId = by;
     }
 }
+
+public static class ReserveProposalDecisions
+{
+    public const string Accepted = "accepted";
+    public const string Dismissed = "dismissed";
+}
+
+/// <summary>
+/// Рішення координатора щодо пропозиції навчання за правилом <c>reserve</c> чи <c>mentor</c>. Самі пропозиції не зберігаються. Посилання на створене призначення
+/// немає навмисно: із призначення не видно, що його причина — резерв.
+/// </summary>
+public sealed class ReserveProposalDecision : Entity
+{
+    public Guid RuleId { get; private set; }
+    public Guid NominationId { get; private set; }
+    public Guid PersonId { get; private set; }
+    public string Decision { get; private set; } = ReserveProposalDecisions.Dismissed;
+    public Guid ByUserId { get; private set; }
+    public DateTimeOffset DecidedAt { get; private set; }
+
+    private ReserveProposalDecision() { }
+
+    public ReserveProposalDecision(Guid ruleId, Guid nominationId, Guid personId, string decision, Guid by, DateTimeOffset now)
+    {
+        RuleId = ruleId;
+        NominationId = nominationId;
+        PersonId = personId;
+        Decision = decision;
+        ByUserId = by;
+        DecidedAt = now;
+    }
+}
+
+public static class ReserveProposalRules
+{
+    /// <summary>Кого стосується правило за цією номінацією і відколи; наставника немає — null.</summary>
+    public static (Guid PersonId, DateTimeOffset Since)? Subject(string trigger, Nomination n) => trigger switch
+    {
+        LearningTriggers.Reserve => (n.PersonId, n.NominatedAt),
+        LearningTriggers.Mentor when n.MentorPersonId is { } mentor => (mentor, n.MentorSetAt ?? n.NominatedAt),
+        _ => null
+    };
+}

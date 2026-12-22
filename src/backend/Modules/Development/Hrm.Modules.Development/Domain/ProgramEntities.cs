@@ -35,7 +35,10 @@ public static class EnrolmentCancelReasons
     public const string IdpRemoved = "idp_removed";
 }
 
-/// <summary>Тригери правил. <c>reserve</c> і <c>mentor</c> зарезервовані (Q-178): правило з ними не створюється (422 <c>rule_trigger_invalid</c>).</summary>
+/// <summary>
+/// Тригери правил. <c>reserve</c> (людину внесено до резерву) і <c>mentor</c> (стала наставником наступника) нічого не призначають самі: правило дає пропозицію
+/// координатору (<see cref="Proposed"/>), бо автоматичний курс розкрив би номінацію (Q-178, Q-368).
+/// </summary>
 public static class LearningTriggers
 {
     public const string Hire = "hire";
@@ -44,7 +47,10 @@ public static class LearningTriggers
     public const string Reserve = "reserve";
     public const string Mentor = "mentor";
 
-    public static readonly IReadOnlyList<string> Supported = [Hire, Transfer, Manager];
+    public static readonly IReadOnlyList<string> Supported = [Hire, Transfer, Manager, Reserve, Mentor];
+
+    /// <summary>Тригери, за якими HRM лише пропонує навчання координатору. Подій тригерів і рядків застосування для них немає.</summary>
+    public static readonly IReadOnlyList<string> Proposed = [Reserve, Mentor];
 
     /// <summary>Тригери, які утримує запобіжник проходу (прийоми — ніколи).</summary>
     public static readonly IReadOnlyList<string> Guarded = [Transfer, Manager];
