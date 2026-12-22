@@ -258,6 +258,36 @@ internal sealed class DevelopmentJobs(
         return done;
     }
 
+    public async Task<int> RunEvents(CancellationToken ct = default)
+    {
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct) || !await toggles.IsEnabled(DevelopmentFeatureKeys.Events, ct)) return 0;
+        var now = time.GetUtcNow();
+        var steps = EventReminderRules.Parse(await settings.Get(TrainingEventWorker.ReminderSteps, EventReminderRules.DefaultSteps, ct));
+        var edge = now + steps.Max(s => s.Before);
+        var done = 0;
+        var starting = await db.TrainingEvents.AsNoTracking().Where(e => e.Status == TrainingEventStatuses.Planned && e.StartsAt <= now)
+            .OrderBy(e => e.StartsAt).ThenBy(e => e.Id).Select(e => e.Id).ToListAsync(ct);
+        foreach (var id in starting) done += await EachEvent(id, (w, c) => w.Start(id, c), ct);
+        var soon = await db.TrainingEvents.AsNoTracking().Where(e => e.Status == TrainingEventStatuses.Planned && e.StartsAt > now && e.StartsAt <= edge)
+            .OrderBy(e => e.StartsAt).ThenBy(e => e.Id).Select(e => e.Id).ToListAsync(ct);
+        foreach (var id in soon) done += await EachEvent(id, (w, c) => w.Remind(id, steps, c), ct);
+        return done;
+    }
+
+    private async Task<int> EachEvent(Guid id, Func<TrainingEventWorker, CancellationToken, Task<bool>> action, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            return await action(scope.ServiceProvider.GetRequiredService<TrainingEventWorker>(), ct) ? 1 : 0;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Захід {Key} не оброблено джобою ({ErrorType}); наступний запуск спробує знову", id, ex.GetType().Name);
+            return 0;
+        }
+    }
+
     public async Task<int> RunRetention(CancellationToken ct = default)
     {
         if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct)) return 0;
@@ -275,6 +305,8 @@ internal sealed class DevelopmentJobs(
                 .Union(db.Nominations.AsNoTracking().Where(n => n.PersonId.CompareTo(after) > 0).Select(n => n.PersonId))
                 .Union(db.Nominations.AsNoTracking().Where(n => n.MentorPersonId != null && n.MentorPersonId.Value.CompareTo(after) > 0).Select(n => n.MentorPersonId!.Value))
                 .Union(db.Idps.AsNoTracking().Where(p => p.PersonId.CompareTo(after) > 0).Select(p => p.PersonId))
+                .Union(db.TrainingParticipants.AsNoTracking().Where(p => p.PersonId.CompareTo(after) > 0).Select(p => p.PersonId))
+                .Union(db.BriefingParticipants.AsNoTracking().Where(p => p.PersonId.CompareTo(after) > 0).Select(p => p.PersonId))
                 .Distinct().OrderBy(p => p).Take(Batch).ToListAsync(ct);
             // Місце роботи всієї сторінки — одним викликом Org; до обробки йдуть лише ті, чий строк минув.
             var before = today.AddYears(-years);
@@ -496,6 +528,9 @@ internal sealed class DevelopmentWorker(
         db.LearnerLinks.RemoveRange(await db.LearnerLinks.Where(l => l.PersonId == personId).ToListAsync(ct));
         await RemoveAssignments(ids, ct);
         db.Enrolments.RemoveRange(await db.Enrolments.Where(e => e.PersonId == personId).ToListAsync(ct));
+        // Обов'язкове навчання: участь у заходах та інструктажах (кількості лишаються в сформованих місячних звітах).
+        db.TrainingParticipants.RemoveRange(await db.TrainingParticipants.Where(p => p.PersonId == personId).ToListAsync(ct));
+        db.BriefingParticipants.RemoveRange(await db.BriefingParticipants.Where(p => p.PersonId == personId).ToListAsync(ct));
         // Резерв: номінації особи з переглядами (каскад) — 3 роки після звільнення; запис «наставник» звільненого стирається.
         db.Nominations.RemoveRange(await db.Nominations.Where(n => n.PersonId == personId).ToListAsync(ct));
         foreach (var n in await db.Nominations.Where(n => n.MentorPersonId == personId && n.PersonId != personId).ToListAsync(ct))
@@ -658,6 +693,11 @@ internal sealed class DevelopmentWorker(
                                                                && !db.Assignments.Any(a => a.CourseId == c.Id) && !db.Completions.Any(x => x.CourseId == c.Id)
                                                                && !db.Batches.Any(b => b.CourseId == c.Id) && !db.ProgramCourses.Any(pc => pc.CourseId == c.Id)
                                                                && !db.Rules.Any(r => r.CourseId == c.Id) && !db.IdpActions.Any(a => a.CourseId == c.Id)).Take(1000).ToListAsync(ct));
+        }, ct);
+        any |= await Purge("event-reminders", async () =>
+        {
+            var cutoff = now.AddMonths(-13);
+            db.EventReminders.RemoveRange(await db.EventReminders.Where(r => r.At < cutoff).OrderBy(r => r.At).Take(5000).ToListAsync(ct));
         }, ct);
         any |= await Purge("triggers", () => PurgeTriggers(now, ct), ct);
         any |= await Purge("reserve", async () =>

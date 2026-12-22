@@ -27,6 +27,9 @@ import { QuestionnaireDocuments } from './questionnaire-documents';
       <ui-page-header [title]="c.status.vacancyTitle" [crumbs]="'questionnaire.list.title' | transloco" [subtitle]="c.status.departmentName">
         <ui-status-badge [tone]="tone()" data-test="detail-status">{{ 'questionnaire.status.' + c.status.status | transloco }}</ui-status-badge>
         <a uiButton [routerLink]="['/recruiting/applications', c.status.applicationId]" data-test="to-application">{{ 'questionnaire.detail.application' | transloco }}</a>
+        @if (c.status.status !== 'sent' && c.status.status !== 'opened') {
+          <a uiButton [routerLink]="['personal-sheet']" data-test="to-personal-sheet">{{ 'questionnaire.sheet.title' | transloco }}</a>
+        }
         @if (c.status.status === 'submitted') {
           <button *hasPermission="perms.questionnaireVerify" uiButton variant="primary" type="button" [disabled]="busy()" (click)="verify()" data-test="verify">
             <ui-icon name="check" /> {{ 'questionnaire.detail.verify' | transloco }}

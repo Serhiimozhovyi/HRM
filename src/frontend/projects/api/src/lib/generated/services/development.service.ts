@@ -37,6 +37,8 @@ import { cancelLearningProgramEnrolment } from '../fn/development/cancel-learnin
 import { CancelLearningProgramEnrolment$Params } from '../fn/development/cancel-learning-program-enrolment';
 import { cancelLearningRecommendation } from '../fn/development/cancel-learning-recommendation';
 import { CancelLearningRecommendation$Params } from '../fn/development/cancel-learning-recommendation';
+import { cancelTrainingEvent } from '../fn/development/cancel-training-event';
+import { CancelTrainingEvent$Params } from '../fn/development/cancel-training-event';
 import { closeDevelopmentPlan } from '../fn/development/close-development-plan';
 import { CloseDevelopmentPlan$Params } from '../fn/development/close-development-plan';
 import { closeReserveNomination } from '../fn/development/close-reserve-nomination';
@@ -93,6 +95,8 @@ import { getMyDevelopmentPlan } from '../fn/development/get-my-development-plan'
 import { GetMyDevelopmentPlan$Params } from '../fn/development/get-my-development-plan';
 import { getMyLearning } from '../fn/development/get-my-learning';
 import { GetMyLearning$Params } from '../fn/development/get-my-learning';
+import { getMyTrainingEvent } from '../fn/development/get-my-training-event';
+import { GetMyTrainingEvent$Params } from '../fn/development/get-my-training-event';
 import { getNeedCalc } from '../fn/development/get-need-calc';
 import { GetNeedCalc$Params } from '../fn/development/get-need-calc';
 import { getReserveKeyPosition } from '../fn/development/get-reserve-key-position';
@@ -127,10 +131,12 @@ import { LearningEventFillDto } from '../models/learning-event-fill-dto';
 import { LearningEventListDto } from '../models/learning-event-list-dto';
 import { LearningEventParticipantPageDto } from '../models/learning-event-participant-page-dto';
 import { LearningEventPersonHitDto } from '../models/learning-event-person-hit-dto';
+import { LearningEventRescheduleDto } from '../models/learning-event-reschedule-dto';
 import { LearningExchangePageDto } from '../models/learning-exchange-page-dto';
 import { LearningImportReportDto } from '../models/learning-import-report-dto';
 import { LearningLmsStatusDto } from '../models/learning-lms-status-dto';
 import { LearningMineDto } from '../models/learning-mine-dto';
+import { LearningMyEventDto } from '../models/learning-my-event-dto';
 import { LearningNeedCalcDto } from '../models/learning-need-calc-dto';
 import { LearningNeedCalcListDto } from '../models/learning-need-calc-list-dto';
 import { LearningNeedDto } from '../models/learning-need-dto';
@@ -185,6 +191,8 @@ import { listLmsExchanges } from '../fn/development/list-lms-exchanges';
 import { ListLmsExchanges$Params } from '../fn/development/list-lms-exchanges';
 import { listLmsPendingEnrolments } from '../fn/development/list-lms-pending-enrolments';
 import { ListLmsPendingEnrolments$Params } from '../fn/development/list-lms-pending-enrolments';
+import { listMyTrainingEvents } from '../fn/development/list-my-training-events';
+import { ListMyTrainingEvents$Params } from '../fn/development/list-my-training-events';
 import { listNeedCalcs } from '../fn/development/list-need-calcs';
 import { ListNeedCalcs$Params } from '../fn/development/list-need-calcs';
 import { listNeedPeople } from '../fn/development/list-need-people';
@@ -197,6 +205,8 @@ import { listTrainingEventDepartments } from '../fn/development/list-training-ev
 import { ListTrainingEventDepartments$Params } from '../fn/development/list-training-event-departments';
 import { listTrainingEventParticipants } from '../fn/development/list-training-event-participants';
 import { ListTrainingEventParticipants$Params } from '../fn/development/list-training-event-participants';
+import { listTrainingEventReschedules } from '../fn/development/list-training-event-reschedules';
+import { ListTrainingEventReschedules$Params } from '../fn/development/list-training-event-reschedules';
 import { listTrainingEvents } from '../fn/development/list-training-events';
 import { ListTrainingEvents$Params } from '../fn/development/list-training-events';
 import { listTrainingTypes } from '../fn/development/list-training-types';
@@ -220,6 +230,8 @@ import { reopenDevelopmentAction } from '../fn/development/reopen-development-ac
 import { ReopenDevelopmentAction$Params } from '../fn/development/reopen-development-action';
 import { requestNeedCalc } from '../fn/development/request-need-calc';
 import { RequestNeedCalc$Params } from '../fn/development/request-need-calc';
+import { rescheduleTrainingEvent } from '../fn/development/reschedule-training-event';
+import { RescheduleTrainingEvent$Params } from '../fn/development/reschedule-training-event';
 import { ReserveKeyPositionDetailDto } from '../models/reserve-key-position-detail-dto';
 import { ReserveKeyPositionPageDto } from '../models/reserve-key-position-page-dto';
 import { ReserveNominationDto } from '../models/reserve-nomination-dto';
@@ -1228,7 +1240,7 @@ export class DevelopmentService extends BaseService {
   static readonly UpdateTrainingEventPath = '/api/v1/development/events/{id}';
 
   /**
-   * Повна заміна полів запланованого заходу. Коди: event_not_found (404); event_closed, course_locked, concurrency (409); capacity_below_participants та коди створення (422).
+   * Повна заміна полів запланованого заходу. Коди: event_not_found (404); event_closed, course_locked, dates_locked (є учасники — переносьте через /reschedule), concurrency (409); capacity_below_participants та коди створення (422).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `updateTrainingEvent()` instead.
@@ -1241,7 +1253,7 @@ export class DevelopmentService extends BaseService {
   }
 
   /**
-   * Повна заміна полів запланованого заходу. Коди: event_not_found (404); event_closed, course_locked, concurrency (409); capacity_below_participants та коди створення (422).
+   * Повна заміна полів запланованого заходу. Коди: event_not_found (404); event_closed, course_locked, dates_locked (є учасники — переносьте через /reschedule), concurrency (409); capacity_below_participants та коди створення (422).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `updateTrainingEvent$Response()` instead.
@@ -1252,6 +1264,161 @@ export class DevelopmentService extends BaseService {
     const resp = this.updateTrainingEvent$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<LearningEventDto>): LearningEventDto => r.body)
+    );
+  }
+
+  /** Path part for operation `rescheduleTrainingEvent()` */
+  static readonly RescheduleTrainingEventPath = '/api/v1/development/events/{id}/reschedule';
+
+  /**
+   * Перенести запланований захід: історія, rescheduleCount + 1, повідомлення учасникам і відповідальному, нагадування надсилаються заново. Коди: event_not_found (404); event_closed, concurrency (409); dates_invalid, duration_invalid, reschedule_in_past, reschedule_same_dates, reason_too_long (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `rescheduleTrainingEvent()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  rescheduleTrainingEvent$Response(params: RescheduleTrainingEvent$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningEventDto>> {
+    const obs = rescheduleTrainingEvent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Перенести запланований захід: історія, rescheduleCount + 1, повідомлення учасникам і відповідальному, нагадування надсилаються заново. Коди: event_not_found (404); event_closed, concurrency (409); dates_invalid, duration_invalid, reschedule_in_past, reschedule_same_dates, reason_too_long (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `rescheduleTrainingEvent$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  rescheduleTrainingEvent(params: RescheduleTrainingEvent$Params, context?: HttpContext): Observable<LearningEventDto> {
+    const resp = this.rescheduleTrainingEvent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningEventDto>): LearningEventDto => r.body)
+    );
+  }
+
+  /** Path part for operation `cancelTrainingEvent()` */
+  static readonly CancelTrainingEventPath = '/api/v1/development/events/{id}/cancel';
+
+  /**
+   * Скасувати запланований захід або той, що триває; причина обов'язкова й у повідомлення не йде. Коди: event_not_found (404); event_closed, concurrency (409); reason_required, reason_too_long (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `cancelTrainingEvent()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  cancelTrainingEvent$Response(params: CancelTrainingEvent$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningEventDto>> {
+    const obs = cancelTrainingEvent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Скасувати запланований захід або той, що триває; причина обов'язкова й у повідомлення не йде. Коди: event_not_found (404); event_closed, concurrency (409); reason_required, reason_too_long (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `cancelTrainingEvent$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  cancelTrainingEvent(params: CancelTrainingEvent$Params, context?: HttpContext): Observable<LearningEventDto> {
+    const resp = this.cancelTrainingEvent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningEventDto>): LearningEventDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listTrainingEventReschedules()` */
+  static readonly ListTrainingEventReschedulesPath = '/api/v1/development/events/{id}/reschedules';
+
+  /**
+   * Історія перенесень, від останнього. Код: event_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listTrainingEventReschedules()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTrainingEventReschedules$Response(params: ListTrainingEventReschedules$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<LearningEventRescheduleDto>>> {
+    const obs = listTrainingEventReschedules(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Історія перенесень, від останнього. Код: event_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listTrainingEventReschedules$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTrainingEventReschedules(params: ListTrainingEventReschedules$Params, context?: HttpContext): Observable<Array<LearningEventRescheduleDto>> {
+    const resp = this.listTrainingEventReschedules$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<LearningEventRescheduleDto>>): Array<LearningEventRescheduleDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `listMyTrainingEvents()` */
+  static readonly ListMyTrainingEventsPath = '/api/v1/development/my-events';
+
+  /**
+   * Заходи, за які відповідає поточний користувач: незавершені й завершені за останні 60 днів.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listMyTrainingEvents()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyTrainingEvents$Response(params?: ListMyTrainingEvents$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<LearningEventDto>>> {
+    const obs = listMyTrainingEvents(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Заходи, за які відповідає поточний користувач: незавершені й завершені за останні 60 днів.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listMyTrainingEvents$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyTrainingEvents(params?: ListMyTrainingEvents$Params, context?: HttpContext): Observable<Array<LearningEventDto>> {
+    const resp = this.listMyTrainingEvents$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<LearningEventDto>>): Array<LearningEventDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `getMyTrainingEvent()` */
+  static readonly GetMyTrainingEventPath = '/api/v1/development/my-events/{id}';
+
+  /**
+   * Захід відповідального з усіма учасниками поіменно; hasAccount = false — людину треба попередити особисто. Перегляд — у журналі доступу. Код: event_not_found (404), зокрема для чужого заходу.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getMyTrainingEvent()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyTrainingEvent$Response(params: GetMyTrainingEvent$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningMyEventDto>> {
+    const obs = getMyTrainingEvent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Захід відповідального з усіма учасниками поіменно; hasAccount = false — людину треба попередити особисто. Перегляд — у журналі доступу. Код: event_not_found (404), зокрема для чужого заходу.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getMyTrainingEvent$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyTrainingEvent(params: GetMyTrainingEvent$Params, context?: HttpContext): Observable<LearningMyEventDto> {
+    const resp = this.getMyTrainingEvent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningMyEventDto>): LearningMyEventDto => r.body)
     );
   }
 
