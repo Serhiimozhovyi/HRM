@@ -10,13 +10,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Compensation.Application;
 
-/// <summary>Частини винагороди, для яких у HRM поки немає джерела по людині (Q-365): нарахування ФОП зведені, без ПІБ.</summary>
-public static class RewardParts
+/// <summary>Складова повідомлення: стаття (<see cref="RewardArticles"/>), назва й сума за рік, грн до вирахування податків.</summary>
+public sealed record RewardPartDto(string Article, [property: Sensitive] string Name, [property: Sensitive] decimal Amount)
 {
-    public const string Bonus = "bonus";
-    public const string Insurance = "insurance";
-    public const string Benefits = "benefits";
-    public static readonly IReadOnlyList<string> Missing = [Bonus, Insurance, Benefits];
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append("Article = ").Append(Article);
+        return true;
+    }
 }
 
 public sealed record RewardRowDto(
@@ -33,12 +34,15 @@ public sealed record RewardRowPage(int Year, IReadOnlyList<RewardRowDto> Items, 
 
 /// <summary>
 /// Цифри повідомлення. <c>salaryTotal</c> — сума окладів за <c>months</c> місяців, а не виплачене; <c>courses</c> і <c>learningMinutes</c> null — навчання
-/// невідоме; <c>missing</c> — частини, для яких джерела ще немає (bonus, insurance, benefits).
+/// невідоме; <c>parts</c> — премії, страхування й пільги з файлу C&amp;B;
+/// <c>missing</c> — статті, за якими даних про людину немає (bonus, insurance, benefit). Усі суми до вирахування податків.
 /// </summary>
 public sealed record RewardFiguresDto(
-    [property: Sensitive] decimal? MonthlySalary, [property: Sensitive] decimal? SalaryTotal, int Months, int? Courses, int? LearningMinutes, IReadOnlyList<string> Missing)
+    [property: Sensitive] decimal? MonthlySalary, [property: Sensitive] decimal? SalaryTotal, int Months, int? Courses, int? LearningMinutes,
+    IReadOnlyList<RewardPartDto> Parts, IReadOnlyList<string> Missing)
 {
-    public static RewardFiguresDto From(RewardFigures f) => new(f.MonthlySalary, f.SalaryTotal, f.Months, f.Courses, f.LearningMinutes, RewardParts.Missing);
+    public static RewardFiguresDto From(RewardFigures f) => new(f.MonthlySalary, f.SalaryTotal, f.Months, f.Courses, f.LearningMinutes,
+        f.Parts.Select(p => new RewardPartDto(p.Article, p.Name, p.Amount)).ToList(), RewardArticles.All.Except(f.Parts.Select(p => p.Article)).ToList());
 
     private bool PrintMembers(StringBuilder builder)
     {
@@ -202,9 +206,17 @@ internal sealed class Rewards(
         var source = learning.FirstOrDefault();
         var known = source is null ? null : await source.ForYear(last.Select(r => r.PersonId).Distinct().ToList(), year, ct);
         var byPerson = known?.ToDictionary(l => l.PersonId);
-        return last.ToDictionary(r => r.EmploymentId, r => byPerson is null
+        var people = last.Select(r => r.PersonId).Distinct().ToList();
+        var lines = (await db.RewardLines.AsNoTracking().Where(l => l.Year == year && people.Contains(l.PersonId)).ToListAsync(ct)).ToLookup(l => (l.PersonId, l.EnterpriseId));
+        return last.ToDictionary(r => r.EmploymentId, r => (byPerson is null
             ? RewardRules.Year(months[r.EmploymentId], null, null)
-            : RewardRules.Year(months[r.EmploymentId], byPerson.GetValueOrDefault(r.PersonId)?.Courses ?? 0, byPerson.GetValueOrDefault(r.PersonId)?.Minutes ?? 0));
+            : RewardRules.Year(months[r.EmploymentId], byPerson.GetValueOrDefault(r.PersonId)?.Courses ?? 0, byPerson.GetValueOrDefault(r.PersonId)?.Minutes ?? 0))
+            with
+            {
+                // Файл — по людині й підприємству: двоє трудових відносин на одному підприємстві показують ті самі суми, про це пише текст повідомлення.
+                Parts = lines[(r.PersonId, r.EnterpriseId)].OrderBy(l => RewardArticles.All.ToList().IndexOf(l.Article)).ThenBy(l => l.Name, StringComparer.Ordinal)
+                    .Select(l => new RewardPart(l.Article, l.Name, l.Amount)).ToList()
+            });
     }
 
     private async Task<IReadOnlyList<RewardRowDto>> Rows(IReadOnlyCollection<SalaryMonth> page, int year, CancellationToken ct)

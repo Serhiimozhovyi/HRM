@@ -86,6 +86,7 @@ public sealed class CompensationModule : ModuleBase
         services.AddScoped<PayrollControlQueries>();
         services.AddScoped<ISalaryCheck, SalaryCheck>();
         services.AddScoped<Rewards>();
+        services.AddScoped<RewardImports>();
         services.AddScoped<PayrollReportBuilder>();
         services.AddScoped<PayrollReportService>();
         services.AddScoped<IAiTaskType, PayrollAnalysisTaskType>();

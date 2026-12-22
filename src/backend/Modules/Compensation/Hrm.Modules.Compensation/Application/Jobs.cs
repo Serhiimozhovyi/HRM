@@ -96,9 +96,12 @@ internal sealed class CompensationJobs(
         // «Ваша загальна винагорода»: той самий строк, лічимо від кінця її року.
         var rewards = await db.RewardStatements.Where(r => r.Year < before.Year).ToListAsync(ct);
         foreach (var chunk in rewards.Chunk(500)) { db.RewardStatements.RemoveRange(chunk); await db.SaveChangesAsync(ct); }
+        var rewardLines = await writer.PurgeRewardsBefore(before.Year, ct);
+        var rewardImports = await db.RewardImports.Where(i => i.StartedAt < importEdge && !db.RewardLines.Any(l => l.ImportId == i.Id)).ToListAsync(ct);
+        foreach (var chunk in rewardImports.Chunk(500)) { db.RewardImports.RemoveRange(chunk); await db.SaveChangesAsync(ct); }
         if (lines + reports.Count + payrollImports.Count > 0)
             log.LogInformation("Compensation: ретенція ФОП — рядків {Lines}, звітів {Reports}, завантажень {Imports}", lines, reports.Count, payrollImports.Count);
-        var total = months + ranges.Count + imports.Count + lines + reports.Count + payrollImports.Count + rewards.Count;
+        var total = months + ranges.Count + imports.Count + lines + reports.Count + payrollImports.Count + rewards.Count + rewardLines + rewardImports.Count;
         if (total > 0) log.LogInformation("Compensation: ретенція — місяців {Months}, діапазонів {Ranges}, імпортів {Imports}", months, ranges.Count, imports.Count);
         return total;
     }

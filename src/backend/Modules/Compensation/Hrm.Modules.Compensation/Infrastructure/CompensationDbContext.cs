@@ -21,6 +21,8 @@ public sealed class CompensationDbContext(DbContextOptions<CompensationDbContext
     public DbSet<PayrollReport> PayrollReports => Set<PayrollReport>();
 
     public DbSet<RewardStatement> RewardStatements => Set<RewardStatement>();
+    public DbSet<RewardLine> RewardLines => Set<RewardLine>();
+    public DbSet<RewardImport> RewardImports => Set<RewardImport>();
 
     /// <summary>Одна чернетка звіту ФОП на (місяць, підприємство).</summary>
     public const string PayrollDraftIndex = "ux_payroll_report_draft";
@@ -28,7 +30,7 @@ public sealed class CompensationDbContext(DbContextOptions<CompensationDbContext
     /// <summary>Частковий унікальний індекс чинних діапазонів: (джерело, посада чи грейд, підприємство, дата початку).</summary>
     public const string ActiveRangeIndex = "ux_salary_range_active";
 
-    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is not (SalaryMonth or PayrollLine);
+    public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity is not (SalaryMonth or PayrollLine or RewardLine);
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -85,8 +87,25 @@ public sealed class CompensationDbContext(DbContextOptions<CompensationDbContext
             b.Ignore(x => x.Figures);
             b.Property(x => x.MonthlySalary).HasPrecision(12, 2);
             b.Property(x => x.SalaryTotal).HasPrecision(14, 2);
+            b.Property(x => x.Parts).HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb");
             b.HasIndex(x => new { x.EmploymentId, x.Year }).IsUnique();
             b.HasIndex(x => x.PersonId);
+        });
+        modelBuilder.Entity<RewardLine>(b =>
+        {
+            b.ToTable("reward_line");
+            b.Property(x => x.Article).HasMaxLength(16);
+            b.Property(x => x.Name).HasMaxLength(RewardRowRules.MaxNameLength);
+            b.Property(x => x.Amount).HasPrecision(12, 2);
+            b.HasIndex(x => new { x.Year, x.EnterpriseId, x.PersonId, x.Article, x.Name }).IsUnique();
+            b.HasIndex(x => new { x.PersonId, x.Year });
+        });
+        modelBuilder.Entity<RewardImport>(b =>
+        {
+            b.ToTable("reward_import");
+            b.Property(x => x.Source).HasMaxLength(64);
+            b.Property(x => x.Errors).HasColumnType("jsonb");
+            b.HasIndex(x => x.StartedAt);
         });
         modelBuilder.Entity<PayrollReport>(b =>
         {

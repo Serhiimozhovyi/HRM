@@ -1109,6 +1109,12 @@ export type { PreviewReward$Params as PreviewReward$Params } from './fn/compensa
 export { previewReward as previewReward } from './fn/compensation/preview-reward';
 export type { SendRewards$Params as SendRewards$Params } from './fn/compensation/send-rewards';
 export { sendRewards as sendRewards } from './fn/compensation/send-rewards';
+export type { ListRewardImports$Params as ListRewardImports$Params } from './fn/compensation/list-reward-imports';
+export { listRewardImports as listRewardImports } from './fn/compensation/list-reward-imports';
+export type { ImportRewards$Params as ImportRewards$Params } from './fn/compensation/import-rewards';
+export { importRewards as importRewards } from './fn/compensation/import-rewards';
+export type { GetRewardImportTemplate$Params as GetRewardImportTemplate$Params } from './fn/compensation/get-reward-import-template';
+export { getRewardImportTemplate as getRewardImportTemplate } from './fn/compensation/get-reward-import-template';
 export type { ListMyRewards$Params as ListMyRewards$Params } from './fn/compensation/list-my-rewards';
 export { listMyRewards as listMyRewards } from './fn/compensation/list-my-rewards';
 export type { OpenMyReward$Params as OpenMyReward$Params } from './fn/compensation/open-my-reward';

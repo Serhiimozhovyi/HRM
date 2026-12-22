@@ -47,8 +47,19 @@ internal sealed class StubSalaryRangeSource(IConfiguration configuration, IEmplo
 }
 
 /// <summary>Конфігурація адаптера: <c>Compensation:Adapter</c> (<c>file</c>/<c>stub</c>), <c>Compensation:Source</c>, <c>Compensation:AllowStub</c>.</summary>
-public static class CompSourceSettings
+public static partial class CompSourceSettings
 {
+    [System.Text.RegularExpressions.GeneratedRegex("^[a-z0-9][a-z0-9:_-]{0,63}$")]
+    private static partial System.Text.RegularExpressions.Regex SourcePattern();
+
+    /// <summary>Джерело з запиту імпорту або типове; некоректне — 400 <c>comp_import_bad_source</c>.</summary>
+    public static string Resolve(IConfiguration configuration, string? source)
+    {
+        source = string.IsNullOrWhiteSpace(source) ? Source(configuration) : source.Trim();
+        return SourcePattern().IsMatch(source) ? source
+            : throw new AppException(CompErrors.BadSource, "Джерело — код джерела оргструктури (латиниця, цифри, «:», «-», «_», до 64 символів).", StatusCodes.Status400BadRequest);
+    }
+
     public const string DefaultSource = "file:org";
 
     public static string Adapter(IConfiguration configuration) => (configuration["Compensation:Adapter"] ?? "").Trim().ToLowerInvariant();

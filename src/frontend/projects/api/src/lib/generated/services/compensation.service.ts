@@ -21,12 +21,16 @@ import { getPayrollImportTemplate } from '../fn/compensation/get-payroll-import-
 import { GetPayrollImportTemplate$Params } from '../fn/compensation/get-payroll-import-template';
 import { getPayrollReport } from '../fn/compensation/get-payroll-report';
 import { GetPayrollReport$Params } from '../fn/compensation/get-payroll-report';
+import { getRewardImportTemplate } from '../fn/compensation/get-reward-import-template';
+import { GetRewardImportTemplate$Params } from '../fn/compensation/get-reward-import-template';
 import { getSalaryRangeImportTemplate } from '../fn/compensation/get-salary-range-import-template';
 import { GetSalaryRangeImportTemplate$Params } from '../fn/compensation/get-salary-range-import-template';
 import { getSalaryStats } from '../fn/compensation/get-salary-stats';
 import { GetSalaryStats$Params } from '../fn/compensation/get-salary-stats';
 import { importPayroll } from '../fn/compensation/import-payroll';
 import { ImportPayroll$Params } from '../fn/compensation/import-payroll';
+import { importRewards } from '../fn/compensation/import-rewards';
+import { ImportRewards$Params } from '../fn/compensation/import-rewards';
 import { importSalaryRanges } from '../fn/compensation/import-salary-ranges';
 import { ImportSalaryRanges$Params } from '../fn/compensation/import-salary-ranges';
 import { listBelowSalaryRange } from '../fn/compensation/list-below-salary-range';
@@ -39,6 +43,8 @@ import { listPayrollMonths } from '../fn/compensation/list-payroll-months';
 import { ListPayrollMonths$Params } from '../fn/compensation/list-payroll-months';
 import { listPayrollReports } from '../fn/compensation/list-payroll-reports';
 import { ListPayrollReports$Params } from '../fn/compensation/list-payroll-reports';
+import { listRewardImports } from '../fn/compensation/list-reward-imports';
+import { ListRewardImports$Params } from '../fn/compensation/list-reward-imports';
 import { listRewards } from '../fn/compensation/list-rewards';
 import { ListRewards$Params } from '../fn/compensation/list-rewards';
 import { listSalaryRangeImports } from '../fn/compensation/list-salary-range-imports';
@@ -59,6 +65,8 @@ import { previewReward } from '../fn/compensation/preview-reward';
 import { PreviewReward$Params } from '../fn/compensation/preview-reward';
 import { publishPayrollReport } from '../fn/compensation/publish-payroll-report';
 import { PublishPayrollReport$Params } from '../fn/compensation/publish-payroll-report';
+import { RewardImportReportDto } from '../models/reward-import-report-dto';
+import { RewardImportRunPage } from '../models/reward-import-run-page';
 import { RewardPreviewDto } from '../models/reward-preview-dto';
 import { RewardRowPage } from '../models/reward-row-page';
 import { SalaryRangeImportReportDto } from '../models/salary-range-import-report-dto';
@@ -541,6 +549,99 @@ export class CompensationService extends BaseService {
     const resp = this.sendRewards$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<SendRewardsResult>): SendRewardsResult => r.body)
+    );
+  }
+
+  /** Path part for operation `listRewardImports()` */
+  static readonly ListRewardImportsPath = '/api/v1/compensation/rewards/imports';
+
+  /**
+   * Журнал завантажень премій і пільг (нові першими): роки, лічильники, помилки рядків без сум і назв. Область «підприємство» бачить лише свої.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listRewardImports()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listRewardImports$Response(params?: ListRewardImports$Params, context?: HttpContext): Observable<StrictHttpResponse<RewardImportRunPage>> {
+    const obs = listRewardImports(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Журнал завантажень премій і пільг (нові першими): роки, лічильники, помилки рядків без сум і назв. Область «підприємство» бачить лише свої.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listRewardImports$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listRewardImports(params?: ListRewardImports$Params, context?: HttpContext): Observable<RewardImportRunPage> {
+    const resp = this.listRewardImports$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<RewardImportRunPage>): RewardImportRunPage => r.body)
+    );
+  }
+
+  /** Path part for operation `importRewards()` */
+  static readonly ImportRewardsPath = '/api/v1/compensation/rewards/imports';
+
+  /**
+   * Премії, страхування й пільги по людині (аркуш rewards або JSON-масив: person_ext_ref, year, article bonus|insurance|benefit, name, amount — грн за рік до вирахування податків). Файл повністю замінює свої роки й підприємства. Є помилки рядків — applied=false, нічого не змінено; dryRun — лише звіт. Лише область «все» чи «підприємство» (403). Коди: comp_import_bad_file (400), confirmation_required (409, повторіть з confirmDeletes=true; lost, existing, maxPercent).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `importRewards()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  importRewards$Response(params: ImportRewards$Params, context?: HttpContext): Observable<StrictHttpResponse<RewardImportReportDto>> {
+    const obs = importRewards(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Премії, страхування й пільги по людині (аркуш rewards або JSON-масив: person_ext_ref, year, article bonus|insurance|benefit, name, amount — грн за рік до вирахування податків). Файл повністю замінює свої роки й підприємства. Є помилки рядків — applied=false, нічого не змінено; dryRun — лише звіт. Лише область «все» чи «підприємство» (403). Коди: comp_import_bad_file (400), confirmation_required (409, повторіть з confirmDeletes=true; lost, existing, maxPercent).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `importRewards$Response()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  importRewards(params: ImportRewards$Params, context?: HttpContext): Observable<RewardImportReportDto> {
+    const resp = this.importRewards$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<RewardImportReportDto>): RewardImportReportDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getRewardImportTemplate()` */
+  static readonly GetRewardImportTemplatePath = '/api/v1/compensation/rewards/imports/template';
+
+  /**
+   * Порожній шаблон .xlsx: аркуш rewards і «довідка» (без даних).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getRewardImportTemplate()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getRewardImportTemplate$Response(params?: GetRewardImportTemplate$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = getRewardImportTemplate(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Порожній шаблон .xlsx: аркуш rewards і «довідка» (без даних).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getRewardImportTemplate$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getRewardImportTemplate(params?: GetRewardImportTemplate$Params, context?: HttpContext): Observable<string> {
+    const resp = this.getRewardImportTemplate$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
     );
   }
 

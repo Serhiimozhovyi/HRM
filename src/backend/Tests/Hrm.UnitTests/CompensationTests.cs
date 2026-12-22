@@ -150,6 +150,22 @@ public class CompensationTests
     public void Stub_outside_dev_or_without_the_flag_and_unknown_adapters_stop_the_host(string adapter, string environment, bool allowStub) =>
         Should.Throw<InvalidOperationException>(() => CompAdapters.Validate(adapter, environment, allowStub));
 
+    [Theory]
+    [InlineData("T-1", "2026", "Bonus", "Річна премія", "12345,678", null)]
+    [InlineData("", "2026", "bonus", "Премія", "1", "missing_person")]
+    [InlineData("T-1", "2027", "bonus", "Премія", "1", "bad_year")]
+    [InlineData("T-1", "2026", "salary", "Премія", "1", "unknown_article")]
+    [InlineData("T-1", "2026", "benefit", " ", "1", "bad_name")]
+    [InlineData("T-1", "2026", "benefit", "Абонемент", "0", "bad_amount")]
+    [InlineData("T-1", "2026", "benefit", "Абонемент", "", "bad_amount")]
+    public void Reward_rows_are_checked(string person, string year, string article, string name, string amount, string? expected)
+    {
+        var (row, error) = RewardRowRules.Parse(2, person, year, article, name, amount, 2026);
+        error.ShouldBe(expected);
+        if (expected is null) (row!.Article, row.Amount).ShouldBe((RewardArticles.Bonus, 12345.68m));
+        else row.ShouldBeNull();
+    }
+
     [Fact]
     public void Kyiv_month_helpers()
     {
