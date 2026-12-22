@@ -5026,7 +5026,7 @@
         "tags": [
           "Psychology"
         ],
-        "description": "Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — картка цього виду вже є; 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), application_closed, consent_required, held_on_in_future, held_on_too_old (старша за строк psych.retention.years), validation.",
+        "description": "Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — процедура цього виду вже є (іншу процедуру буде додано до наявної картки заявки); 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), application_closed, consent_required, held_on_in_future, held_on_too_old (старша за строк psych.retention.years), validation.",
         "operationId": "createPsychAssessment",
         "requestBody": {
           "content": {
@@ -5125,6 +5125,48 @@
         }
       }
     },
+    "/api/v1/psych/assessments/{id}/procedures": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Друга процедура картки (автор процедури картки й головний; іншим — 404). 409 assessment_exists — процедура цього виду вже є; 409 concurrency — стара версія; 422 application_closed, consent_required, held_on_in_future, held_on_too_old, validation.",
+        "operationId": "addPsychAssessmentProcedure",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPsychAssessmentProcedureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PsychAssessmentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/psych/assessments/{id}": {
       "get": {
         "tags": [
@@ -5170,7 +5212,7 @@
         "tags": [
           "Psychology"
         ],
-        "description": "Часткова зміна чернетки (автор і головний): null у activityType, heldOn, conclusion лишає збережене значення; clearConclusion = true прибирає висновок. 409 assessment_final — висновок передано; 409 concurrency — стара версія; 422 held_on_in_future, held_on_too_old, validation.",
+        "description": "Часткова зміна чернетки процедури (автор і головний; дві процедури в картці — вкажіть procedure, інакше 422 procedure_required): null у activityType, heldOn, conclusion лишає збережене значення; clearConclusion = true прибирає висновок. 409 assessment_final — висновок передано; 409 concurrency — стара версія; 422 held_on_in_future, held_on_too_old, validation.",
         "operationId": "updatePsychAssessment",
         "parameters": [
           {
@@ -5233,6 +5275,13 @@
                 "string"
               ],
               "format": "uint32"
+            }
+          },
+          {
+            "name": "procedure",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -18904,6 +18953,48 @@
           }
         }
       },
+      "AddPsychAssessmentProcedureRequest": {
+        "required": [
+          "activityType",
+          "heldOn",
+          "consent",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "activityType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heldOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "consent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PsychCandidateConsentRequest"
+              }
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
       "AddRolePermissionRequest": {
         "required": [
           "permission"
@@ -19445,6 +19536,12 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "procedure": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -37376,7 +37473,8 @@
           "responsibilityAt",
           "responsibilityRevision",
           "responsibilityCurrent",
-          "version"
+          "version",
+          "procedures"
         ],
         "type": "object",
         "properties": {
@@ -37496,6 +37594,12 @@
             ],
             "format": "uint32"
           },
+          "procedures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PsychAssessmentProcedureDto"
+            }
+          },
           "adaptationNotesShared": {
             "type": "boolean",
             "default": false
@@ -37509,7 +37613,8 @@
           "heldOn",
           "activityType",
           "conclusion",
-          "status"
+          "status",
+          "procedures"
         ],
         "type": "object",
         "properties": {
@@ -37540,6 +37645,12 @@
           },
           "status": {
             "type": "string"
+          },
+          "procedures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PsychAssessmentProcedureRefDto"
+            }
           }
         }
       },
@@ -37556,7 +37667,8 @@
           "status",
           "revision",
           "vacancyTitle",
-          "departmentName"
+          "departmentName",
+          "procedures"
         ],
         "type": "object",
         "properties": {
@@ -37617,6 +37729,12 @@
               "null",
               "string"
             ]
+          },
+          "procedures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PsychAssessmentProcedureRefDto"
+            }
           }
         }
       },
@@ -37638,6 +37756,98 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "PsychAssessmentProcedureDto": {
+        "required": [
+          "activityType",
+          "heldOn",
+          "staffId",
+          "staffName",
+          "isMine",
+          "consent",
+          "conclusion",
+          "status",
+          "finalizedAt",
+          "revision",
+          "amendedAt",
+          "hasComment",
+          "hasAdaptationNotes"
+        ],
+        "type": "object",
+        "properties": {
+          "activityType": {
+            "type": "string"
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "staffId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "staffName": {
+            "type": "string"
+          },
+          "isMine": {
+            "type": "boolean"
+          },
+          "consent": {
+            "$ref": "#/components/schemas/PsychAssessmentConsentDto"
+          },
+          "conclusion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "finalizedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "revision": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "amendedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "hasComment": {
+            "type": "boolean"
+          },
+          "hasAdaptationNotes": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PsychAssessmentProcedureRefDto": {
+        "required": [
+          "activityType",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "activityType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
           }
         }
       },
@@ -37709,7 +37919,8 @@
           "id",
           "code",
           "activityType",
-          "status"
+          "status",
+          "procedures"
         ],
         "type": "object",
         "properties": {
@@ -37734,6 +37945,12 @@
           },
           "status": {
             "type": "string"
+          },
+          "procedures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PsychAssessmentProcedureRefDto"
+            }
           }
         }
       },
@@ -37750,6 +37967,12 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "procedure": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -38596,6 +38819,12 @@
         "type": "object",
         "properties": {
           "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "procedure": {
             "type": [
               "null",
               "string"
@@ -43264,6 +43493,12 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "procedure": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -43306,6 +43541,12 @@
           "clearConclusion": {
             "type": "boolean",
             "default": false
+          },
+          "procedure": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

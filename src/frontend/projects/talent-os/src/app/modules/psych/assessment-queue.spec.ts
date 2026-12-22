@@ -10,7 +10,7 @@ import { AssessmentQueue } from './assessment-queue';
 const QUEUE = [{ applicationId: 'aaaabbbb-0000-0000-0000-000000000001', queueCode: '1f2e3d4c', vacancyTitle: 'Вакансія-1', enterpriseName: 'Підприємство-1',
   candidateFullName: 'ПІБ-НЕ-ПОКАЗУВАТИ', departmentName: 'ПІДРОЗДІЛ-НЕ-ПОКАЗУВАТИ', stageEnteredAt: '2026-12-01T08:00:00Z', daysOnStage: 6, slaDueAt: null, isOverdue: true, assessments: [] }];
 const LIST = { items: [{ id: 'x1', code: 42, activityType: 'diagnostics', heldOn: '2026-12-10', staffId: 's', staffName: 'ПСИХОЛОГ-НЕ-ПОКАЗУВАТИ',
-  isMine: true, conclusion: null, status: 'draft', revision: 0, candidateFullName: 'ПІБ-НЕ-ПОКАЗУВАТИ', vacancyTitle: null, departmentName: null }] };
+  isMine: true, conclusion: null, status: 'draft', procedures: [{ activityType: 'diagnostics', status: 'draft' }], revision: 0, candidateFullName: 'ПІБ-НЕ-ПОКАЗУВАТИ', vacancyTitle: null, departmentName: null }] };
 
 function render(api: Partial<Record<string, unknown>> = {}) {
   const svc = {
@@ -72,5 +72,18 @@ describe('AssessmentQueue (F-607)', () => {
     const { f, el } = render({ listPsychAssessments: vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 }))) });
     await f.whenStable(); f.detectChanges();
     expect(el.querySelector('[data-test="assessments-off"]')).not.toBeNull();
+  });
+
+  it('заявка з діагностикою: пропонує лише співбесіду; з обома процедурами кнопки немає', async () => {
+    const withCard = (types: string[]) => ({ ...QUEUE[0], applicationId: types.join(), assessments: [{ id: 'x1', code: 42, activityType: types[0], status: 'draft',
+      procedures: types.map((activityType) => ({ activityType, status: 'draft' })) }] });
+    const { f, el } = render({ listPsychAssessmentQueue: vi.fn(() => of([withCard(['diagnostics']), withCard(['diagnostics', 'interview'])])) });
+    await f.whenStable(); f.detectChanges();
+    const buttons = el.querySelectorAll('[data-test="queue-create"]');
+    expect(buttons.length).toBe(1);
+    expect(buttons[0].textContent).toContain('Додати процедуру');
+    (buttons[0] as HTMLElement).click(); f.detectChanges();
+    expect(el.querySelector('[data-test="activity-diagnostics"]')).toBeNull();
+    expect((el.querySelector('[data-test="activity-interview"]') as HTMLInputElement).checked).toBe(true);
   });
 });

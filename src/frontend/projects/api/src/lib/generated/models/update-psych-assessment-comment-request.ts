@@ -4,5 +4,6 @@
 export interface UpdatePsychAssessmentCommentRequest {
   adaptationNotes: (string | null);
   comment: (string | null);
+  procedure?: (string | null);
   version: (number | string);
 }

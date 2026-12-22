@@ -11,6 +11,7 @@ import { RequestBuilder } from '../../request-builder';
 export interface DeletePsychAssessment$Params {
   id: string;
   version: (number | string);
+  procedure?: string;
 }
 
 export function deletePsychAssessment(http: HttpClient, rootUrl: string, params: DeletePsychAssessment$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
@@ -18,6 +19,7 @@ export function deletePsychAssessment(http: HttpClient, rootUrl: string, params:
   if (params) {
     rb.path('id', params.id, {});
     rb.query('version', params.version, {});
+    rb.query('procedure', params.procedure, {});
   }
 
   return http.request(

@@ -146,6 +146,9 @@ public static class AssessmentConclusions
 
     /// <summary>Для «умовно» й «не рекомендовано» коментар психолога обов'язковий до передачі.</summary>
     public static bool RequiresComment(string value) => value is Conditional or NotRecommended;
+
+    /// <summary>Суворість для висновку картки з кількома процедурами (Q-313): «не рекомендовано» &gt; «умовно» &gt; «рекомендовано».</summary>
+    public static int Severity(string? value) => value switch { NotRecommended => 3, Conditional => 2, Recommended => 1, _ => 0 };
 }
 
 /// <summary>Вид активності картки кандидата.</summary>

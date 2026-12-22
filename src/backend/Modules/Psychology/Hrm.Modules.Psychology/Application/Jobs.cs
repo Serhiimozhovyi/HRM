@@ -312,7 +312,7 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
         var assessmentIds = new List<Guid>();
         var assessments = await Purge(db.Assessments.Where(a => a.HeldOn < cutoff), assessmentIds, ct);
         var draftsBefore = now.AddDays(-await settings.DraftRetentionDays(ct));
-        var drafts = await PurgeDrafts(draftsBefore, assessmentIds, ct);
+        var drafts = await PurgeDrafts(draftsBefore, assessmentIds, ct) + await PurgeDraftProcedures(draftsBefore, assessmentIds, ct);
         var logs = (int)await PurgeLogs(years, ct);
         var messages = await PurgeMessages(now.AddDays(-MessageRetentionDays), ct);
 
@@ -413,6 +413,38 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
             db.ChangeTracker.Clear();
             total += batch.Count;
         }
+    }
+
+    /// <summary>Покинуті чернетки другої процедури в уже переданих картках: сама картка й переданий висновок лишаються.</summary>
+    private async Task<int> PurgeDraftProcedures(DateTimeOffset before, List<Guid> ids, CancellationToken ct)
+    {
+        var stale = await db.AssessmentProcedures.AsNoTracking()
+            .Where(p => p.Status == AssessmentStatuses.Draft && (p.UpdatedAt ?? p.CreatedAt) < before
+                        && db.Assessments.Any(a => a.Id == p.AssessmentId && a.Status == AssessmentStatuses.Final))
+            .OrderBy(p => p.Id).Select(p => new { p.Id, p.AssessmentId }).ToListAsync(ct);
+        var total = 0;
+        foreach (var row in stale)
+        {
+            var card = await db.Assessments.FirstOrDefaultAsync(a => a.Id == row.AssessmentId, ct);
+            if (card?.Procedures.FirstOrDefault(p => p.Id == row.Id) is { IsFinal: false } procedure && (procedure.UpdatedAt ?? procedure.CreatedAt) < before)
+            {
+                card.RemoveProcedure(procedure);
+                db.AssessmentProcedures.Remove(procedure);
+                db.Entry(card).Property(a => a.Status).IsModified = true;
+                try
+                {
+                    await db.SaveChangesAsync(ct);
+                    ids.Add(card.Id);
+                    total++;
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    // Паралельна зміна чи передача: процедура вже не покинута чернетка.
+                }
+            }
+            db.ChangeTracker.Clear();
+        }
+        return total;
     }
 
     /// <summary>
@@ -556,7 +588,9 @@ public sealed class PsychReadService(
         {
             // Психолог бачить записи про власні консультації й власні картки кандидатів.
             var consultations = await db.Consultations.AsNoTracking().Where(c => c.StaffId == me.Id).Select(c => c.Id).ToListAsync(ct);
-            var cards = await db.Assessments.AsNoTracking().Where(a => a.StaffId == me.Id).Select(a => a.Id).ToListAsync(ct);
+            var cards = await db.AssessmentProcedures.AsNoTracking().Where(p => p.StaffId == me.Id).Select(p => p.AssessmentId).Distinct().ToListAsync(ct);
+            // Процедура, що була окремою карткою до об'єднання (міграція AssessmentProcedures), зберегла її id: давні рядки журналу шукаємо й за ним.
+            cards.AddRange(await db.AssessmentProcedures.AsNoTracking().Where(p => p.StaffId == me.Id && p.Id != p.AssessmentId).Select(p => p.Id).ToListAsync(ct));
             query = query.Where(a => (a.EntityType == AccessEntityTypes.Consultation && a.EntityIds.Any(id => consultations.Contains(id)))
                                      || (a.EntityType == AccessEntityTypes.Assessment && a.EntityIds.Any(id => cards.Contains(id))));
             mineIds = [.. consultations, .. cards];

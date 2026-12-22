@@ -6,5 +6,6 @@ export interface UpdatePsychAssessmentRequest {
   clearConclusion?: boolean;
   conclusion: (string | null);
   heldOn: (string | null);
+  procedure?: (string | null);
   version: (number | string);
 }

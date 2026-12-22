@@ -115,9 +115,9 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
     {
         var card = await CreateCard(p, application, activity);
         var id = card["id"]!.GetValue<Guid>();
-        card = await Ok(await p.Client.Put($"{B}/{id}/comment", new { comment = CommentText, adaptationNotes = notes, version = V(card) }));
-        card = await Ok(await p.Client.Put($"{B}/{id}", new { conclusion, version = V(card) }));
-        await Ok(await p.Client.Post($"{B}/{id}/finalize", new { version = V(card) }));
+        card = await Ok(await p.Client.Put($"{B}/{id}/comment", new { comment = CommentText, adaptationNotes = notes, procedure = activity, version = V(card) }));
+        card = await Ok(await p.Client.Put($"{B}/{id}", new { conclusion, procedure = activity, version = V(card) }));
+        await Ok(await p.Client.Post($"{B}/{id}/finalize", new { procedure = activity, version = V(card) }));
         return id;
     }
 
@@ -170,7 +170,7 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
     // ---- Карта найму (інтеграційний 5; критерії 3, 4, 8, 12) ----
 
     [Fact]
-    public async Task Hiring_card_lists_every_final_card_for_the_recruiter_logs_view_status_and_shows_nothing_to_hrbp()
+    public async Task Hiring_card_shows_the_strictest_conclusion_of_both_procedures_to_the_recruiter_logs_view_status_and_shows_nothing_to_hrbp()
     {
         var (s, applicants) = await AtPsychCheck(2);
         var p = await _psych.NewPsychologist();
@@ -184,15 +184,14 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
         {
             var conclusion = (await Conclusion(s.RecruiterEast, a))!;
             conclusion["state"]!.GetValue<string>().ShouldBe("final");
-            var items = conclusion["items"]!.AsArray();
-            items.Select(i => i!["assessmentId"]!.GetValue<Guid>()).ShouldBe([interview, diagnostics], ignoreOrder: true);
-            var conditional = items.Single(i => i!["assessmentId"]!.GetValue<Guid>() == interview)!;
+            interview.ShouldBe(diagnostics);
+            var conditional = conclusion["items"]!.AsArray().Single()!;
+            conditional["assessmentId"]!.GetValue<Guid>().ShouldBe(interview);
             conditional["conclusion"]!.GetValue<string>().ShouldBe("conditional");
             conditional["activityType"]!.GetValue<string>().ShouldBe("interview");
-            conditional["revision"]!.GetValue<int>().ShouldBe(1);
+            conditional["revision"]!.GetValue<int>().ShouldBe(2);
             conditional["responsibilityCurrent"]!.GetValue<bool>().ShouldBeFalse();
             conditional["adaptationNotes"].ShouldBeNull();
-            items.Single(i => i!["assessmentId"]!.GetValue<Guid>() == diagnostics)!["conclusion"]!.GetValue<string>().ShouldBe("recommended");
             conclusion.ToJsonString().ShouldNotContain(CommentText);
             (await LogRows("view_status", s.RecruiterEastUser.Id, diagnostics, interview)).ShouldBe(1);
             (await Ok(await p.Client.Get($"{B}/{interview}")))["adaptationNotesShared"]!.GetValue<bool>().ShouldBeFalse();
@@ -201,7 +200,7 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
         // Тогл рекомендацій: поле виходить у карту найму.
         await WithToggle(NotesToggle, true, async () =>
         {
-            (await Conclusion(s.RecruiterEast, a))!["items"]!.AsArray().Single(i => i!["assessmentId"]!.GetValue<Guid>() == interview)!["adaptationNotes"]!
+            (await Conclusion(s.RecruiterEast, a))!["items"]!.AsArray().Single()!["adaptationNotes"]!
                 .GetValue<string>().ShouldBe(NotesText);
             (await Ok(await p.Client.Get($"{B}/{interview}")))["adaptationNotesShared"]!.GetValue<bool>().ShouldBeTrue();
         });
@@ -233,6 +232,32 @@ public class PsychConclusionTests(HrmFixture fx) : IAsyncLifetime
             await Fails(await Move(s.RecruiterEast, a, "offer"), HttpStatusCode.UnprocessableEntity, "psych_responsibility_required");
             (await p.Client.Get($"{B}/{interview}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         });
+    }
+
+    [Fact]
+    public async Task Transferring_the_second_procedure_makes_the_manager_accept_the_new_revision()
+    {
+        var (s, applicants) = await AtPsychCheck(1);
+        var p = await _psych.NewPsychologist();
+        var a = applicants[0].Application;
+        var card = await FinalCard(p, a, "conditional");
+        await Ok(await Accept(s.Manager, a, card, 1));
+
+        // Чернетка співбесіди назовні не видна й прийняття не скасовує.
+        var draft = await CreateCard(p, a, "interview");
+        await Ok(await p.Client.Put($"{B}/{card}", new { conclusion = "not_recommended", procedure = "interview", version = V(draft) }));
+        var item = (await Conclusion(s.RecruiterEast, a))!["items"]!.AsArray().Single()!;
+        item["conclusion"]!.GetValue<string>().ShouldBe("conditional");
+        item["activityType"]!.GetValue<string>().ShouldBe("diagnostics");
+        item["responsibilityCurrent"]!.GetValue<bool>().ShouldBeTrue();
+
+        var current = await Ok(await p.Client.Get($"{B}/{card}"));
+        current = await Ok(await p.Client.Put($"{B}/{card}", new { conclusion = "recommended", procedure = "interview", version = V(current) }));
+        await Ok(await p.Client.Post($"{B}/{card}/finalize", new { procedure = "interview", version = V(current) }));
+        await Fails(await Move(s.RecruiterEast, a, "offer"), HttpStatusCode.UnprocessableEntity, "psych_responsibility_required");
+        await Fails(await Accept(s.Manager, a, card, 1), HttpStatusCode.Conflict, "psych_conclusion_changed");
+        await Ok(await Accept(s.Manager, a, card, 2));
+        (await Ok(await Move(s.RecruiterEast, a, "offer")))["stage"]!.GetValue<string>().ShouldBe("offer");
     }
 
     // ---- Відповідальність за редакцією (інтеграційний 6; критерії 5, 6, 13) ----

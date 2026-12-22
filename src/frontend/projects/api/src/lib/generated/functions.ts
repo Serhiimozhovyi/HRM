@@ -359,6 +359,8 @@ export type { ListPsychAssessments$Params as ListPsychAssessments$Params } from 
 export { listPsychAssessments as listPsychAssessments } from './fn/psychology/list-psych-assessments';
 export type { CreatePsychAssessment$Params as CreatePsychAssessment$Params } from './fn/psychology/create-psych-assessment';
 export { createPsychAssessment as createPsychAssessment } from './fn/psychology/create-psych-assessment';
+export type { AddPsychAssessmentProcedure$Params as AddPsychAssessmentProcedure$Params } from './fn/psychology/add-psych-assessment-procedure';
+export { addPsychAssessmentProcedure as addPsychAssessmentProcedure } from './fn/psychology/add-psych-assessment-procedure';
 export type { GetPsychAssessment$Params as GetPsychAssessment$Params } from './fn/psychology/get-psych-assessment';
 export { getPsychAssessment as getPsychAssessment } from './fn/psychology/get-psych-assessment';
 export type { UpdatePsychAssessment$Params as UpdatePsychAssessment$Params } from './fn/psychology/update-psych-assessment';
