@@ -48,6 +48,8 @@ import { createCandidateView } from '../fn/recruiting/create-candidate-view';
 import { CreateCandidateView$Params } from '../fn/recruiting/create-candidate-view';
 import { createRequisition } from '../fn/recruiting/create-requisition';
 import { CreateRequisition$Params } from '../fn/recruiting/create-requisition';
+import { createRequisitionTemplate } from '../fn/recruiting/create-requisition-template';
+import { CreateRequisitionTemplate$Params } from '../fn/recruiting/create-requisition-template';
 import { decideApplication } from '../fn/recruiting/decide-application';
 import { DecideApplication$Params } from '../fn/recruiting/decide-application';
 import { decideOffer } from '../fn/recruiting/decide-offer';
@@ -57,6 +59,8 @@ import { DecideShortlist$Params } from '../fn/recruiting/decide-shortlist';
 import { DecisionDto } from '../models/decision-dto';
 import { deleteCandidateView } from '../fn/recruiting/delete-candidate-view';
 import { DeleteCandidateView$Params } from '../fn/recruiting/delete-candidate-view';
+import { editRequisition } from '../fn/recruiting/edit-requisition';
+import { EditRequisition$Params } from '../fn/recruiting/edit-requisition';
 import { getAdvertSalaryQueue } from '../fn/recruiting/get-advert-salary-queue';
 import { GetAdvertSalaryQueue$Params } from '../fn/recruiting/get-advert-salary-queue';
 import { getApplication } from '../fn/recruiting/get-application';
@@ -94,6 +98,10 @@ import { listCandidateViews } from '../fn/recruiting/list-candidate-views';
 import { ListCandidateViews$Params } from '../fn/recruiting/list-candidate-views';
 import { listRequisitions } from '../fn/recruiting/list-requisitions';
 import { ListRequisitions$Params } from '../fn/recruiting/list-requisitions';
+import { listRequisitionTemplates } from '../fn/recruiting/list-requisition-templates';
+import { ListRequisitionTemplates$Params } from '../fn/recruiting/list-requisition-templates';
+import { listRequisitionVersions } from '../fn/recruiting/list-requisition-versions';
+import { ListRequisitionVersions$Params } from '../fn/recruiting/list-requisition-versions';
 import { listSecurityChecks } from '../fn/recruiting/list-security-checks';
 import { ListSecurityChecks$Params } from '../fn/recruiting/list-security-checks';
 import { listSources } from '../fn/recruiting/list-sources';
@@ -132,9 +140,13 @@ import { RecordSecurityCheck$Params } from '../fn/recruiting/record-security-che
 import { rejectRequisition } from '../fn/recruiting/reject-requisition';
 import { RejectRequisition$Params } from '../fn/recruiting/reject-requisition';
 import { RequisitionDto } from '../models/requisition-dto';
+import { RequisitionTemplateDto } from '../models/requisition-template-dto';
+import { RequisitionVersionDto } from '../models/requisition-version-dto';
 import { respondOffer } from '../fn/recruiting/respond-offer';
 import { RespondOffer$Params } from '../fn/recruiting/respond-offer';
 import { ResumeParseDto } from '../models/resume-parse-dto';
+import { returnRequisition } from '../fn/recruiting/return-requisition';
+import { ReturnRequisition$Params } from '../fn/recruiting/return-requisition';
 import { runCandidateBulkAction } from '../fn/recruiting/run-candidate-bulk-action';
 import { RunCandidateBulkAction$Params } from '../fn/recruiting/run-candidate-bulk-action';
 import { saveOffer } from '../fn/recruiting/save-offer';
@@ -167,6 +179,8 @@ import { submitRequisition } from '../fn/recruiting/submit-requisition';
 import { SubmitRequisition$Params } from '../fn/recruiting/submit-requisition';
 import { updateCandidateView } from '../fn/recruiting/update-candidate-view';
 import { UpdateCandidateView$Params } from '../fn/recruiting/update-candidate-view';
+import { updateRequisitionTemplate } from '../fn/recruiting/update-requisition-template';
+import { UpdateRequisitionTemplate$Params } from '../fn/recruiting/update-requisition-template';
 import { uploadCandidateFile } from '../fn/recruiting/upload-candidate-file';
 import { UploadCandidateFile$Params } from '../fn/recruiting/upload-candidate-file';
 import { VacancyDetailDto } from '../models/vacancy-detail-dto';
@@ -259,6 +273,37 @@ export class RecruitingService extends BaseService {
     );
   }
 
+  /** Path part for operation `editRequisition()` */
+  static readonly EditRequisitionPath = '/api/v1/recruiting/requisitions/{id}';
+
+  /**
+   * Змінити чернетку або повернуту заявку (БВ-2). version — версія, яку бачив користувач: 409 requisition_version_conflict, якщо зміст уже змінили.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `editRequisition()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  editRequisition$Response(params: EditRequisition$Params, context?: HttpContext): Observable<StrictHttpResponse<RequisitionDto>> {
+    const obs = editRequisition(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Змінити чернетку або повернуту заявку (БВ-2). version — версія, яку бачив користувач: 409 requisition_version_conflict, якщо зміст уже змінили.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `editRequisition$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  editRequisition(params: EditRequisition$Params, context?: HttpContext): Observable<RequisitionDto> {
+    const resp = this.editRequisition$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<RequisitionDto>): RequisitionDto => r.body)
+    );
+  }
+
   /** Path part for operation `submitRequisition()` */
   static readonly SubmitRequisitionPath = '/api/v1/recruiting/requisitions/{id}/submit';
 
@@ -337,6 +382,145 @@ export class RecruitingService extends BaseService {
     const resp = this.rejectRequisition$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<RequisitionDto>): RequisitionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `returnRequisition()` */
+  static readonly ReturnRequisitionPath = '/api/v1/recruiting/requisitions/{id}/return';
+
+  /**
+   * Повернути подану заявку на доопрацювання з обов'язковим коментарем; автор змінює її й подає повторно.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `returnRequisition()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  returnRequisition$Response(params: ReturnRequisition$Params, context?: HttpContext): Observable<StrictHttpResponse<RequisitionDto>> {
+    const obs = returnRequisition(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Повернути подану заявку на доопрацювання з обов'язковим коментарем; автор змінює її й подає повторно.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `returnRequisition$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  returnRequisition(params: ReturnRequisition$Params, context?: HttpContext): Observable<RequisitionDto> {
+    const resp = this.returnRequisition$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<RequisitionDto>): RequisitionDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listRequisitionVersions()` */
+  static readonly ListRequisitionVersionsPath = '/api/v1/recruiting/requisitions/{id}/versions';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listRequisitionVersions()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listRequisitionVersions$Response(params: ListRequisitionVersions$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<RequisitionVersionDto>>> {
+    const obs = listRequisitionVersions(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listRequisitionVersions$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listRequisitionVersions(params: ListRequisitionVersions$Params, context?: HttpContext): Observable<Array<RequisitionVersionDto>> {
+    const resp = this.listRequisitionVersions$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<RequisitionVersionDto>>): Array<RequisitionVersionDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `listRequisitionTemplates()` */
+  static readonly ListRequisitionTemplatesPath = '/api/v1/recruiting/requisition-templates';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listRequisitionTemplates()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listRequisitionTemplates$Response(params?: ListRequisitionTemplates$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<RequisitionTemplateDto>>> {
+    const obs = listRequisitionTemplates(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listRequisitionTemplates$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listRequisitionTemplates(params?: ListRequisitionTemplates$Params, context?: HttpContext): Observable<Array<RequisitionTemplateDto>> {
+    const resp = this.listRequisitionTemplates$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<RequisitionTemplateDto>>): Array<RequisitionTemplateDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `createRequisitionTemplate()` */
+  static readonly CreateRequisitionTemplatePath = '/api/v1/recruiting/requisition-templates';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `createRequisitionTemplate()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createRequisitionTemplate$Response(params: CreateRequisitionTemplate$Params, context?: HttpContext): Observable<StrictHttpResponse<RequisitionTemplateDto>> {
+    const obs = createRequisitionTemplate(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `createRequisitionTemplate$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createRequisitionTemplate(params: CreateRequisitionTemplate$Params, context?: HttpContext): Observable<RequisitionTemplateDto> {
+    const resp = this.createRequisitionTemplate$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<RequisitionTemplateDto>): RequisitionTemplateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `updateRequisitionTemplate()` */
+  static readonly UpdateRequisitionTemplatePath = '/api/v1/recruiting/requisition-templates/{id}';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updateRequisitionTemplate()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateRequisitionTemplate$Response(params: UpdateRequisitionTemplate$Params, context?: HttpContext): Observable<StrictHttpResponse<RequisitionTemplateDto>> {
+    const obs = updateRequisitionTemplate(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updateRequisitionTemplate$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateRequisitionTemplate(params: UpdateRequisitionTemplate$Params, context?: HttpContext): Observable<RequisitionTemplateDto> {
+    const resp = this.updateRequisitionTemplate$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<RequisitionTemplateDto>): RequisitionTemplateDto => r.body)
     );
   }
 

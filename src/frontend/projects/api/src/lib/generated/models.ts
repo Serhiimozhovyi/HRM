@@ -163,6 +163,7 @@ export type { DevelopmentPlanReviewDto } from './models/development-plan-review-
 export type { DevelopmentPlanSummaryDto } from './models/development-plan-summary-dto';
 export type { DevelopmentPlanUpdateBody } from './models/development-plan-update-body';
 export type { DocumentKind } from './models/document-kind';
+export type { EditRequisitionRequest } from './models/edit-requisition-request';
 export type { EditTaskRequest } from './models/edit-task-request';
 export type { EducationItem } from './models/education-item';
 export type { EmployeeHitDto } from './models/employee-hit-dto';
@@ -555,6 +556,9 @@ export type { RejectTaskRequest } from './models/reject-task-request';
 export type { RemindExitAssigneesRequest } from './models/remind-exit-assignees-request';
 export type { RequiredWhen } from './models/required-when';
 export type { RequisitionDto } from './models/requisition-dto';
+export type { RequisitionTemplateDto } from './models/requisition-template-dto';
+export type { RequisitionTemplateRequest } from './models/requisition-template-request';
+export type { RequisitionVersionDto } from './models/requisition-version-dto';
 export type { RescheduleRequest } from './models/reschedule-request';
 export type { ReserveAssessmentDto } from './models/reserve-assessment-dto';
 export type { ReserveCloseBody } from './models/reserve-close-body';

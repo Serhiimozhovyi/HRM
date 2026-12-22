@@ -8,6 +8,8 @@ namespace Hrm.Modules.Recruiting.Infrastructure;
 public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> options) : HrmDbContext(options, "recruit")
 {
     public DbSet<Requisition> Requisitions => Set<Requisition>();
+    public DbSet<RequisitionVersion> RequisitionVersions => Set<RequisitionVersion>();
+    public DbSet<RequisitionTemplate> RequisitionTemplates => Set<RequisitionTemplate>();
     public DbSet<Vacancy> Vacancies => Set<Vacancy>();
     public DbSet<PipelineStage> Stages => Set<PipelineStage>();
     public DbSet<CandidateSource> Sources => Set<CandidateSource>();
@@ -55,6 +57,20 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.AdvertSalaryMax).HasPrecision(12, 2);
             b.Property(x => x.AdvertSalaryNote).HasMaxLength(200);
             b.HasIndex(x => x.DepartmentId);
+        });
+        modelBuilder.Entity<RequisitionVersion>(b =>
+        {
+            b.ToTable("requisition_version");
+            b.Property(x => x.FieldsJson).HasColumnName("fields").HasColumnType("jsonb");
+            b.HasOne<Requisition>().WithMany().HasForeignKey(x => x.RequisitionId);
+            b.HasIndex(x => new { x.RequisitionId, x.Number }).IsUnique();
+        });
+        modelBuilder.Entity<RequisitionTemplate>(b =>
+        {
+            b.ToTable("requisition_template");
+            b.Property(x => x.Name).HasMaxLength(200);
+            b.Property(x => x.FieldsJson).HasColumnName("fields").HasColumnType("jsonb");
+            b.HasIndex(x => x.Name).IsUnique();
         });
         modelBuilder.Entity<Vacancy>(b =>
         {

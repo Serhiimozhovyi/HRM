@@ -14,6 +14,8 @@ namespace Hrm.Modules.Recruiting.Endpoints;
 
 public sealed record CreateRequisitionRequest(Guid StaffingUnitId, int Headcount, JsonElement? Fields);
 public sealed record DecisionRequest(string? Comment);
+public sealed record EditRequisitionRequest(int Version, int Headcount, JsonElement? Fields);
+public sealed record RequisitionTemplateRequest(string Name, JsonElement? Fields, bool IsActive = true);
 
 public sealed record CreateCandidateRequest(
     string FullName, string? Email, IReadOnlyList<string>? Phones, string? City, string SourceCode, DateOnly ConsentGivenOn);
@@ -98,6 +100,50 @@ internal static class RecruitingEndpoints
         g.MapPost("/requisitions/{id:guid}/reject", (Guid id, DecisionRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new RejectRequisitionCommand(id, body.Comment ?? ""), ct))
             .WithName("rejectRequisition")
+            .RequireFeature(feature)
+            .RequirePermission(RecruitingPermissions.RequisitionApprove);
+
+        g.MapPut("/requisitions/{id:guid}", (Guid id, EditRequisitionRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new EditRequisitionCommand(id, body.Version, body.Headcount, body.Fields), ct))
+            .WithName("editRequisition")
+            .WithDescription("Змінити чернетку або повернуту заявку (БВ-2). version — версія, яку бачив користувач: 409 requisition_version_conflict, якщо зміст уже змінили.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(feature)
+            .RequirePermission(RecruitingPermissions.RequisitionCreate);
+
+        g.MapPost("/requisitions/{id:guid}/return", (Guid id, DecisionRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new ReturnRequisitionCommand(id, body.Comment ?? ""), ct))
+            .WithName("returnRequisition")
+            .WithDescription("Повернути подану заявку на доопрацювання з обов'язковим коментарем; автор змінює її й подає повторно.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(feature)
+            .RequirePermission(RecruitingPermissions.RequisitionApprove);
+
+        g.MapGet("/requisitions/{id:guid}/versions", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new RequisitionVersionsQuery(id), ct))
+            .WithName("listRequisitionVersions")
+            .RequireFeature(feature)
+            .RequirePermission(RecruitingPermissions.RequisitionRead);
+
+        g.MapGet("/requisition-templates", (bool? includeInactive, IDispatcher d, CancellationToken ct) =>
+                d.Query(new ListRequisitionTemplatesQuery(includeInactive ?? false), ct))
+            .WithName("listRequisitionTemplates")
+            .RequireFeature(feature)
+            .RequirePermission(RecruitingPermissions.RequisitionCreate);
+
+        g.MapPost("/requisition-templates", async (RequisitionTemplateRequest body, IDispatcher d, CancellationToken ct) =>
+            {
+                var result = await d.Send(new SaveRequisitionTemplateCommand(null, body.Name, body.Fields, body.IsActive), ct);
+                return TypedResults.Created($"/api/v1/recruiting/requisition-templates/{result.Id}", result);
+            })
+            .WithName("createRequisitionTemplate")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(feature)
+            .RequirePermission(RecruitingPermissions.RequisitionApprove);
+
+        g.MapPut("/requisition-templates/{id:guid}", (Guid id, RequisitionTemplateRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new SaveRequisitionTemplateCommand(id, body.Name, body.Fields, body.IsActive), ct))
+            .WithName("updateRequisitionTemplate")
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .RequireFeature(feature)
             .RequirePermission(RecruitingPermissions.RequisitionApprove);
 

@@ -6,20 +6,24 @@ export interface RequisitionDto {
   advertSalaryMax: (number | string | null);
   advertSalaryMin: (number | string | null);
   advertSalaryNote: (string | null);
+  canEdit: boolean;
   canEditAdvertSalary: boolean;
   createdAt: string;
   decidedAt: (string | null);
   decisionComment: (string | null);
   departmentId: string;
   departmentName: string;
+  departmentPath?: Array<string>;
   fields: JsonElement;
   headcount: (number | string);
   id: string;
   managerName: (string | null);
   positionName: string;
+  returnedAt: (string | null);
   salary: (number | string | null);
   salaryVisible: boolean;
   staffingUnitId: string;
   status: string;
   submittedAt: (string | null);
+  version: (number | string);
 }

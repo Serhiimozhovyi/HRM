@@ -4,7 +4,20 @@ namespace Hrm.Modules.Recruiting.Contracts;
 
 [IntegrationEvent("recruiting.requisition-submitted")]
 public sealed record RequisitionSubmitted(
-    Guid RequisitionId, Guid DepartmentId, string DepartmentName, string PositionName, Guid? RequestedBy)
+    Guid RequisitionId, Guid DepartmentId, string DepartmentName, string PositionName, Guid? RequestedBy, int Round = 1)
+    : IIntegrationEvent;
+
+public static class RequisitionOutcomes
+{
+    public const string Approved = "approved";
+    public const string Rejected = "rejected";
+    public const string Returned = "returned";
+}
+
+/// <summary>Рішення за заявкою на підбір — для сповіщення автора; коментаря в події немає.</summary>
+[IntegrationEvent("recruiting.requisition-decided")]
+public sealed record RequisitionDecided(
+    Guid RequisitionId, Guid DepartmentId, string PositionName, Guid? AuthorUserId, string Outcome, int Round)
     : IIntegrationEvent;
 
 [IntegrationEvent("recruiting.requisition-approved")]

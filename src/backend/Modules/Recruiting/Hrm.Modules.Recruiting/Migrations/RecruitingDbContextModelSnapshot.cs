@@ -1274,6 +1274,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("department_name");
 
+                    b.Property<Guid?>("EditedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("edited_by");
+
                     b.Property<string>("FieldsJson")
                         .IsRequired()
                         .HasColumnType("jsonb")
@@ -1298,6 +1302,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("position_name");
 
+                    b.Property<DateTimeOffset?>("ReturnedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("returned_at");
+
                     b.Property<decimal?>("Salary")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)")
@@ -1313,9 +1321,70 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("status");
 
+                    b.Property<int>("SubmitCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("submit_count");
+
                     b.Property<DateTimeOffset?>("SubmittedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("submitted_at");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_requisition");
+
+                    b.HasIndex("DepartmentId")
+                        .HasDatabaseName("ix_requisition_department_id");
+
+                    b.ToTable("requisition", "recruit");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.RequisitionTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("FieldsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("fields");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1332,12 +1401,69 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id")
-                        .HasName("pk_requisition");
+                        .HasName("pk_requisition_template");
 
-                    b.HasIndex("DepartmentId")
-                        .HasDatabaseName("ix_requisition_department_id");
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_requisition_template_name");
 
-                    b.ToTable("requisition", "recruit");
+                    b.ToTable("requisition_template", "recruit");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.RequisitionVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("FieldsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("fields");
+
+                    b.Property<int>("Headcount")
+                        .HasColumnType("integer")
+                        .HasColumnName("headcount");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<Guid>("RequisitionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requisition_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_requisition_version");
+
+                    b.HasIndex("RequisitionId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_requisition_version_requisition_id_number");
+
+                    b.ToTable("requisition_version", "recruit");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.ReserveEntry", b =>
@@ -2100,6 +2226,16 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_offer_approval_step_offer_offer_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.RequisitionVersion", b =>
+                {
+                    b.HasOne("Hrm.Modules.Recruiting.Domain.Requisition", null)
+                        .WithMany()
+                        .HasForeignKey("RequisitionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_requisition_version_requisition_requisition_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.ReserveEntry", b =>
