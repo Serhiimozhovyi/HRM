@@ -130,7 +130,7 @@ public class PsychologyRules
                 features.ShouldContain(PsychologyModule.Assessments.Key, $"{name} без тоглу psych.assessments");
             }
         }
-        endpoints.Count(e => e.RoutePattern.RawText!.StartsWith("/api/v1/psych/assessments", StringComparison.OrdinalIgnoreCase)).ShouldBe(12);
+        endpoints.Count(e => e.RoutePattern.RawText!.StartsWith("/api/v1/psych/assessments", StringComparison.OrdinalIgnoreCase)).ShouldBe(13);
     }
 
     [Fact]

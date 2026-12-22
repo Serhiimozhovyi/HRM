@@ -65,10 +65,10 @@ internal static class PsychCandidatesSeed
             crypto.Protect("assessment", card.Id, "candidate_name", row.FullName),
             crypto.ProtectJson("assessment", card.Id, "snapshot", new AssessmentSnapshot(enterprise?.Name, row.Vacancy.DepartmentName, row.Vacancy.Title, "Рекрутер Тестовий", "recruiting")));
         psych.Assessments.Add(card);
-        card.UpdateMeta(ActivityTypes.Diagnostics, card.HeldOn, AssessmentConclusions.Conditional);
-        card.SetComment(crypto.Protect("assessment", card.Id, "comment", "Вигаданий коментар психолога для демо стенду."),
+        card.UpdateMeta(card.Procedures[0], ActivityTypes.Diagnostics, card.HeldOn, AssessmentConclusions.Conditional);
+        card.Procedures[0].SetComment(crypto.Protect("assessment", card.Id, "comment", "Вигаданий коментар психолога для демо стенду."),
             crypto.Protect("assessment", card.Id, "adaptation_notes", "Вигадані рекомендації: наставник на перший місяць."));
-        card.Finalize(now);
+        card.Finalize(card.Procedures[0], now);
         await psych.SaveChangesAsync(ct);
     }
 
@@ -181,10 +181,10 @@ internal static class PsychCandidatesSeed
 
         Card((applications[1]!.Application, applications[1]!.FullName, applications[1]!.Vacancy), 1);
         var final = Card((applications[0]!.Application, applications[0]!.FullName, applications[0]!.Vacancy), 2);
-        final.UpdateMeta(ActivityTypes.Diagnostics, final.HeldOn, AssessmentConclusions.Conditional);
-        final.SetComment(crypto.Protect("assessment", final.Id, "comment", "Вигаданий коментар психолога для тестового стенду."),
+        final.UpdateMeta(final.Procedures[0], ActivityTypes.Diagnostics, final.HeldOn, AssessmentConclusions.Conditional);
+        final.Procedures[0].SetComment(crypto.Protect("assessment", final.Id, "comment", "Вигаданий коментар психолога для тестового стенду."),
             crypto.Protect("assessment", final.Id, "adaptation_notes", "Вигадані рекомендації: наставник на перший місяць."));
-        final.Finalize(now);
+        final.Finalize(final.Procedures[0], now);
         await psych.SaveChangesAsync(ct);
     }
 }

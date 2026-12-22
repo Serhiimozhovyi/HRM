@@ -259,7 +259,7 @@ internal sealed partial class ApplicationMover
             case PsychTransitionVerdict.Allowed: return;
             case PsychTransitionVerdict.ResponsibilityRequired:
                 throw new AppException(PsychConclusionErrors.ResponsibilityRequired,
-                    "Висновок психолога «умовно рекомендовано»: перехід можливий після прийняття відповідальності керівником за поточну редакцію висновку.");
+                    "Психолог рекомендував «умовно» щонайменше за однією процедурою: перехід можливий після прийняття відповідальності керівником за поточну редакцію висновку.");
             default:
                 // Unavailable і null (модуль зник між викликами): fail-closed, інакше під час збою «умовно» пройшло б без керівника.
                 throw PsychUnavailable();
