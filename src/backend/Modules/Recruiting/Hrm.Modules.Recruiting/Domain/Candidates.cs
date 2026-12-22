@@ -67,6 +67,9 @@ public sealed class Candidate : Entity
         Email ??= source.Email;
         City ??= source.City;
         Phones = Phones.Union(source.Phones).ToList();
+        // Кадровий резерв переходить разом із людиною; лишається раніша дата.
+        if (source.ReserveSince is { } since && (ReserveSince is not { } own || since < own)) ReserveSince = since;
+        source.ReserveSince = null;
         source.MergedIntoId = Id;
     }
 }
@@ -228,4 +231,6 @@ public sealed class ReserveEntry : Entity
         ClosedApplications = closedApplications;
         BulkOperationId = bulkOperationId;
     }
+
+    public void ReassignTo(Guid candidateId) => CandidateId = candidateId;
 }

@@ -25,15 +25,28 @@ public static class RequisitionFields
     public const string Responsibilities = "responsibilities";
     public const string Requirements = "requirements";
     public const string Conditions = "conditions";
+    public const string JobInstruction = "jobInstruction";
+    public const string Competencies = "competencies";
+    public const string CorporateCompetencies = "corporateCompetencies";
+
+    /// <summary>Додаткові поля (БВ-2): масив <c>{ label, value, required }</c>; набір задає шаблон заявки.</summary>
+    public const string Custom = "custom";
     public const string VacancyType = "vacancyType";
     public const string ExpectedReturnDate = "expectedReturnDate";
     public const string ReservationNeeded = "reservationNeeded";
 
-    /// <summary>Текстові поля, які можуть бачити рекрутери, у картці найму й публікації. Внутрішні поля (причина, оклад) — ні.</summary>
-    public static readonly string[] Public = [Description, Responsibilities, Requirements, Conditions];
+    /// <summary>
+    /// Текстові поля, які можуть бачити рекрутери в картці найму й AI-задачах. Внутрішні поля (причина, оклад, додаткові) — ні.
+    /// Текст публікації має власний коротший перелік: інструкція й компетенції в оголошення не йдуть.
+    /// </summary>
+    public static readonly string[] Public =
+        [Description, Responsibilities, Requirements, Conditions, JobInstruction, Competencies, CorporateCompetencies];
 
     private const int MaxText = 4000;
+    private const int MaxInstruction = 20000;
     private const int MaxLines = 50;
+    private const int MaxCustom = 20;
+    private const int MaxLabel = 200;
 
     /// <summary>Лише дозволені текстові поля заявки (рядок або масив рядків); решту відкидає.</summary>
     public static JsonElement PublicOnly(string? fieldsJson)
@@ -60,13 +73,15 @@ public static class RequisitionFields
         var errors = new List<(string, string)>();
         if (fields is not { ValueKind: JsonValueKind.Object } root) return errors;
 
-        foreach (var (key, title) in new[] { (Description, "Опис"), (Responsibilities, "Обов'язки"), (Requirements, "Вимоги"), (Conditions, "Умови") })
+        foreach (var (key, title) in new[] { (Description, "Опис"), (Responsibilities, "Обов'язки"), (Requirements, "Вимоги"), (Conditions, "Умови"),
+                     (JobInstruction, "Посадова інструкція"), (Competencies, "Компетенції"), (CorporateCompetencies, "Корпоративні компетенції") })
         {
             if (!root.TryGetProperty(key, out var value) || value.ValueKind is JsonValueKind.Null) continue;
+            var maxText = key == JobInstruction ? MaxInstruction : MaxText;
             switch (value.ValueKind)
             {
                 case JsonValueKind.String:
-                    if (value.GetString()!.Length > MaxText) errors.Add(($"fields.{key}", $"{title}: не довше {MaxText} символів."));
+                    if (value.GetString()!.Length > maxText) errors.Add(($"fields.{key}", $"{title}: не довше {maxText} символів."));
                     break;
                 case JsonValueKind.Array:
                     var items = value.EnumerateArray().ToList();
@@ -97,6 +112,34 @@ public static class RequisitionFields
         if (root.TryGetProperty(ReservationNeeded, out var reservation)
             && reservation.ValueKind is not (JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null))
             errors.Add(($"fields.{ReservationNeeded}", "Бронювання: так або ні."));
+
+        if (root.TryGetProperty(Custom, out var custom) && custom.ValueKind != JsonValueKind.Null
+            && (custom.ValueKind != JsonValueKind.Array || custom.GetArrayLength() > MaxCustom || custom.EnumerateArray().Any(i => !IsCustomItem(i))))
+            errors.Add(($"fields.{Custom}", $"Додаткові поля: до {MaxCustom}, назва обов'язкова (до {MaxLabel} символів), значення — текст до {MaxText} символів."));
         return errors;
     }
+
+    /// <summary>Обов'язкові додаткові поля без значення: чернетку зберігаємо, подати не можна.</summary>
+    public static IReadOnlyList<string> MissingRequired(string fieldsJson)
+    {
+        using var doc = JsonDocument.Parse(fieldsJson);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty(Custom, out var custom)
+            || custom.ValueKind != JsonValueKind.Array) return [];
+        return custom.EnumerateArray().Where(IsCustomItem)
+            .Where(i => i.TryGetProperty("required", out var r) && r.ValueKind == JsonValueKind.True && string.IsNullOrWhiteSpace(Text(i, "value")))
+            .Select(i => Text(i, "label")!).ToList();
+    }
+
+    private static bool IsCustomItem(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object || Text(item, "label") is not { } label || string.IsNullOrWhiteSpace(label) || label.Length > MaxLabel)
+            return false;
+        if (item.TryGetProperty("value", out var value) && value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)) return false;
+        if (item.TryGetProperty("required", out var required) && required.ValueKind is not (JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null))
+            return false;
+        return (Text(item, "value")?.Length ?? 0) <= MaxText;
+    }
+
+    private static string? Text(JsonElement item, string key) =>
+        item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }

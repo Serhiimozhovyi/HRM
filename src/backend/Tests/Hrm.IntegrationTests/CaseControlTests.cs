@@ -172,6 +172,7 @@ public partial class OnboardingTests
         await fx.Exec($"update onboard.exit_task set status = 'done', done_by = '{w.ManagerUser.Id}', done_at = now() where id = '{document}'");
         (await Archive(HttpStatusCode.Conflict)).ShouldBe("exit_documents_missing");
         // Справу закрито: документ і передача лишаються можливими, а зведення їх показує.
+        await fx.Exec($"update onboard.exit_case set order_ack_at = now() where id = '{id}'");
         (await w.Hr.Post($"{ExitApi}/cases/{id}/close", new { })).EnsureSuccessStatusCode();
         var closed = (await ControlRow(w.Hr, id))!;
         closed["archive"]!.GetValue<bool>().ShouldBeTrue();

@@ -149,6 +149,7 @@ internal sealed class LearningAssignments(
 
     private async Task<(Course Course, List<Guid> Departments)> BulkInput(LearningBulkBody b, CancellationToken ct)
     {
+        if (b.DueOn is { } due && due < Kyiv.Today(time)) throw new AppException("due_in_past", "Дедлайн не може бути в минулому.");
         var scope = await access.Manage(ct);
         var kind = b.Kind ?? AssignmentKinds.Mandatory;
         if (kind is not (AssignmentKinds.Mandatory or AssignmentKinds.Recommended)) throw new AppException("invalid_kind", "Вид призначення: обов'язкове чи рекомендоване.");
@@ -294,6 +295,24 @@ internal sealed class LearningAssignments(
         return new LearningCompletionDto(c.Id, course.Id, course.Title, c.CompletedOn, c.Hours, c.Score, c.Source, false);
     }
 
+    /// <summary>Стани призначення й запису в LMS словами для файлу Excel (ті самі, що на екрані).</summary>
+    internal static string ExportText(string code) => code switch
+    {
+        AssignmentStatuses.Assigned => "призначено",
+        AssignmentStatuses.InProgress => "проходить",
+        AssignmentStatuses.Completed => "пройдено",
+        AssignmentStatuses.Cancelled => "скасовано",
+        AssignmentDeadlines.Overdue => "прострочено",
+        EnrolStatuses.NotNeeded => "не потрібен",
+        EnrolStatuses.Pending => "чекає запису",
+        EnrolStatuses.Enrolled => "записано",
+        EnrolStatuses.Failed => "не вдалося записати",
+        EnrolStatuses.NoLearner => "працівника не знайдено в LMS",
+        EnrolStatuses.UnenrolPending => "чекає зняття з курсу",
+        EnrolStatuses.Unenrolled => "знято з курсу",
+        _ => code
+    };
+
     private static void ValidateCompletion(decimal? hours, decimal? score)
     {
         if (hours is { } h && (h <= 0 || h > 1000)) throw new AppException("hours_invalid", "Години — від 0 до 1000.");
@@ -361,9 +380,9 @@ internal sealed class LearningAssignments(
             ws.Cell(r0, 2).Value = depts.GetValueOrDefault(r.a.DepartmentId) ?? "";
             ws.Cell(r0, 3).Value = r.Title;
             ws.Cell(r0, 4).Value = r.a.Kind == AssignmentKinds.Mandatory ? "обов'язкове" : "рекомендоване";
-            ws.Cell(r0, 5).Value = AssignmentDeadlines.Display(r.a.Kind, r.a.Status, r.a.DueOn, today);
+            ws.Cell(r0, 5).Value = ExportText(AssignmentDeadlines.Display(r.a.Kind, r.a.Status, r.a.DueOn, today));
             ws.Cell(r0, 6).Value = r.a.DueOn?.ToString("dd.MM.yyyy") ?? "";
-            ws.Cell(r0, 7).Value = r.a.LmsEnrolStatus;
+            ws.Cell(r0, 7).Value = ExportText(r.a.LmsEnrolStatus);
             ws.Cell(r0, 8).Value = r.a.UserId != null ? "так" : "ні";
             r0++;
         }

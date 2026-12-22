@@ -12,6 +12,7 @@ public static class RecruitingActionKinds
 {
     public const string ManagerDecision = "recruiting.manager-decision";
     public const string RequisitionApproval = "recruiting.requisition-approval";
+    public const string RequisitionRework = "recruiting.requisition-rework";
     public const string OfferApproval = "recruiting.offer-approval";
 }
 
@@ -35,7 +36,7 @@ internal sealed class RecruitingActionSource(
     {
         if (user.UserId is not { } me || max <= 0) return PendingActionPage.Empty;
         // Ліміт — на джерело, не на вид дії: кожен вид дає свої перші max і справжні кількості, ліміт застосовується після об'єднання.
-        return PendingActionOrder.Merge([await ManagerDecisions(me, max, ct), await RequisitionApprovals(me, max, ct), await OfferApprovals(me, max, ct)], max);
+        return PendingActionOrder.Merge([await ManagerDecisions(me, max, ct), await RequisitionApprovals(me, max, ct), await RequisitionRework(me, max, ct), await OfferApprovals(me, max, ct)], max);
     }
 
     private static DateOnly ToKyivDate(DateTimeOffset at) => KyivCalendar.DateOf(at);
@@ -46,14 +47,16 @@ internal sealed class RecruitingActionSource(
         var allowed = await scope.DepartmentIds(RecruitingPermissions.DecisionWrite, ct);
         var ids = allowed.DepartmentIds.ToList();
         var now = time.GetUtcNow();
+        var person = user.EmployeeId;
 
-        // Заявка на етапі з notify_manager, вакансія — за моєю заявкою на підбір, мого рішення після входу на етап ще немає.
+        // Заявка на етапі з notify_manager; керівник вакансії — як у Visibility.ManagesVacancy: автор заявки на підбір або керівник штатної одиниці. Мого рішення після входу на етап ще немає.
         var query = from a in db.Applications.AsNoTracking()
                     join s in db.Stages.AsNoTracking() on a.StageCode equals s.Code
                     join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
                     join r in db.Requisitions.AsNoTracking() on v.RequisitionId equals r.Id
                     where a.Status == ApplicationStatus.Active && s.NotifyManager && s.IsActive
-                          && v.Status == VacancyStatus.Open && r.CreatedBy == me
+                          && v.Status == VacancyStatus.Open
+                          && (r.CreatedBy == me || (person != null && r.ManagerPersonId == person))
                           && (allowed.Unrestricted || ids.Contains(a.DepartmentId))
                           && !db.Decisions.Any(d => d.ApplicationId == a.Id && d.CreatedBy == me && d.CreatedAt >= a.StageEnteredAt)
                     orderby a.SlaDueAt == null, a.SlaDueAt, a.Id
@@ -77,7 +80,7 @@ internal sealed class RecruitingActionSource(
 
         // Область рішення — лише підрозділи (власна область не погоджує); власну заявку погодити не можна.
         var query = db.Requisitions.AsNoTracking()
-            .Where(r => r.Status == RequisitionStatus.Submitted && r.SubmittedAt != null && r.CreatedBy != me
+            .Where(r => r.Status == RequisitionStatus.Submitted && r.SubmittedAt != null && r.CreatedBy != me && r.EditedBy != me
                         && (allowed.Unrestricted || ids.Contains(r.DepartmentId)));
         // Строк — київський день подання + days: прострочено, коли він раніше за сьогодні, тобто подано до початку київської доби (today − days).
         var overdueBefore = KyivCalendar.StartOf(today.AddDays(-days));
@@ -92,6 +95,26 @@ internal sealed class RecruitingActionSource(
             return new PendingAction(
                 $"{RecruitingActionKinds.RequisitionApproval}:{x.Id}", ModuleName, RecruitingActionKinds.RequisitionApproval,
                 "Погодити заявку на підбір", x.PositionName, x.DepartmentName, due, due < today, $"/recruiting/requisitions/{x.Id}");
+        }), total, overdue);
+    }
+
+    /// <summary>Повернуті на доопрацювання заявки автора: строк той самий, що на погодження, від дня повернення.</summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> RequisitionRework(Guid me, int max, CancellationToken ct)
+    {
+        if (!user.Has(RecruitingPermissions.RequisitionSubmit) || !await toggles.IsEnabled(RecruitingFeatureKeys.Requisitions, ct)) return ([], 0, 0);
+        var days = Math.Max(0, await settings.Get(RequisitionApprovalDays, DefaultRequisitionApprovalDays, ct));
+        var today = ToKyivDate(time.GetUtcNow());
+        var overdueBefore = KyivCalendar.StartOf(today.AddDays(-days));
+        var query = db.Requisitions.AsNoTracking().Where(r => r.Status == RequisitionStatus.Draft && r.ReturnedAt != null && r.CreatedBy == me);
+        var total = await query.CountAsync(ct);
+        var overdue = await query.CountAsync(r => r.ReturnedAt < overdueBefore, ct);
+        var rows = await query.OrderBy(r => r.ReturnedAt).ThenBy(r => r.Id).Take(max)
+            .Select(r => new { r.Id, r.PositionName, r.DepartmentName, ReturnedAt = r.ReturnedAt!.Value }).ToListAsync(ct);
+        return (rows.Select(x =>
+        {
+            var due = ToKyivDate(x.ReturnedAt).AddDays(days);
+            return new PendingAction($"{RecruitingActionKinds.RequisitionRework}:{x.Id}", ModuleName, RecruitingActionKinds.RequisitionRework,
+                "Доопрацювати заявку на підбір", x.PositionName, x.DepartmentName, due, due < today, $"/recruiting/requisitions/{x.Id}");
         }), total, overdue);
     }
 

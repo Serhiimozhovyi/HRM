@@ -34,8 +34,17 @@ const uncertain = (e: unknown) => !(e instanceof HttpErrorResponse) || e.status 
           <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="assign()" data-test="learn-assign-confirm">{{ 'development.work.assign.button' | transloco }}</button>
           <button uiButton variant="ghost" type="button" [disabled]="busy()" (click)="confirming.set(false)">{{ 'app.cancel' | transloco }}</button>
         </div>
+      } @else if (returning()) {
+        <p class="q" data-test="learn-return-text">{{ 'devAdmin.request.returnText' | transloco }}</p>
+        <div class="row">
+          <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="giveBack()" data-test="learn-return-confirm">{{ 'devAdmin.request.return' | transloco }}</button>
+          <button uiButton variant="ghost" type="button" [disabled]="busy()" (click)="returning.set(false)">{{ 'app.cancel' | transloco }}</button>
+        </div>
       } @else {
-        <button uiButton variant="primary" type="button" [disabled]="!courseId()" (click)="confirming.set(true)" data-test="learn-assign">{{ 'development.work.assign.button' | transloco }}</button>
+        <div class="row">
+          <button uiButton variant="primary" type="button" [disabled]="!courseId()" (click)="confirming.set(true)" data-test="learn-assign">{{ 'development.work.assign.button' | transloco }}</button>
+          <button uiButton variant="ghost" type="button" (click)="returning.set(true)" data-test="learn-return">{{ 'devAdmin.request.return' | transloco }}</button>
+        </div>
       }
     </div>
   `,
@@ -53,11 +62,12 @@ export class LearningAssignAction implements OnInit {
   protected readonly courseId = signal('');
   protected readonly dueOn = signal('');
   protected readonly confirming = signal(false);
+  protected readonly returning = signal(false);
   protected readonly busy = signal(false);
 
   constructor() {
     // Панель перейшла до іншого запиту: форма — з чистого аркуша.
-    effect(() => { this.requestId(); const d = this.dueOnDefault(); untracked(() => { this.courseId.set(''); this.dueOn.set(d ?? ''); this.confirming.set(false); }); });
+    effect(() => { this.requestId(); const d = this.dueOnDefault(); untracked(() => { this.courseId.set(''); this.dueOn.set(d ?? ''); this.confirming.set(false); this.returning.set(false); }); });
   }
 
   ngOnInit(): void {
@@ -72,10 +82,20 @@ export class LearningAssignAction implements OnInit {
       error: () => this.busy.set(false),
     });
   }
+
+  /** Навчання організувати не можна: запит знову в кадровика, з черги розвитку він зникає. */
+  protected giveBack(): void {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.api.returnLearningRequest({ id: this.requestId() }).subscribe({
+      next: () => { this.busy.set(false); this.returning.set(false); this.toast.success(this.i18n.translate('devAdmin.request.returned')); this.done.emit(); },
+      error: () => this.busy.set(false),
+    });
+  }
 }
 
 /**
- * «Підтвердити пакет» автопризначень (F-108/2): склад показаного пакета і `confirmLearningTriggerRun` з його ID та версією.
+ * Рішення щодо пакета автопризначень (F-108/2): склад показаного пакета, «Підтвердити» чи «Пропустити» з його ID та версією.
  * Якщо відповідь невідома (тайм-аут, збій), повтор спершу перечитує пакет: уже вирішений — показуємо серверний стан без другого запиту.
  */
 @Component({
@@ -96,16 +116,19 @@ export class LearningAssignAction implements OnInit {
       }
       @if (decided()) {
         <p class="ui-mute" data-test="learn-run-decided">{{ 'development.work.run.decided' | transloco }}</p>
-      } @else if (confirming()) {
-        <p class="q">{{ 'development.work.confirmRun.confirm' | transloco }}</p>
+      } @else if (choice(); as c) {
+        <p class="q" data-test="learn-run-question">{{ (c === 'confirm' ? 'development.work.confirmRun.confirm' : 'devAdmin.run.discardText') | transloco }}</p>
         <div class="row">
-          <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="confirm()" data-test="learn-run-confirm">{{ 'development.work.confirmRun.button' | transloco }}</button>
-          <button uiButton variant="ghost" type="button" [disabled]="busy()" (click)="confirming.set(false)">{{ 'app.cancel' | transloco }}</button>
+          <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="decide()" [attr.data-test]="'learn-run-' + c">{{ (c === 'confirm' ? 'development.work.confirmRun.button' : 'devAdmin.run.discard') | transloco }}</button>
+          <button uiButton variant="ghost" type="button" [disabled]="busy()" (click)="choice.set(null)">{{ 'app.cancel' | transloco }}</button>
         </div>
       } @else {
-        <button uiButton variant="primary" type="button" (click)="confirming.set(true)" data-test="learn-run-start">{{ 'development.work.confirmRun.button' | transloco }}</button>
+        <div class="row">
+          <button uiButton variant="primary" type="button" (click)="choice.set('confirm')" data-test="learn-run-start">{{ 'development.work.confirmRun.button' | transloco }}</button>
+          <button uiButton variant="ghost" type="button" (click)="choice.set('discard')" data-test="learn-run-discard-start">{{ 'devAdmin.run.discard' | transloco }}</button>
+        </div>
       }
-      @if (failed()) { <p class="err" role="alert" data-test="learn-run-error">{{ 'development.work.run.error' | transloco }}</p> }
+      @if (failed(); as f) { <p class="err" role="alert" data-test="learn-run-error">{{ (f === 'confirm' ? 'development.work.run.error' : 'devAdmin.run.discardError') | transloco }}</p> }
     </div>
   `,
   styles: `.act { display: flex; flex-direction: column; gap: 10px; font-size: 13px; } .row { display: flex; gap: 8px; } .q { margin: 0; }
@@ -122,9 +145,10 @@ export class LearningRunAction {
   private readonly i18n = inject(TranslocoService);
   protected readonly num = num;
   protected readonly events = signal<LearningTriggerEventDto[]>([]);
-  protected readonly confirming = signal(false);
+  /** Яке рішення просять підтвердити: застосувати переведення й керівників чи пропустити їх. */
+  protected readonly choice = signal<'confirm' | 'discard' | null>(null);
   protected readonly busy = signal(false);
-  protected readonly failed = signal(false);
+  protected readonly failed = signal<'confirm' | 'discard' | null>(null);
   protected readonly decided = signal(false);
   /** Попередня спроба завершилась без відомої відповіді. */
   private unsure = false;
@@ -133,34 +157,36 @@ export class LearningRunAction {
     effect(() => {
       const id = this.run().id;
       untracked(() => {
-        this.confirming.set(false); this.failed.set(false); this.decided.set(false); this.unsure = false; this.events.set([]);
+        this.choice.set(null); this.failed.set(null); this.decided.set(false); this.unsure = false; this.events.set([]);
         this.api.listLearningTriggerRunEvents({ id }, quiet()).subscribe({ next: (p) => { if (this.run().id === id) this.events.set(p.items); }, error: () => undefined });
       });
     });
   }
 
-  protected confirm(): void {
-    if (this.busy()) return;
+  protected decide(): void {
+    const choice = this.choice();
+    if (this.busy() || !choice) return;
     this.busy.set(true);
-    this.failed.set(false);
-    if (!this.unsure) { this.send(); return; }
+    this.failed.set(null);
+    if (!this.unsure) { this.send(choice); return; }
     // Повтор після невідомої відповіді: спершу актуальний стан пакета.
     this.api.listLearningTriggerRuns({}, quiet()).subscribe({
       next: (p) => {
         const now = p.items.find((r) => r.id === this.run().id);
         if (!now || !now.awaitingDecision) { this.busy.set(false); this.decided.set(true); this.done.emit(); return; }
-        this.send(now.version);
+        this.send(choice, now.version);
       },
-      error: () => { this.busy.set(false); this.failed.set(true); },
+      error: () => { this.busy.set(false); this.failed.set(choice); },
     });
   }
 
-  private send(version: number | string = this.run().version): void {
-    this.api.confirmLearningTriggerRun({ id: this.run().id, body: { version } }, quiet()).subscribe({
-      next: () => { this.busy.set(false); this.unsure = false; this.toast.success(this.i18n.translate('development.work.confirmRun.done')); this.done.emit(); },
+  private send(choice: 'confirm' | 'discard', version: number | string = this.run().version): void {
+    const p = { id: this.run().id, body: { version } };
+    (choice === 'confirm' ? this.api.confirmLearningTriggerRun(p, quiet()) : this.api.discardLearningTriggerRun(p, quiet())).subscribe({
+      next: () => { this.busy.set(false); this.unsure = false; this.toast.success(this.i18n.translate(choice === 'confirm' ? 'development.work.confirmRun.done' : 'devAdmin.run.discarded')); this.done.emit(); },
       error: (e: unknown) => {
         this.busy.set(false);
-        this.failed.set(true);
+        this.failed.set(choice);
         // 409 (уже вирішено / інша версія) або невідома відповідь — наступна спроба звіряє стан.
         this.unsure = uncertain(e) || (e instanceof HttpErrorResponse && e.status === 409);
       },

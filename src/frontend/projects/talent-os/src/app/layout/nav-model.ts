@@ -9,6 +9,7 @@ import { CONTROL_PERMISSIONS } from '../modules/hr-control/control-common';
 import { ControlFeatures } from '../modules/hr-control/control-features';
 import { HrEventsFeatures } from '../modules/hr-events/hr-events-features';
 import { HrRequestsFeatures } from '../modules/hr-requests/hr-requests-features';
+import { InterviewsFeatures } from '../modules/recruiting/interviews/interviews-features';
 import { ManagerInbox, ManagerScope } from '../modules/manager/manager-common';
 import { OffboardingFeatures } from '../modules/onboarding/offboarding/offboarding-features';
 import { OnboardingFeatures } from '../modules/onboarding/onboarding-features';
@@ -41,12 +42,13 @@ export class NavModel {
   private readonly payroll = inject(PayrollFeatures);
   private readonly assessments = inject(AssessmentFeatures);
   private readonly psych = inject(PsychFeatures);
+  private readonly interviews = inject(InterviewsFeatures);
   private readonly manager = inject(ManagerScope);
   private readonly inbox = inject(ManagerInbox);
 
   /** Стан функцій (тогли) й доступності AI — один раз після входу. */
   load(): void {
-    for (const f of [this.ai, this.onboarding, this.offboarding, this.hrRequests, this.hrEvents, this.control, this.assessments, this.psych, this.payroll]) void f.load();
+    for (const f of [this.ai, this.onboarding, this.offboarding, this.hrRequests, this.hrEvents, this.control, this.assessments, this.psych, this.payroll, this.interviews]) void f.load();
     if (this.auth.hasPermission(PERMISSIONS.managerCabinetRead)) void this.manager.load();
   }
 
@@ -79,6 +81,7 @@ export class NavModel {
         it(has(P.requisitionRead), 'requisitions', 'file-pen', '/recruiting/requisitions'),
         it(has(P.vacancyRead), 'vacancies', 'briefcase', '/recruiting/vacancies'),
         it(has(P.candidateRead), 'candidates', 'users', '/recruiting/candidates'),
+        it(this.interviews.moduleOn() && has(P.candidateRead), 'interviews', 'calendar', '/recruiting/interviews'),
         it(has(P.questionnaireRead), 'questionnaires', 'clipboard-check', '/portal/questionnaires'),
         it(has(P.questionnaireSecurity), 'securityQueue', 'shield', '/security/questionnaires'),
       ),
@@ -97,18 +100,21 @@ export class NavModel {
         it(!this.manager.off() && has(P.managerCabinetRead), 'manager', 'network', '/manager'),
         it(this.hrRequests.moduleOn() && has(P.hrRequestRead), 'hrRequests', 'clipboard-list', '/hr-requests'),
         // Ті самі дозволи, що й у guard маршруту /development; із самим читанням заходів пункт веде одразу на «Заходи».
-        it(has(P.learningRequestHandle, P.learningRuleManage, P.learningIdpManage, P.learningEventsRead), 'development', 'graduation', this.developmentLink()),
+        it(has(P.learningRequestHandle, P.learningRuleManage, P.learningIdpManage, P.learningEventsRead, P.learningAssignmentManage, P.learningLmsImport), 'development', 'graduation', this.developmentLink()),
+        it(has(P.learningTeamRead), 'teamLearning', 'book-open', '/development/team'),
         it(asm && has(P.assessmentManage), 'assessments', 'star', '/development/assessments'),
         it(asm && has(P.assessmentRead), 'teamAssessments', 'star', '/development/assessments/team'),
         it(this.psych.workspaceOn() && has(P.psychWorkspace), 'psychology', 'heart', '/psych'),
-        it(has(P.veteransCaseWrite, P.veteransCaseAssign, P.veteransSuggestionHandle, P.veteransPostReview), 'veterans', 'medal', '/veterans'),
+        it(has(P.veteransCaseRead, P.veteransCaseWrite, P.veteransCaseAssign, P.veteransSuggestionHandle, P.veteransPostReview, P.veteransMonitoringManage), 'veterans', 'medal', '/veterans'),
       ),
       g('analytics',
+        it(has(P.candidateRead), 'recruitingAnalytics', 'chart', '/recruiting/analytics'),
         // HR-метрики (R-MET): кожен показник має свій дозвіл, тож пункт — за будь-яким із них.
         it(has(P.hrMetricsRead, P.hrMetricsExits, P.hrMetricsAbsence, P.hrMetricsMilitary), 'hrMetrics', 'chart', '/reports/hr-metrics'),
         // Алерти HR-метрик і реєстр окладів нижче вилки (F-110, F-303).
         it(has(P.hrMetricAlertRead, P.hrMetricAlertPay, P.salaryRead), 'hrAlerts', 'alert', '/reports/hr-metrics/alerts'),
         it(this.payroll.on() && has(P.payrollRead), 'payroll', 'wallet', '/payroll'),
+        it(has(P.salaryRead, P.compImport, P.salaryStats), 'salaryRanges', 'wallet', '/compensation/salary-ranges'),
         it(off && has(P.offboardingAnalyticsRead), 'exitAnalytics', 'chart', '/offboarding/analytics'),
         it(this.psych.statsOn() && has(P.psychStatsRead), 'psychStats', 'chart', '/reports/psych-stats'),
       ),
@@ -117,6 +123,7 @@ export class NavModel {
         it(has(P.orgImport), 'orgImport', 'file-up', '/org/import'),
         it(has(P.processRunManage), 'processes', 'workflow', '/admin/processes'),
         it(has(P.togglesRead), 'toggles', 'toggle', '/admin/toggles'),
+        it(has(P.togglesRead), 'settingsValues', 'settings', '/admin/settings'),
         it(has(P.aiAgentClientManage), 'aiAgents', 'bot', '/admin/ai'),
       ),
     ].filter((grp) => grp.items.length > 0);
@@ -156,7 +163,9 @@ export class NavModel {
   }
 
   private developmentLink(): string {
-    return [PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage].some((p) => this.auth.hasPermission(p))
-      ? '/development' : '/development/events';
+    const has = (p: string) => this.auth.hasPermission(p);
+    if ([PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage].some(has)) return '/development';
+    if (has(PERMISSIONS.learningEventsRead)) return '/development/events';
+    return has(PERMISSIONS.learningAssignmentManage) ? '/development/assignments' : '/development/lms';
   }
 }

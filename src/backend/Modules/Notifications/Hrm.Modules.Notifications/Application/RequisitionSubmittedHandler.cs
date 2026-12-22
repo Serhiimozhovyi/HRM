@@ -13,6 +13,9 @@ namespace Hrm.Modules.Notifications.Application;
 public static class TemplateCodes
 {
     public const string RequisitionSubmitted = "requisition.submitted";
+    public const string RequisitionApproved = "requisition.approved";
+    public const string RequisitionRejected = "requisition.rejected";
+    public const string RequisitionReturned = "requisition.returned";
 }
 
 internal sealed class RequisitionSubmittedHandler(NotificationsDbContext db, IAccessDirectory access, IRealtimePublisher realtime)
@@ -34,7 +37,8 @@ internal sealed class RequisitionSubmittedHandler(NotificationsDbContext db, IAc
             link = $"/recruiting/requisitions/{evt.RequisitionId}"
         };
 
-        var dedupe = $"{TemplateCodes.RequisitionSubmitted}:{evt.RequisitionId}";
+        // Повторне подання після доопрацювання — нове сповіщення; перше зберігає старий ключ.
+        var dedupe = $"{TemplateCodes.RequisitionSubmitted}:{evt.RequisitionId}{(evt.Round > 1 ? $":{evt.Round}" : "")}";
         foreach (var user in await access.FindUsersByRole(Recruiter, evt.DepartmentId, ct))
         {
             if (inApp is not null && !await db.InboxItems.AnyAsync(i => i.UserId == user.UserId && i.DedupeKey == dedupe, ct))
@@ -48,4 +52,24 @@ internal sealed class RequisitionSubmittedHandler(NotificationsDbContext db, IAc
     }
 
     private static string Render(string template, object model) => Template.Parse(template).Render(model);
+}
+
+/// <summary>Автор дізнається про рішення за своєю заявкою на підбір; коментар погоджувача — лише в самій заявці.</summary>
+internal sealed class RequisitionDecidedHandler(NotificationsDbContext db, OnboardingNotifier notifier, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<RequisitionDecided>
+{
+    public async Task Handle(RequisitionDecided evt, CancellationToken ct)
+    {
+        var code = evt.Outcome switch
+        {
+            RequisitionOutcomes.Approved => TemplateCodes.RequisitionApproved,
+            RequisitionOutcomes.Rejected => TemplateCodes.RequisitionRejected,
+            _ => TemplateCodes.RequisitionReturned
+        };
+        await notifier.Send(await notifier.Users([evt.AuthorUserId], ct), code, new Dictionary<string, string>
+        {
+            ["position"] = evt.PositionName, ["link"] = $"/recruiting/requisitions/{evt.RequisitionId}"
+        }, $"{code}:{evt.RequisitionId}:{evt.Round}", ct);
+        await InboxSaver.Save(db, realtime, ct);
+    }
 }

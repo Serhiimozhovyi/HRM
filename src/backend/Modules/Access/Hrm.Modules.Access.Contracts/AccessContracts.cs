@@ -50,6 +50,10 @@ public interface IAccessDirectory
     /// <summary>Користувач, прив'язаний до особи Org (<c>access.user.employee_id</c>); null, якщо облікового запису немає. Звільнення знаходить так обліковий запис працівника.</summary>
     Task<Guid?> FindUserByEmployee(Guid employeeId, CancellationToken ct = default);
 
+    /// <summary>Користувач → особа Org (<c>access.user.employee_id</c>); користувачів без прив'язки в результаті немає. Типова реалізація (для підмін) — порожньо.</summary>
+    Task<IReadOnlyDictionary<Guid, Guid>> GetEmployeeIds(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, Guid>>(new Dictionary<Guid, Guid>());
+
     /// <summary>Пакетний <see cref="FindUserByEmployee"/>: особа → користувач (найстаріший обліковий запис); осіб без облікового запису в результаті немає.</summary>
     async Task<IReadOnlyDictionary<Guid, Guid>> FindUsersByEmployees(IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default)
     {

@@ -100,7 +100,7 @@ describe('F-109: супровід ветеранів і матеріали', () 
     api.listVeteranSuggestions.mockReturnValueOnce(of({ items: [suggestion('s1'), suggestion('s2')], nextCursor: null, total: 2 }))
       .mockReturnValue(of({ items: [suggestion('s2')], nextCursor: null, total: 1 }));
     api.acceptVeteranSuggestion.mockReturnValue(of({ case: card(C1, 7), suggestion: suggestion('s1', { status: 'accepted', caseId: C1 }) }));
-    const { el, stable } = await mount(['veterans.suggestion.handle'], (s) => s.veteranSuggestions());
+    const { el, stable } = await mount(['veterans.suggestion.handle', 'veterans.case.write'], (s) => s.veteranSuggestions());
     expect(api.listVeteranSuggestions).toHaveBeenCalledWith({ status: 'open' }, expect.anything());
     await click(el, '[data-test="hq-row"][data-key="s1"]', stable);
     // Без підстави прийняти не можна.
@@ -110,7 +110,7 @@ describe('F-109: супровід ветеранів і матеріали', () 
     await click(el, '[data-test="vet-accept-start"]', stable);
     await click(el, '[data-test="vet-accept-confirm"]', stable);
     expect(api.acceptVeteranSuggestion).toHaveBeenCalledTimes(1);
-    expect(api.acceptVeteranSuggestion.mock.calls[0][0]).toEqual({ id: 's1', body: expect.objectContaining({ consentGivenOn: '2026-12-10', category: 'demobilized', version: null }) });
+    expect(api.acceptVeteranSuggestion.mock.calls[0][0]).toEqual({ id: 's1', body: expect.objectContaining({ consentGivenOn: '2026-12-10', category: 'demobilized', preferredContact: 'in_person', version: null }) });
     expect(rows(el)).toEqual(['s2']);
     expect($(el, '[data-test="vet-case-opened"]')).not.toBeNull();
     expect($(el, '[data-test="vet-case-code"]')!.textContent).toContain('В-007');
@@ -120,7 +120,7 @@ describe('F-109: супровід ветеранів і матеріали', () 
     api.listVeteranSuggestions.mockReturnValue(of({ items: [suggestion('s1', { kind: 'update_category', change: 'mobilized', caseId: C1, caseCode: 7 })], nextCursor: null, total: 1 }));
     api.getVeteranCase.mockReturnValue(of(card(C1, 7, { version: 9 })));
     api.acceptVeteranSuggestion.mockReturnValue(of({ case: card(C1, 7, { category: 'serving' }), suggestion: suggestion('s1') }));
-    const { el, stable } = await mount(['veterans.suggestion.handle'], (s) => s.veteranSuggestions());
+    const { el, stable } = await mount(['veterans.suggestion.handle', 'veterans.case.write'], (s) => s.veteranSuggestions());
     await click(el, '[data-test="hq-row"]', stable);
     expect($(el, '[data-test="vet-consent"]')).toBeNull();
     expect(el.querySelector<HTMLSelectElement>('[data-test="vet-category"]')!.value).toBe('serving');
@@ -249,10 +249,10 @@ describe('F-109: супровід ветеранів і матеріали', () 
   });
 
   it('F-109/3: огляд вимкнено — пряме посилання показує «вимкнено» без читання чернетки', async () => {
-    api.listVeteranPosts.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    api.listVeteranPosts.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404, error: { code: 'feature_disabled' } })));
     const { el } = await mount(['veterans.post.review'], null, '/veterans/posts');
-    expect($(el, '[data-test="home-queue-veteranPosts"] [data-test="hq-off"]')).not.toBeNull();
-    expect($(el, '[data-test="hq-detail"]')).toBeNull();
+    expect(TestBed.inject(Router).url).toBe('/veterans/posts');
+    expect($(el, '[data-test="posts-off"]')).not.toBeNull();
     expect(api.getVeteranPost).not.toHaveBeenCalled();
   });
 

@@ -283,7 +283,9 @@ public class PipelineTests(HrmFixture fx)
         var (s, _, _, application, _) = await Started();
         await s.MoveOk(s.RecruiterEast, application, "screening");
         await fx.Drain();
-        (await s.Manager.Read<JsonNode>(await s.Manager.Get("/api/v1/notifications")))["items"]!.AsArray().ShouldBeEmpty();
+        // Про погоджену заявку на підбір керівник уже знає; про скринінг — ні.
+        (await s.Manager.Read<JsonNode>(await s.Manager.Get("/api/v1/notifications")))["items"]!.AsArray()
+            .ShouldAllBe(i => i!["title"]!.GetValue<string>().StartsWith("Заявку погоджено"));
 
         await s.MoveOk(s.RecruiterEast, application, "manager_interview");
         await fx.Drain();
@@ -291,10 +293,10 @@ public class PipelineTests(HrmFixture fx)
         await fx.Drain();
 
         var inbox = await s.Manager.Read<JsonNode>(await s.Manager.Get("/api/v1/notifications"));
-        inbox["items"]!.AsArray().Count.ShouldBe(1);
-        inbox["items"]![0]!["title"]!.GetValue<string>().ShouldContain("Співбесіда з керівником");
-        inbox["items"]![0]!["body"]!.GetValue<string>().ShouldContain("Тарас Бондаренко");
-        inbox["items"]![0]!["link"]!.GetValue<string>().ShouldContain(application.ToString());
+        var notice = inbox["items"]!.AsArray().Single(i => !i!["title"]!.GetValue<string>().StartsWith("Заявку погоджено"))!;
+        notice["title"]!.GetValue<string>().ShouldContain("Співбесіда з керівником");
+        notice["body"]!.GetValue<string>().ShouldContain("Тарас Бондаренко");
+        notice["link"]!.GetValue<string>().ShouldContain(application.ToString());
         (await fx.Sql<int>($"select count(*)::int as \"Value\" from notify.email_outbox where to_email = '{s.ManagerUser.Email}' and dedupe_key like 'application.manager-notice:%'")).ShouldBe(1);
         // Рекрутер і чужий керівник сповіщення не отримують.
         (await s.RecruiterEast.Read<JsonNode>(await s.RecruiterEast.Get("/api/v1/notifications")))["items"]!.AsArray()

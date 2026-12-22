@@ -13,6 +13,7 @@ import { num } from '../manager/manager-common';
 import { kyivToday } from '../onboarding/common';
 import { alertMonth } from './hr-alert-action';
 import { HrMetricChart, HrMetricChartPoint } from './hr-metric-chart';
+import { HrSnapshots } from './hr-snapshots';
 import { HR_METRIC_GROUPS, HrMetricTile, HrMetricValues, addMonths, formatMetric, lastMonth, metricUnit } from './hr-metrics-common';
 
 const quiet = () => new HttpContext().set(SILENT_ERRORS, true);
@@ -29,7 +30,7 @@ type Problem = 'filter' | 'cells' | 'forbidden' | 'notFound' | 'error';
  */
 @Component({
   selector: 'app-hr-metrics-page',
-  imports: [TranslocoPipe, KyivDatePipe, UiPageHeader, UiFormField, UiEmptyState, UiButton, HrMetricChart],
+  imports: [TranslocoPipe, KyivDatePipe, UiPageHeader, UiFormField, UiEmptyState, UiButton, HrMetricChart, HrSnapshots],
   templateUrl: './hr-metrics-page.html',
   styleUrl: './hr-metrics-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -40,6 +41,9 @@ export class HrMetricsPage implements OnInit {
   private readonly i18n = inject(TranslocoService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly state = listState('hr-metrics', { period: 'month', m: 'staffing_rate.value' });
+
+  protected readonly canSnapshots = this.auth.hasPermission(PERMISSIONS.hrSnapshotManage);
+  protected readonly snapshots = signal(false);
 
   protected readonly periods = PERIODS;
   protected readonly current = kyivToday().slice(0, 7);

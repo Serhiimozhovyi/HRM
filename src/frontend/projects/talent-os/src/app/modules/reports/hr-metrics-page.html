@@ -1,4 +1,7 @@
-<ui-page-header [title]="'reports.hrMetrics.title' | transloco" [subtitle]="'reports.hrMetrics.subtitle' | transloco" />
+<ui-page-header [title]="'reports.hrMetrics.title' | transloco" [subtitle]="'reports.hrMetrics.subtitle' | transloco">
+  @if (canSnapshots) { <button uiButton type="button" (click)="snapshots.set(true)" data-test="metrics-snapshots">{{ 'settingsValues.snapshots.open' | transloco }}</button> }
+</ui-page-header>
+@if (snapshots()) { <app-hr-snapshots (closed)="snapshots.set(false)" /> }
 
 @if (view() === 'off') {
   <ui-empty-state icon="info" [title]="'reports.hrMetrics.off' | transloco" data-test="metrics-off" />

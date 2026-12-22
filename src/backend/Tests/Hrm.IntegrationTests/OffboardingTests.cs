@@ -535,6 +535,11 @@ public partial class OnboardingTests
         (await cancel.Code()).ShouldBe("exit_not_cancellable");
 
         await fx.Exec($"update onboard.exit_task set status = 'done' where case_id = '{id}'");
+        // БВ-12: наказ → розрахунок → закриття; відкладена позначка після закриття вже неможлива.
+        (await (await w.Hr.Post($"{ExitApi}/cases/{id}/close", new { })).Code()).ShouldBe("exit_order_missing");
+        await fx.Exec($"update onboard.exit_case set order_ack_at = now() where id = '{id}'");
+        (await (await w.Hr.Post($"{ExitApi}/cases/{id}/close", new { })).Code()).ShouldBe("exit_settlement_missing");
+        (await w.Hr.Post($"{ExitApi}/cases/{id}/settlement-ack", new { })).EnsureSuccessStatusCode();
         var closed = await w.Hr.Read<JsonNode>(await w.Hr.Post($"{ExitApi}/cases/{id}/close", new { }));
         closed["status"]!.GetValue<string>().ShouldBe("closed");
         (await w.Hr.Post($"{ExitApi}/cases/{id}/settlement-ack", new { })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
@@ -726,6 +731,7 @@ public partial class OnboardingTests
         (await l.Client.Post($"{ExitApi}/my/interview", new { declined = false, answers = LeaverAnswers, comment = "Вигаданий коментар" })).EnsureSuccessStatusCode();
         await ExitJob(KyivAt(Today().AddDays(3), 0, 15));
         await fx.Exec($"update onboard.exit_task set status = 'done' where case_id = '{keptId}'");
+        await fx.Exec($"update onboard.exit_case set order_ack_at = now(), settlement_ack_at = now() where id = '{keptId}'");
         (await w.Hr.Post($"{ExitApi}/cases/{keptId}/close", new { })).EnsureSuccessStatusCode();
 
         var cancelled = await CreateExit(w, await NewExitLeaver(w), 10);

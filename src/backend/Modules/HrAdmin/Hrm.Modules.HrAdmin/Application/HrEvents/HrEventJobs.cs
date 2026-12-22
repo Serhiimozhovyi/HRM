@@ -709,6 +709,8 @@ internal sealed class HrEventNoticeDirectory(HrAdminDbContext db, IEmploymentFac
         var handlers = (await directory.FindUsersByPermission(HrEventPermissionCodes.Handle, e.DepartmentId, ct)).Select(u => u.UserId).ToList();
         if (e.TargetDepartmentId is { } target && target != e.DepartmentId)
             handlers.AddRange((await directory.FindUsersByPermission(HrEventPermissionCodes.Handle, target, ct)).Select(u => u.UserId));
+        // Суб'єкт події, навіть кадровик, повідомлень про неї не отримує (Q-80).
+        if (e.PersonId is { } subject && (await directory.FindUsersByEmployees([subject], ct)).TryGetValue(subject, out var self)) handlers.RemoveAll(u => u == self);
         var steps = e.Steps.OrderBy(s => s.Seq).Select(s => new HrEventNoticeStep(s.Code, HrEventCatalog.StepName(s.Code), s.DueOn)).ToList();
         return new HrEventNotice(e.Id, HrEventNumber.Format(e.Number), e.Kind, HrEventCatalog.KindName(e.Kind), e.CurrentStep, steps, name, $"/hr-events/{e.Id}", e.Backfilled, e.CreatedBy, e.HandlerUserId,
             handlers.Distinct().ToList());

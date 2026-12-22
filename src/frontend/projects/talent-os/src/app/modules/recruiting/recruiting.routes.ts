@@ -14,6 +14,16 @@ export const RECRUITING_ROUTES: Routes = [
     loadComponent: () => import('./requisition-create/requisition-create').then((m) => m.RequisitionCreate),
   },
   {
+    path: 'templates',
+    canActivate: [permissionGuard(PERMISSIONS.requisitionApprove)],
+    loadComponent: () => import('./requisition-templates/requisition-templates').then((m) => m.RequisitionTemplates),
+  },
+  {
+    path: ':id/edit',
+    canActivate: [permissionGuard(PERMISSIONS.requisitionCreate)],
+    loadComponent: () => import('./requisition-create/requisition-create').then((m) => m.RequisitionCreate),
+  },
+  {
     path: ':id',
     loadComponent: () => import('./requisition-detail/requisition-detail').then((m) => m.RequisitionDetail),
   },

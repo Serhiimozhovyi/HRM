@@ -56,7 +56,7 @@ updated: 2026-12-10
 - Область видимості: `IDataScope.DepartmentIds(permission)` об'єднує призначення ролей (`own`, `subtree`, `enterprise`,
   `all`) через `IOrgDirectory.GetSubtree` (`Platform/Hrm.Platform/Security/ScopeResolver.cs`). Область керівника
   задається в призначенні ролі в HRM, а не береться з дерева підпорядкування 1С.
-- Керівник вакансії — автор заявки на підбір (`Recruiting/Application/Applications.cs:137`). У вакансії є `opened_at`,
+- Керівник вакансії — керівник штатної одиниці (`ManagerPersonId`, прив'язаний до облікового запису) або автор заявки на підбір (Q-283, 2026-12-22). У вакансії є `opened_at`,
   `closed_at`, `openings`, `hired_count`. Етапи мають `sort_order` і `notify_manager`.
 - Onboarding: `onboarding_case.manager_user_id`, `mentor_user_id`, `probation_end_date`; задачі зі статусом
   `pending_approval`; точки `scheduled` / `due` / `done` / `missed`.
@@ -164,7 +164,7 @@ Task<PendingActionPage> ForCurrentUser(int max, CancellationToken ct)   // Pendi
 
 | Kind | Модуль | Коли з'являється (для поточного користувача) | Строк |
 |---|---|---|---|
-| `recruiting.manager-decision` | Recruiting | заявка `active` на етапі з `notify_manager`, вакансія за моєю заявкою на підбір, мого `manager_decision` після входу на етап ще немає | `sla_due_at` |
+| `recruiting.manager-decision` | Recruiting | заявка `active` на етапі з `notify_manager`, вакансія за моєю заявкою на підбір або я керівник її штатної одиниці, мого `manager_decision` після входу на етап ще немає | `sla_due_at` |
 | `recruiting.requisition-approval` | Recruiting | заявка на підбір `submitted` в області `recruiting.requisition.approve` | `submitted_at` + 2 дні (Settings) |
 | `onboarding.task-approval` | Onboarding | задача `pending_approval` у справі, де я керівник; кадровику — у справах без керівника, як в ендпоінті погодження | `due_date` |
 | `onboarding.task` | Onboarding | відкрита задача з `assignee_kind = manager` у моїй справі або з `assignee_user_id = я` | `due_date` |

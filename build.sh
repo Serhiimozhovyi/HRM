@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Talent OS: збірка й перевірка. Використання: ./build.sh verify | backend | backend-build | backend-unit | backend-integration | frontend | up
+# Talent OS: збірка й перевірка. Використання: ./build.sh verify | backend | backend-build | backend-unit | backend-integration [частина/усього] | frontend | up
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,8 +18,22 @@ backend_unit() {
 }
 
 # Інтеграційні тести (потрібен Docker: Testcontainers). Потребує попередньої збірки (backend_build).
+# `backend-integration 2/4` виконує другу з чотирьох частин: класи ділить сам запускач за списком із збірки, тож новий клас не загубиться.
 backend_integration() {
-  (cd "$BACKEND" && dotnet test --project Tests/Hrm.IntegrationTests --no-build)
+  if [ -z "${1:-}" ]; then
+    (cd "$BACKEND" && dotnet test --project Tests/Hrm.IntegrationTests --no-build)
+    return
+  fi
+  local part="${1%/*}" parts="${1#*/}" bin="$BACKEND/Tests/Hrm.IntegrationTests/bin/Debug/net10.0" list
+  list="$(cd "$bin" && ./Hrm.IntegrationTests -list classes | tr -d '\r' | grep '^Hrm\.' | sort)"
+  local args=() i=0 name
+  while read -r name; do
+    if [ $((i % parts + 1)) -eq "$part" ]; then args+=(-class "$name"); fi
+    i=$((i + 1))
+  done <<< "$list"
+  if [ "${#args[@]}" -eq 0 ]; then echo "Частина $1: тестових класів не знайдено" >&2; return 1; fi
+  echo "Частина $1: класів $((${#args[@]} / 2)) із $i"
+  (cd "$bin" && ./Hrm.IntegrationTests "${args[@]}" -noColor)
 }
 
 backend() {
@@ -57,7 +71,7 @@ case "${1:-}" in
   backend) backend ;;
   backend-build) backend_build ;;
   backend-unit) backend_unit ;;
-  backend-integration) backend_integration ;;
+  backend-integration) backend_integration "${2:-}" ;;
   frontend) frontend ;;
   up) up ;;
   *) echo "Використання: $0 verify|backend|backend-build|backend-unit|backend-integration|frontend|up" >&2; exit 2 ;;

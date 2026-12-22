@@ -1,4 +1,5 @@
 <ui-page-header [title]="'requisitions.title' | transloco" [subtitle]="'requisitions.subtitle' | transloco">
+  <a *hasPermission="perms.requisitionApprove" uiButton variant="ghost" routerLink="templates" data-test="templates">{{ 'requisitions.templates.title' | transloco }}</a>
   <a *hasPermission="perms.requisitionCreate" uiButton variant="primary" routerLink="new">
     {{ 'requisitions.create' | transloco }}
   </a>

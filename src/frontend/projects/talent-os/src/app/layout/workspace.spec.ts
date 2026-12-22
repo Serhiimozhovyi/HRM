@@ -45,9 +45,9 @@ describe('Workspace', () => {
     expect(router.navigateByUrl).toHaveBeenLastCalledWith('/recruiting/vacancies?status=open');
   });
 
-  it('психслужба, військовий облік, ветерани й «Підтримка» не потрапляють ні у вкладки, ні в сховище', () => {
+  it('психслужба, військовий облік, ветерани, «Підтримка» й кадровий резерв не потрапляють ні у вкладки, ні в сховище', () => {
     const { ws } = setup();
-    for (const p of ['/psych/consultations', '/military', '/veterans', '/care']) {
+    for (const p of ['/psych/consultations', '/military', '/veterans', '/care', '/development/reserve/key-positions']) {
       expect(recordKind(`${p}/${id(1)}`)).toBeNull();
       expect(isPrivate(`${p}/${id(1)}`)).toBe(true);
       ws.visited(`${p}/${id(1)}`);

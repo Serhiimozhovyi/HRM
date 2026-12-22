@@ -37,6 +37,16 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/recruiting/candidates/candidates.routes').then((m) => m.CANDIDATE_ROUTES),
       },
       {
+        path: 'recruiting/analytics',
+        canActivate: [permissionGuard(PERMISSIONS.candidateRead)],
+        loadComponent: () => import('./modules/recruiting/analytics/recruiting-analytics-page').then((m) => m.RecruitingAnalyticsPage),
+      },
+      {
+        path: 'recruiting/interviews',
+        canActivate: [permissionGuard(PERMISSIONS.candidateRead)],
+        loadComponent: () => import('./modules/recruiting/interviews/interviews-page').then((m) => m.InterviewsPage),
+      },
+      {
         path: 'recruiting/applications/:id',
         canActivate: [permissionGuard(PERMISSIONS.candidateRead)],
         loadComponent: () => import('./modules/recruiting/applications/hiring-card').then((m) => m.HiringCard),
@@ -138,14 +148,28 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/development/my-learning').then((m) => m.MyLearning),
       },
       {
+        // Свій план розвитку — кожному, хто ввійшов: сервер віддає лише власний.
+        path: 'me/idp',
+        loadComponent: () => import('./modules/development/idp/my-plan').then((m) => m.MyPlan),
+      },
+      {
         path: 'development',
-        canActivate: [anyPermissionGuard(PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead)],
+        canActivate: [anyPermissionGuard(PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead,
+          PERMISSIONS.learningTeamRead, PERMISSIONS.learningReserveRead, PERMISSIONS.learningReserveManage,
+          PERMISSIONS.learningCatalogRead, PERMISSIONS.learningCatalogManage, PERMISSIONS.learningAssignmentManage, PERMISSIONS.learningLmsImport)],
         loadChildren: () => import('./modules/development/development.routes').then((m) => m.DEVELOPMENT_ROUTES),
       },
       {
         path: 'veterans',
-        canActivate: [anyPermissionGuard(PERMISSIONS.veteransCaseWrite, PERMISSIONS.veteransCaseAssign, PERMISSIONS.veteransSuggestionHandle, PERMISSIONS.veteransPostReview)],
+        // Кожна сторінка розділу має ще й власну перевірку (справи, матеріали, моніторинг).
+        canActivate: [anyPermissionGuard(PERMISSIONS.veteransCaseRead, PERMISSIONS.veteransCaseWrite, PERMISSIONS.veteransCaseAssign, PERMISSIONS.veteransSuggestionHandle,
+          PERMISSIONS.veteransPostReview, PERMISSIONS.veteransMonitoringManage)],
         loadChildren: () => import('./modules/veterans/veterans.routes').then((m) => m.VETERANS_ROUTES),
+      },
+      {
+        path: 'compensation/salary-ranges',
+        canActivate: [anyPermissionGuard(PERMISSIONS.salaryRead, PERMISSIONS.compImport, PERMISSIONS.salaryStats)],
+        loadComponent: () => import('./modules/compensation/salary-ranges-page').then((m) => m.SalaryRangesPage),
       },
       {
         path: 'payroll',
@@ -192,6 +216,11 @@ export const routes: Routes = [
         path: 'admin/toggles',
         canActivate: [permissionGuard(PERMISSIONS.togglesRead)],
         loadComponent: () => import('./modules/admin/toggles').then((m) => m.Toggles),
+      },
+      {
+        path: 'admin/settings',
+        canActivate: [permissionGuard(PERMISSIONS.togglesRead)],
+        loadComponent: () => import('./modules/admin/settings-values').then((m) => m.SettingsValues),
       },
       {
         path: 'admin/ai',

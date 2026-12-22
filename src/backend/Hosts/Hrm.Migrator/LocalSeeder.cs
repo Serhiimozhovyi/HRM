@@ -901,7 +901,7 @@ internal static class LocalSeeder
         await db.Database.ExecuteSqlRawAsync(
             @"insert into access.role_permission (role_id, permission_code)
 select r.id, g.code from access.role r
-join (values ('pay_approver', 'hradmin.request.read'), ('pay_approver', 'hradmin.request.decide-pay'), ('pay_approver', 'notifications.read')) as g(role, code) on g.role = r.code
+join (values ('pay_approver', 'hradmin.request.read'), ('pay_approver', 'hradmin.request.decide-pay'), ('pay_approver', 'notifications.read'), ('pay_approver', 'access.me.read')) as g(role, code) on g.role = r.code
 on conflict do nothing", ct);
         var roles = await db.Roles.AsNoTracking().ToDictionaryAsync(r => r.Code, r => r.Id, ct);
         foreach (var seed in Users)

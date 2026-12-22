@@ -46,3 +46,14 @@ describe('Розвиток: читання заходів для hradmin (ріш
     expect(await run(child('training-types').canActivate, hrAdmin)).toEqual(['/forbidden']);
   });
 });
+
+describe('Розвиток: люди, резерв і плани', () => {
+  it.each([
+    ['team', 'development.team.read'], ['reserve', 'development.reserve.read'], ['reserve', 'development.reserve.manage'],
+    ['reserve/key-positions/:id', 'development.reserve.read'], ['idps', 'development.idp.manage'], ['idps/:id', 'development.idp.manage'],
+  ])('%s відкриває %s; без права — ні', async (path, permission) => {
+    expect(await run(findDevelopment(routes)!.canActivate, [permission])).toEqual([true]);
+    expect(await run(child(path).canActivate, [permission])).toEqual([true]);
+    expect(await run(child(path).canActivate, ['development.learning.self', 'development.events.read'])).toEqual(['/forbidden']);
+  });
+});
