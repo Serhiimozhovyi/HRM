@@ -120,7 +120,7 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
         var parents = new Dictionary<Department, string?>();
         // Сегмент підприємства (необов'язкова колонка segment, TDD HR-метрик): одне значення на підприємство у файлі; інше значення — помилка рядка.
         var segments = new Dictionary<Enterprise, string?>();
-        // Кластер (необов'язкова колонка cluster, Q-291) — за тим самим правилом; порожній ручного значення HR не стирає.
+        // Кластер (необов'язкова колонка cluster, Q-291) — за тим самим правилом; порожній або без колонки (як і category) ручного значення HR не стирає, а колишнє значення 1С прибирає.
         var clusters = new Dictionary<Enterprise, string?>();
         foreach (var row in XlsxSheets.Rows(wb, "departments", ["ext_ref", "name"]))
         {
@@ -148,16 +148,13 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
                 }
             }
 
-            if (row.Has("cluster"))
+            var cluster = row["cluster"].Trim() is { Length: > 0 } c ? c[..Math.Min(c.Length, 100)] : null;
+            if (!clusters.TryGetValue(enterprise, out var sameCluster) || sameCluster is null) clusters[enterprise] = cluster ?? sameCluster;
+            else if (cluster is not null && cluster != sameCluster)
             {
-                var cluster = row["cluster"].Trim() is { Length: > 0 } c ? c[..Math.Min(c.Length, 100)] : null;
-                if (!clusters.TryGetValue(enterprise, out var known) || known is null) clusters[enterprise] = cluster ?? known;
-                else if (cluster is not null && cluster != known)
-                {
-                    _errors.Add(new ImportError("departments", row.RowNumber,
-                        $"Підрозділ {extRef}: кластер «{cluster}» відрізняється від кластера підприємства «{known}» в іншому рядку.") { Code = ClusterConflict });
-                    failed++;
-                }
+                _errors.Add(new ImportError("departments", row.RowNumber,
+                    $"Підрозділ {extRef}: кластер «{cluster}» відрізняється від кластера підприємства «{sameCluster}» в іншому рядку.") { Code = ClusterConflict });
+                failed++;
             }
 
             if (departments.TryGetValue(extRef, out var department))

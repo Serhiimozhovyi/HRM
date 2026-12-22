@@ -57,6 +57,7 @@ import { MANAGER_STYLES, ManagerInbox, ManagerScope, kyivToday } from './manager
           <a routerLink="/manager/inbox" data-test="tab-inbox">{{ 'manager.tabs.inbox' | transloco }}@if (inbox.total()) { <span class="cnt">{{ inbox.total() }}</span> }</a>
           @if (scope.sections().team) { <a routerLink="/manager/team" routerLinkActive="on" data-test="tab-team">{{ 'manager.tabs.team' | transloco }}</a> }
           @if (scope.sections().team) { <a routerLink="/manager/deadlines" routerLinkActive="on" data-test="tab-deadlines">{{ 'manager.tabs.deadlines' | transloco }}</a> }
+          <a *hasPermission="perms.learningTeamRead" routerLink="/manager/training" routerLinkActive="on" data-test="tab-training">{{ 'manager.tabs.training' | transloco }}</a>
           @if (scope.sections().absences) { <a routerLink="/manager/absences" routerLinkActive="on" data-test="tab-absences">{{ 'manager.tabs.absences' | transloco }}</a> }
           @if (scope.sections().vacancies) { <a routerLink="/manager/vacancies" routerLinkActive="on" data-test="tab-vacancies">{{ 'manager.tabs.vacancies' | transloco }}</a> }
           @if (scope.sections().newcomers) { <a routerLink="/manager/newcomers" routerLinkActive="on" data-test="tab-newcomers">{{ 'manager.tabs.newcomers' | transloco }}</a> }

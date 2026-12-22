@@ -35,7 +35,7 @@ import { UiButton, UiEmptyState, UiFormField, UiPageHeader, UiToastService } fro
                 <tr>
                   <td>{{ e.name }}</td>
                   @if (e.editable) {
-                    <td><input #c list="dim-clusters" maxlength="100" [value]="e.cluster ?? ''" [placeholder]="'orgImport.dimensions.none' | transloco"
+                    <td><input #c class="cell" list="dim-clusters" maxlength="100" [value]="e.cluster ?? ''" [placeholder]="'orgImport.dimensions.none' | transloco"
                                [attr.aria-label]="'orgImport.dimensions.clusterOf' | transloco: { name: e.name }" data-test="dim-cluster" /></td>
                     <td><button uiButton variant="ghost" size="sm" type="button" [disabled]="busy()" (click)="saveCluster(e, c.value)" data-test="dim-cluster-save">{{ 'orgImport.dimensions.save' | transloco }}</button></td>
                   } @else {
@@ -88,7 +88,10 @@ import { UiButton, UiEmptyState, UiFormField, UiPageHeader, UiToastService } fro
     }
   `,
   styleUrl: './org-import.scss',
-  styles: `.filters { display: flex; gap: 16px; align-items: flex-end; margin: 12px 0; }`,
+  styles: `
+    .cell { width: 100%; max-width: 280px; min-height: 34px; padding: 0 10px; font: 400 13px var(--ui-sans); color: var(--ui-ink); background: var(--ui-bg); border: 1px solid var(--ui-line-2); border-radius: 7px; }
+    .filters { display: flex; gap: 16px; align-items: flex-end; margin: 12px 0; }
+  `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class OrgDimensions {

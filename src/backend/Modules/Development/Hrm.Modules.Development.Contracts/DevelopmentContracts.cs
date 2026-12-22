@@ -148,6 +148,10 @@ public sealed record TrainingEventRescheduled(Guid EventId, int Version) : IInte
 [IntegrationEvent("development.event-cancelled")]
 public sealed record TrainingEventCancelled(Guid EventId, int Version) : IIntegrationEvent;
 
+/// <summary>Місячний звіт обов'язкового навчання сформовано джобою. <paramref name="Month"/> — <c>yyyy-MM</c>; <paramref name="Corrected"/> — дані змінилися після попередньої версії.</summary>
+[IntegrationEvent("development.monthly-report-ready")]
+public sealed record TrainingMonthlyReportReady(string Month, int Version, bool Corrected) : IIntegrationEvent;
+
 [IntegrationEvent("development.purged")]
 public sealed record LearningPurged(IReadOnlyList<Guid> AssignmentIds) : IIntegrationEvent;
 
@@ -262,4 +266,10 @@ public interface IDevelopmentJobs
 
     /// <summary><c>development-events</c> (ТЗ 8, PR 4): «заплановано» → «триває» в час початку й нагадування за 7 днів, 1 день, 1 годину. Тогл <c>development.events</c> вимкнено — 0.</summary>
     Task<int> RunEvents(CancellationToken ct = default);
+
+    /// <summary>
+    /// <c>development-monthly-report</c> (ТЗ 8, PR 6): 1-го числа звіт за попередній місяць (пропущений — наступної години), раз на день — виправлені версії
+    /// місяців, дані яких змінилися. Тогл <c>development.events</c> вимкнено — 0.
+    /// </summary>
+    Task<int> RunMonthlyReport(CancellationToken ct = default);
 }

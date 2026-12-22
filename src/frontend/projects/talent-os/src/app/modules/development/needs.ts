@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningNeedCalcDto, LearningNeedDto, LearningNeedPersonDto, LearningNeedRowDto } from 'api';
-import { UiButton, UiCell, UiColumn, UiDataTable, UiDrawer, UiEmptyState, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { UiButton, UiCell, UiColumn, UiDataTable, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
@@ -21,7 +21,7 @@ type NeedView = Omit<LearningNeedDto, 'rows'> & { rows: NeedRow[] };
  */
 @Component({
   selector: 'app-needs',
-  imports: [TranslocoPipe, RouterLink, KyivDatePipe, UiPageHeader, UiDataTable, UiCell, UiEmptyState, UiStatusBadge, UiDrawer, UiButton],
+  imports: [TranslocoPipe, RouterLink, KyivDatePipe, UiFormField, UiPageHeader, UiDataTable, UiCell, UiEmptyState, UiStatusBadge, UiDrawer, UiButton],
   template: `
     <ui-page-header [title]="'development.need.title' | transloco" [subtitle]="'development.need.subtitle' | transloco">
       <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
@@ -30,11 +30,11 @@ type NeedView = Omit<LearningNeedDto, 'rows'> & { rows: NeedRow[] };
       <ui-empty-state icon="graduation" [title]="'development.need.title' | transloco" [description]="'development.need.off' | transloco" data-test="need-off" />
     } @else {
       <div class="bar">
-        <label>{{ 'development.need.year' | transloco }}
-          <select [value]="year()" (change)="setYear($any($event.target).value)" data-test="need-year">
+        <ui-form-field #fy [label]="'development.need.year' | transloco">
+          <select [id]="fy.controlId" [value]="year()" (change)="setYear($any($event.target).value)" data-test="need-year">
             @for (y of years; track y) { <option [value]="y" [selected]="y === year()">{{ y }}</option> }
           </select>
-        </label>
+        </ui-form-field>
         @if (canCalculate) {
           <button uiButton variant="primary" type="button" [disabled]="running() || requesting()" (click)="calculate()" data-test="need-calc">
             {{ (need() ? 'development.need.recalculate' : 'development.need.calculate') | transloco }}
@@ -88,8 +88,7 @@ type NeedView = Omit<LearningNeedDto, 'rows'> & { rows: NeedRow[] };
     }
   `,
   styles: `
-    .bar { display: flex; gap: var(--space-3, 12px); align-items: center; margin-bottom: var(--space-3, 12px); flex-wrap: wrap; }
-    .bar label { display: flex; gap: var(--space-2, 8px); align-items: center; }
+    .bar { display: flex; gap: var(--space-3, 12px); align-items: end; margin-bottom: var(--space-3, 12px); flex-wrap: wrap; }
     .muted { color: var(--text-muted, #5b6470); }
     .note { margin: 0 0 var(--space-3, 12px); }
     .warn { color: var(--danger, #b42318); }
