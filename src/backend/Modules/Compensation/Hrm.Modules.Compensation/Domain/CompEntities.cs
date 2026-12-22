@@ -68,6 +68,9 @@ public sealed class ImportRun : Entity
     public int Replaced { get; private set; }
     public int Rejected { get; private set; }
 
+    /// <summary>Вилки змінено. Відхилений файл (з 2026-12-22 — будь-яка помилка рядка) лічильників заміни не має; раніше застосовані з пропуском рядків їх мають.</summary>
+    public bool Applied => !DryRun && (Rejected == 0 || Inserted > 0 || Replaced > 0);
+
     /// <summary>jsonb: масив <c>{row, extRef, code}</c>.</summary>
     public string Warnings { get; private set; } = "[]";
 

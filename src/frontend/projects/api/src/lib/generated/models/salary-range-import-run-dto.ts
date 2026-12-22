@@ -4,6 +4,7 @@
 import { SalaryRangeRowErrorDto } from '../models/salary-range-row-error-dto';
 export interface SalaryRangeImportRunDto {
   adapter: string;
+  applied: boolean;
   byUserId: (string | null);
   dryRun: boolean;
   errors: Array<SalaryRangeRowErrorDto>;

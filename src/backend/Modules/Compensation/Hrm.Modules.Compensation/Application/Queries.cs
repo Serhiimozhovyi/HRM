@@ -61,7 +61,7 @@ internal sealed class CompensationQueries(
             query = query.Where(r => r.StartedAt < at || (r.StartedAt == at && r.Id.CompareTo(id) < 0));
         }
         var rows = await query.OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id).Take(take + 1).ToListAsync(ct);
-        var items = rows.Take(take).Select(r => new SalaryRangeImportRunDto(r.Id, r.Adapter, r.Source, r.StartedAt, r.FinishedAt, r.ByUserId, r.DryRun, r.Inserted,
+        var items = rows.Take(take).Select(r => new SalaryRangeImportRunDto(r.Id, r.Adapter, r.Source, r.StartedAt, r.FinishedAt, r.ByUserId, r.DryRun, r.Applied, r.Inserted,
             r.Replaced, r.Rejected, JsonSerializer.Deserialize<List<SalaryRangeRowErrorDto>>(r.Errors, JsonSerializerOptions.Web) ?? [])).ToList();
         return new SalaryRangeImportRunPage(items, rows.Count > take ? Cursors.Write(rows[take - 1].StartedAt, rows[take - 1].Id) : null);
     }

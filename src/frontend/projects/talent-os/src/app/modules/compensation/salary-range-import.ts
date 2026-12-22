@@ -11,8 +11,8 @@ import { isOff, rangeError } from './compensation-common';
 const MAX_BYTES = 20 * 1024 * 1024;
 
 /**
- * Завантаження вилок (`comp.import`): «Перевірити» нічого не змінює, «Застосувати» повністю замінює наявні вилки. На відміну від ФОП, рядки
- * з помилками пропускаються, а решта записується, тож про це попереджаємо до застосування.
+ * Завантаження вилок (`comp.import`): «Перевірити» нічого не змінює, «Застосувати» повністю замінює наявні вилки. Файл з помилками рядків
+ * не застосовується зовсім (Q-362), як і файл ФОП.
  */
 @Component({
   selector: 'app-salary-range-import',
@@ -35,21 +35,21 @@ const MAX_BYTES = 20 * 1024 * 1024;
       <div class="row">
         <button uiButton type="submit" [disabled]="busy()" data-test="ranges-check">{{ (busy() ? 'salaryRanges.import.busy' : 'salaryRanges.import.check') | transloco }}</button>
         <button uiButton variant="primary" type="button" [disabled]="busy() || !ready() || (lost() !== null && !confirmed())" (click)="apply()" data-test="ranges-apply">
-          {{ (skipping() ? 'salaryRanges.import.applyPartly' : 'salaryRanges.import.apply') | transloco }}</button>
+          {{ 'salaryRanges.import.apply' | transloco }}</button>
       </div>
     </form>
 
     @if (report(); as r) {
       <section class="block" aria-live="polite" data-test="ranges-report">
-        <h2>{{ (r.dryRun ? (num(r.inserted) ? 'salaryRanges.import.checked' : 'salaryRanges.import.nothing') : 'salaryRanges.import.applied') | transloco }}</h2>
+        <h2>{{ (r.applied ? 'salaryRanges.import.applied' : num(r.rejected) ? 'salaryRanges.import.rejectedTitle' : 'salaryRanges.import.checked') | transloco }}</h2>
         <div class="row">
-          <ui-status-badge tone="accent">{{ (r.dryRun ? 'salaryRanges.import.willLoad' : 'salaryRanges.import.loaded') | transloco }}: {{ num(r.inserted) }}</ui-status-badge>
-          <ui-status-badge tone="neutral">{{ (r.dryRun ? 'salaryRanges.import.willReplace' : 'salaryRanges.import.replaced') | transloco }}: {{ num(r.replaced) }}</ui-status-badge>
+          <ui-status-badge tone="accent">{{ (r.applied ? 'salaryRanges.import.loaded' : 'salaryRanges.import.willLoad') | transloco }}: {{ num(r.inserted) }}</ui-status-badge>
+          <ui-status-badge tone="neutral">{{ (r.applied ? 'salaryRanges.import.replaced' : 'salaryRanges.import.willReplace') | transloco }}: {{ num(r.replaced) }}</ui-status-badge>
           <ui-status-badge [tone]="num(r.lost) ? 'warn' : 'neutral'">{{ 'salaryRanges.import.lost' | transloco }}: {{ num(r.lost) }}</ui-status-badge>
           <ui-status-badge [tone]="num(r.rejected) ? 'bad' : 'ok'">{{ 'salaryRanges.import.rejected' | transloco }}: {{ num(r.rejected) }}</ui-status-badge>
         </div>
-        @if (skipping()) { <p data-test="ranges-skip-note">{{ 'salaryRanges.import.skipNote' | transloco }}</p> }
         @if (r.errors.length) {
+          <p data-test="ranges-fix-note">{{ 'salaryRanges.import.fixAll' | transloco }}</p>
           <table>
             <caption class="ui-sr-only">{{ 'salaryRanges.import.errors' | transloco }}</caption>
             <thead><tr><th scope="col">{{ 'salaryRanges.import.row' | transloco }}</th><th scope="col">{{ 'salaryRanges.import.extRef' | transloco }}</th><th scope="col">{{ 'salaryRanges.import.error' | transloco }}</th></tr></thead>
@@ -71,9 +71,9 @@ const MAX_BYTES = 20 * 1024 * 1024;
             @for (h of history(); track h.id) {
               <tr data-test="ranges-history-row">
                 <td>{{ h.startedAt | kyivDate: true }}@if (h.adapter === 'stub') { <span class="mute"> {{ 'salaryRanges.import.testData' | transloco }}</span> }</td>
-                <td>{{ (h.dryRun ? 'salaryRanges.import.resultDry' : h.finishedAt ? 'salaryRanges.import.resultApplied' : 'salaryRanges.import.resultOpen') | transloco }}</td>
-                <!-- У перевірці сервер кількостей не зберігає: нуль тут збрехав би. -->
-                <td>{{ h.dryRun ? '—' : num(h.inserted) }}</td><td>{{ h.dryRun ? '—' : num(h.replaced) }}</td>
+                <td>{{ (h.dryRun ? 'salaryRanges.import.resultDry' : !h.finishedAt ? 'salaryRanges.import.resultOpen' : h.applied ? 'salaryRanges.import.resultApplied' : 'salaryRanges.import.resultRejected') | transloco }}</td>
+                <!-- У перевірці й відхиленому файлі сервер кількостей не зберігає: нуль тут збрехав би. -->
+                <td>{{ h.applied ? num(h.inserted) : '—' }}</td><td>{{ h.applied ? num(h.replaced) : '—' }}</td>
                 <td>{{ num(h.rejected) }}
                   @if (h.errors.length) { <button type="button" class="link" [attr.aria-expanded]="open() === h.id" (click)="open.set(open() === h.id ? '' : h.id)" data-test="ranges-history-errors">{{ (open() === h.id ? 'salaryRanges.import.hideErrors' : 'salaryRanges.import.showErrors') | transloco }}</button> }
                 </td>
@@ -116,9 +116,8 @@ export class SalaryRangeImport implements OnInit {
   protected readonly historyError = signal('');
   protected readonly cursor = signal<string | null>(null);
   protected readonly open = signal('');
-  /** Перевірений файл, у якому є що записати. */
-  protected readonly ready = computed(() => !!this.report()?.dryRun && num(this.report()?.inserted) > 0);
-  protected readonly skipping = computed(() => this.ready() && num(this.report()?.rejected) > 0);
+  /** Перевірений файл без помилок. */
+  protected readonly ready = computed(() => !!this.report()?.dryRun && num(this.report()?.rejected) === 0);
 
   ngOnInit(): void { this.loadHistory(true); }
 
@@ -156,7 +155,7 @@ export class SalaryRangeImport implements OnInit {
         this.busy.set(false);
         this.reset();
         this.report.set(r);
-        if (!r.dryRun) { this.toast.success(this.i18n.translate('salaryRanges.import.done')); }
+        if (r.applied) { this.toast.success(this.i18n.translate('salaryRanges.import.done')); }
         this.loadHistory(true);
       },
       error: (e: unknown) => {

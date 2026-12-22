@@ -207,8 +207,12 @@ public class CompensationTests(HrmFixture fx) : IAsyncLifetime
         (await Count($"comp.salary_range where source = '{org.Source}'")).ShouldBe(0);
         (await Count($"comp.import_run where source = '{org.Source}' and dry_run")).ShouldBe(1);
 
-        var real = await cnb.Read<JsonNode>(await Import(cnb, org.Source, file));
-        real["inserted"]!.GetValue<int>().ShouldBe(2);
+        // Застосування файлу з помилками рядків: нічого не змінено, але спроба лишається в журналі (Q-362).
+        (await cnb.Read<JsonNode>(await Import(cnb, org.Source, file)))["applied"]!.GetValue<bool>().ShouldBeFalse();
+        (await Count($"comp.salary_range where source = '{org.Source}'")).ShouldBe(0);
+
+        var real = await cnb.Read<JsonNode>(await Import(cnb, org.Source, Json(Range(p1.ExtRef, 10000, 15000), Range(p2.ExtRef, 12000, 18000))));
+        (real["applied"]!.GetValue<bool>(), real["inserted"]!.GetValue<int>()).ShouldBe((true, 2));
         (await Count($"comp.salary_range where source = '{org.Source}' and replaced_at is null")).ShouldBe(2);
 
         // Новий файл прибирає половину чинних ключів (> 20 %): 409 без змін, далі — з підтвердженням.
@@ -226,7 +230,7 @@ public class CompensationTests(HrmFixture fx) : IAsyncLifetime
         var ranges = await cnb.GetJson($"{Comp}/salary-ranges?positionId={p1.Id}");
         ranges["items"]!.AsArray().Where(r => r!["source"]!.GetValue<string>() == org.Source).ShouldHaveSingleItem()!["min"]!.GetValue<decimal>().ShouldBe(11000m);
         var imports = await cnb.GetJson($"{Comp}/salary-ranges/imports?limit=200");
-        imports["items"]!.AsArray().Count(i => i!["source"]!.GetValue<string>() == org.Source).ShouldBe(3);
+        imports["items"]!.AsArray().Where(i => i!["source"]!.GetValue<string>() == org.Source).Select(i => i!["applied"]!.GetValue<bool>()).ShouldBe([true, true, false, false]);
 
         var template = await cnb.Get($"{Comp}/salary-ranges/imports/template");
         template.StatusCode.ShouldBe(HttpStatusCode.OK);

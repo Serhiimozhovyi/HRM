@@ -11,6 +11,7 @@ import { IFormFile } from '../../models/i-form-file';
 import { RewardImportReportDto } from '../../models/reward-import-report-dto';
 
 export interface ImportRewards$Params {
+  source?: string;
   dryRun?: boolean;
   confirmDeletes?: boolean;
       body: {
@@ -21,6 +22,7 @@ export interface ImportRewards$Params {
 export function importRewards(http: HttpClient, rootUrl: string, params: ImportRewards$Params, context?: HttpContext): Observable<StrictHttpResponse<RewardImportReportDto>> {
   const rb = new RequestBuilder(rootUrl, importRewards.PATH, 'post');
   if (params) {
+    rb.query('source', params.source, {});
     rb.query('dryRun', params.dryRun, {});
     rb.query('confirmDeletes', params.confirmDeletes, {});
     rb.body(params.body, 'multipart/form-data');

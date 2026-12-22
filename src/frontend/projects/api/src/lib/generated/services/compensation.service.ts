@@ -587,7 +587,7 @@ export class CompensationService extends BaseService {
   static readonly ImportRewardsPath = '/api/v1/compensation/rewards/imports';
 
   /**
-   * Премії, страхування й пільги по людині (аркуш rewards або JSON-масив: person_ext_ref, year, article bonus|insurance|benefit, name, amount — грн за рік до вирахування податків). Файл повністю замінює свої роки й підприємства. Є помилки рядків — applied=false, нічого не змінено; dryRun — лише звіт. Лише область «все» чи «підприємство» (403). Коди: comp_import_bad_file (400), confirmation_required (409, повторіть з confirmDeletes=true; lost, existing, maxPercent).
+   * Премії, страхування й пільги по людині (аркуш rewards або JSON-масив: person_ext_ref, year, article bonus|insurance|benefit, name, amount — грн за рік до вирахування податків). Файл повністю замінює свої роки й підприємства. Є помилки рядків — applied=false, нічого не змінено; dryRun — лише звіт. Лише область «все» чи «підприємство» (403). source — джерело оргструктури для кодів осіб. Коди: comp_import_bad_file, comp_import_bad_source (400), confirmation_required (409, повторіть з confirmDeletes=true; lost, existing, maxPercent).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `importRewards()` instead.
@@ -600,7 +600,7 @@ export class CompensationService extends BaseService {
   }
 
   /**
-   * Премії, страхування й пільги по людині (аркуш rewards або JSON-масив: person_ext_ref, year, article bonus|insurance|benefit, name, amount — грн за рік до вирахування податків). Файл повністю замінює свої роки й підприємства. Є помилки рядків — applied=false, нічого не змінено; dryRun — лише звіт. Лише область «все» чи «підприємство» (403). Коди: comp_import_bad_file (400), confirmation_required (409, повторіть з confirmDeletes=true; lost, existing, maxPercent).
+   * Премії, страхування й пільги по людині (аркуш rewards або JSON-масив: person_ext_ref, year, article bonus|insurance|benefit, name, amount — грн за рік до вирахування податків). Файл повністю замінює свої роки й підприємства. Є помилки рядків — applied=false, нічого не змінено; dryRun — лише звіт. Лише область «все» чи «підприємство» (403). source — джерело оргструктури для кодів осіб. Коди: comp_import_bad_file, comp_import_bad_source (400), confirmation_required (409, повторіть з confirmDeletes=true; lost, existing, maxPercent).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `importRewards$Response()` instead.
@@ -742,7 +742,7 @@ export class CompensationService extends BaseService {
   static readonly ImportSalaryRangesPath = '/api/v1/compensation/salary-ranges/imports';
 
   /**
-   * Імпорт зарплатних діапазонів C&B (адаптер file): повна заміна чинних діапазонів джерела (source — джерело оргструктури для ext_ref посад і підприємств; без нього — Compensation:Source). Аркуш ranges або JSON-масив: position_ext_ref | grade, enterprise_ext_ref?, valid_from, min, mid?, max. dryRun — лише звіт (рядок журналу з dryRun=true). Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: заміна прибирає понад comp.delete-max-percent чинних діапазонів, повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум; ext_ref лише схожий на код (літери, цифри, -_./, до 64 символів, не число), інакше порожній. Суми приймають і експоненційний запис JSON.
+   * Імпорт зарплатних діапазонів C&B (адаптер file): повна заміна чинних діапазонів джерела (source — джерело оргструктури для ext_ref посад і підприємств; без нього — Compensation:Source). Аркуш ranges або JSON-масив: position_ext_ref | grade, enterprise_ext_ref?, valid_from, min, mid?, max. dryRun — лише звіт (рядок журналу з dryRun=true). Є помилки рядків — applied=false, нічого не змінено. Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: заміна прибирає понад comp.delete-max-percent чинних діапазонів, повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум; ext_ref лише схожий на код (літери, цифри, -_./, до 64 символів, не число), інакше порожній. Суми приймають і експоненційний запис JSON.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `importSalaryRanges()` instead.
@@ -755,7 +755,7 @@ export class CompensationService extends BaseService {
   }
 
   /**
-   * Імпорт зарплатних діапазонів C&B (адаптер file): повна заміна чинних діапазонів джерела (source — джерело оргструктури для ext_ref посад і підприємств; без нього — Compensation:Source). Аркуш ranges або JSON-масив: position_ext_ref | grade, enterprise_ext_ref?, valid_from, min, mid?, max. dryRun — лише звіт (рядок журналу з dryRun=true). Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: заміна прибирає понад comp.delete-max-percent чинних діапазонів, повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум; ext_ref лише схожий на код (літери, цифри, -_./, до 64 символів, не число), інакше порожній. Суми приймають і експоненційний запис JSON.
+   * Імпорт зарплатних діапазонів C&B (адаптер file): повна заміна чинних діапазонів джерела (source — джерело оргструктури для ext_ref посад і підприємств; без нього — Compensation:Source). Аркуш ranges або JSON-масив: position_ext_ref | grade, enterprise_ext_ref?, valid_from, min, mid?, max. dryRun — лише звіт (рядок журналу з dryRun=true). Є помилки рядків — applied=false, нічого не змінено. Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: заміна прибирає понад comp.delete-max-percent чинних діапазонів, повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум; ext_ref лише схожий на код (літери, цифри, -_./, до 64 символів, не число), інакше порожній. Суми приймають і експоненційний запис JSON.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `importSalaryRanges$Response()` instead.

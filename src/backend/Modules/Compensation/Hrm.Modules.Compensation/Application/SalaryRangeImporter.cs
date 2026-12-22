@@ -14,7 +14,8 @@ public sealed record SalaryRangeApplyOptions(bool DryRun, bool ConfirmDeletes, G
 /// <summary>
 /// Єдиний записувач діапазонів (файл, заглушка, згодом 1С): одна транзакція з замком джерела, один <c>import_run</c>. Файл повністю замінює чинні діапазони
 /// джерела (у межах підприємств імпортера): старі отримують <c>replaced_at</c>. Втрата понад <c>comp.delete-max-percent</c> чинних ключів без
-/// <c>confirmDeletes</c> — 409 <c>confirmation_required</c>, нічого не змінено. Пробний запуск лише пише журнал імпорту. Після заміни відповідність діапазону
+/// <c>confirmDeletes</c> — 409 <c>confirmation_required</c>, нічого не змінено. Хоч одна помилка рядка — не застосовано нічого, як і в імпорті ФОП (Q-362):
+/// інакше вилки пропущених посад зникли б. Пробний запуск і відхилений файл лише пишуть журнал імпорту. Після заміни відповідність діапазону
 /// перераховується в усіх збережених місяцях знімка (пізній файл з минулою датою змінює й закриті місяці), але лише для рядків змінених ключів (посада,
 /// підприємство замінених і нових діапазонів). Сум немає ні в звіті, ні в логах; ключ у помилці — лише схожий на код (<see cref="SalaryRangeRules.SafeExtRef"/>).
 /// </summary>
@@ -81,11 +82,12 @@ internal sealed class SalaryRangeImporter(
             }
             var existing = await existingQuery.ToListAsync(ct);
             var lost = existing.Count(r => !fresh.ContainsKey(new Key(r.PositionId, r.PositionId is null ? r.Grade : null, r.EnterpriseId, r.ValidFrom)));
-            var dto = new SalaryRangeImportReportDto(importId, source, adapter.Name, options.DryRun, resolved.Count, existing.Count,
+            var apply = !options.DryRun && errors.Count == 0;
+            var dto = new SalaryRangeImportReportDto(importId, source, adapter.Name, options.DryRun, apply, resolved.Count, existing.Count,
                 errors.Select(e => e.Row).Distinct().Count(), lost,
                 errors.OrderBy(e => e.Row).Select(e => new SalaryRangeRowErrorDto(e.Row, SalaryRangeRules.SafeExtRef(e.ExtRef), e.Code)).ToList());
 
-            if (!options.DryRun && !options.ConfirmDeletes && existing.Count > 0 && lost * 100L > (long)config.DeleteMaxPercent * existing.Count)
+            if (apply && !options.ConfirmDeletes && existing.Count > 0 && lost * 100L > (long)config.DeleteMaxPercent * existing.Count)
             {
                 await tx.RollbackAsync(ct);
                 throw new AppException(ConfirmationRequired,
@@ -96,7 +98,7 @@ internal sealed class SalaryRangeImporter(
 
             var run = new ImportRun(importId, adapter.Name, source, now, options.ByUserId, options.DryRun,
                 options.EnterpriseLimit?.Order().ToArray());
-            if (!options.DryRun)
+            if (apply)
             {
                 // Спершу заміна чинних (частковий унікальний індекс лише над чинними), потім нові — окремими збереженнями в одній транзакції.
                 foreach (var r in existing) r.Replace(importId, now);
@@ -104,19 +106,19 @@ internal sealed class SalaryRangeImporter(
                 foreach (var (row, key) in resolved)
                     db.Ranges.Add(new SalaryRange(source, key.PositionId, key.Grade, key.EnterpriseId, row.ValidFrom, row.Min, row.Mid, row.Max, importId));
             }
-            run.Finish(options.DryRun ? 0 : resolved.Count, options.DryRun ? 0 : existing.Count, dto.Rejected, "[]",
+            run.Finish(apply ? resolved.Count : 0, apply ? existing.Count : 0, dto.Rejected, "[]",
                 JsonSerializer.Serialize(dto.Errors, JsonSerializerOptions.Web), time.GetUtcNow());
             db.Imports.Add(run);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             // Ключі знімка, яких торкнулась заміна: загальний діапазон (без підприємства) — усі підприємства посади (Guid.Empty).
-            var keys = options.DryRun
+            var keys = !apply
                 ? []
                 : existing.Select(r => (r.PositionId, r.EnterpriseId)).Concat(resolved.Select(x => (x.Key.PositionId, x.Key.EnterpriseId)))
                     .Where(k => k.PositionId is not null).Select(k => (k.PositionId!.Value, k.EnterpriseId ?? Guid.Empty)).ToHashSet();
             return (dto, keys);
         });
-        if (!options.DryRun)
+        if (report.Applied)
         {
             var changed = await writer.RecomputeRanges(touched, ct);
             log.LogInformation("Діапазони окладів ({Adapter}): нових {Inserted}, замінено {Replaced}, відхилено {Rejected}, перераховано рядків знімка {Changed}",

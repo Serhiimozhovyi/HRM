@@ -48,6 +48,7 @@ public sealed class CompensationDbContext(DbContextOptions<CompensationDbContext
         modelBuilder.Entity<ImportRun>(b =>
         {
             b.ToTable("import_run");
+            b.Ignore(x => x.Applied);
             b.Property(x => x.Adapter).HasMaxLength(16);
             b.Property(x => x.Source).HasMaxLength(64);
             b.Property(x => x.Warnings).HasColumnType("jsonb");
