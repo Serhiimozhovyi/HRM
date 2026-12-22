@@ -25,6 +25,12 @@ export type { ListDepartments$Params as ListDepartments$Params } from './fn/org/
 export { listDepartments as listDepartments } from './fn/org/list-departments';
 export type { ListStaffingUnits$Params as ListStaffingUnits$Params } from './fn/org/list-staffing-units';
 export { listStaffingUnits as listStaffingUnits } from './fn/org/list-staffing-units';
+export type { GetOrgDimensions$Params as GetOrgDimensions$Params } from './fn/org/get-org-dimensions';
+export { getOrgDimensions as getOrgDimensions } from './fn/org/get-org-dimensions';
+export type { SetEnterpriseCluster$Params as SetEnterpriseCluster$Params } from './fn/org/set-enterprise-cluster';
+export { setEnterpriseCluster as setEnterpriseCluster } from './fn/org/set-enterprise-cluster';
+export type { SetPositionCategory$Params as SetPositionCategory$Params } from './fn/org/set-position-category';
+export { setPositionCategory as setPositionCategory } from './fn/org/set-position-category';
 export type { ImportOrg$Params as ImportOrg$Params } from './fn/org/import-org';
 export { importOrg as importOrg } from './fn/org/import-org';
 export type { ImportAbsences$Params as ImportAbsences$Params } from './fn/org/import-absences';

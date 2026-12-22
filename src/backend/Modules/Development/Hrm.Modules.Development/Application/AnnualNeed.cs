@@ -181,7 +181,7 @@ internal sealed class AnnualNeed(
     {
         var calc = await db.NeedCalcs.AsNoTracking().FirstOrDefaultAsync(c => c.Id == calcId, ct) ?? throw NotFound();
         var scope = await Scope(ct);
-        var enterprises = (await org.ListEnterprises(ct)).ToDictionary(e => e.Id, e => e.Name);
+        var enterprises = (await org.ListEnterprises(ct)).ToDictionary(e => e.Id);
         var titles = await db.Courses.AsNoTracking().Select(c => new CourseInfo(c.Id, c.Title, c.PeriodicityMonths)).ToDictionaryAsync(c => c.Id, ct);
         List<LearningNeedRowDto> rows;
         if (scope.Unrestricted)
@@ -235,10 +235,11 @@ internal sealed class AnnualNeed(
 
     private static LearningNeedCalcDto Dto(NeedCalc c) => new(c.Id, c.Year, c.CourseId, c.Status, c.CreatedAt, c.CalculatedAt, c.FailReason);
 
-    private static LearningNeedRowDto Row(Guid courseId, Guid enterpriseId, int people, int? covered, int? valid, IReadOnlyDictionary<Guid, CourseInfo> titles, IReadOnlyDictionary<Guid, string> enterprises)
+    private static LearningNeedRowDto Row(Guid courseId, Guid enterpriseId, int people, int? covered, int? valid, IReadOnlyDictionary<Guid, CourseInfo> titles, IReadOnlyDictionary<Guid, MetricEnterprise> enterprises)
     {
         var course = titles.GetValueOrDefault(courseId);
-        return new LearningNeedRowDto(courseId, course?.Title ?? "—", course?.PeriodicityMonths, enterpriseId, enterprises.GetValueOrDefault(enterpriseId, "—"), null, people, covered, valid);
+        var enterprise = enterprises.GetValueOrDefault(enterpriseId);
+        return new LearningNeedRowDto(courseId, course?.Title ?? "—", course?.PeriodicityMonths, enterpriseId, enterprise?.Name ?? "—", enterprise?.Cluster, people, covered, valid);
     }
 }
 
@@ -263,7 +264,7 @@ public sealed record LearningNeedCalcListDto(IReadOnlyList<LearningNeedCalcDto> 
 
 /// <summary>
 /// Рядок «вид × підприємство». <c>PeopleCount</c> — потребують навчання; <c>CoveredCount</c>/<c>ValidCount</c> — охоплені правилом / з чинним до кінця року строком
-/// (null, якщо область користувача вужча за «все»). <c>Cluster</c> — кластер підприємства: поки Org його не веде (Q-291), завжди null («не визначено»).
+/// (null, якщо область користувача вужча за «все»). <c>Cluster</c> — кластер підприємства: на момент перегляду (Q-291); null — «не визначено».
 /// </summary>
 public sealed record LearningNeedRowDto(
     Guid CourseId, string CourseTitle, int? PeriodicityMonths, Guid EnterpriseId, string EnterpriseName, string? Cluster, int PeopleCount, int? CoveredCount, int? ValidCount);

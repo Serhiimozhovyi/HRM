@@ -372,6 +372,91 @@
         }
       }
     },
+    "/api/v1/org/dimensions": {
+      "get": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Підприємства з кластером і посади з категорією (q — частина назви, missing — лише без категорії, до 200). Лише область «все», інакше 403.",
+        "operationId": "getOrgDimensions",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "missing",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgDimensionsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/org/dimensions/clusters": {
+      "put": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Коди: enterprise_not_found (404); value_from_1c (409); ids_invalid, value_too_long (422).",
+        "operationId": "setEnterpriseCluster",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgDimensionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/org/dimensions/categories": {
+      "put": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Коди: position_not_found (404); value_from_1c (409); ids_invalid, value_too_long (422).",
+        "operationId": "setPositionCategory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgDimensionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/v1/org/import": {
       "post": {
         "tags": [
@@ -37442,6 +37527,140 @@
           },
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "OrgDimensionBody": {
+        "required": [
+          "ids",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "OrgDimensionEnterpriseDto": {
+        "required": [
+          "id",
+          "name",
+          "cluster",
+          "editable"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "cluster": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "editable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OrgDimensionPositionDto": {
+        "required": [
+          "id",
+          "name",
+          "category",
+          "function",
+          "editable"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "function": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "editable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OrgDimensionsDto": {
+        "required": [
+          "enterprises",
+          "positions",
+          "truncated",
+          "withoutCategory",
+          "clusters",
+          "categories"
+        ],
+        "type": "object",
+        "properties": {
+          "enterprises": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgDimensionEnterpriseDto"
+            }
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgDimensionPositionDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "withoutCategory": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "clusters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
