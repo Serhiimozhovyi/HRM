@@ -203,6 +203,9 @@ internal sealed class GetPersonalSheetHandler(QuestionnaireAccess access, IField
     public async Task<PersonalSheetDto> Handle(GetPersonalSheetQuery query, CancellationToken ct)
     {
         var questionnaire = await access.Load(query.Id, PortalPermissions.QuestionnaireRead, ct);
+        // Листок — лише з надісланої анкети: чернетку кандидат ще не підписав (згоди на обробку даних немає).
+        if (questionnaire.Status is QuestionnaireStatuses.Sent or QuestionnaireStatuses.Opened)
+            throw new AppException("questionnaire_not_submitted", "Особовий листок доступний після надсилання анкети кандидатом.", 409);
         var template = QuestionnaireTemplate.For(questionnaire.TemplateVersion);
         var stored = QuestionnaireData.Parse(questionnaire.DataJson);
         // Розділ IV навіть не розшифровуємо — незалежно від дозволів того, хто читає.

@@ -12,6 +12,12 @@ internal static class StaffEndpoints
     public static void Map(IEndpointRouteBuilder api)
     {
         var g = api.MapGroup("/portal").WithTags("Portal");
+        // Персональні дані (зокрема пільги й судимість) не лишаються в кеші браузера чи проксі.
+        g.AddEndpointFilter(async (ctx, next) =>
+        {
+            ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+            return await next(ctx);
+        });
         var feature = CandidatePortalModule.QuestionnairesFeature.Key;
 
         // Рекрутер: надіслати (повторно надіслати) посилання на анкету за заявкою й бачити лише статус.

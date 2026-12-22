@@ -66,9 +66,15 @@ public sealed partial class PortalTests
         var http = await Login(f);
         await FillAndSubmitExpecting(http, f, HttpStatusCode.BadRequest);
         (await Save(http, "consent", Consent(3, true, Benefits))).EnsureSuccessStatusCode();
+        // Чернетка: листка ще немає, пільги з неї кадровик через листок не бачить.
+        var draft = await f.S.Hr.Get($"{Api}/questionnaires/{f.Questionnaire}/personal-sheet");
+        draft.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await draft.Content.ReadAsStringAsync()).ShouldNotContain(Benefits);
         (await http.PostAsync($"{Pub}/submit", null)).EnsureSuccessStatusCode();
 
-        var sheet = await f.S.Hr.Read<JsonNode>(await f.S.Hr.Get($"{Api}/questionnaires/{f.Questionnaire}/personal-sheet"));
+        var response = await f.S.Hr.Get($"{Api}/questionnaires/{f.Questionnaire}/personal-sheet");
+        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        var sheet = await f.S.Hr.Read<JsonNode>(response);
         sheet["templateVersion"]!.GetValue<int>().ShouldBe(3);
         sheet["data"]!["personal"]!["marital_status"]!.GetValue<string>().ShouldBe("single");
         sheet["data"]!["personal"]!["tax_id"]!.GetValue<string>().ShouldBe(TaxId);

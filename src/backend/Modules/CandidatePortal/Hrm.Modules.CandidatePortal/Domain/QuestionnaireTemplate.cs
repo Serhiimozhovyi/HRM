@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Hrm.Modules.CandidatePortal.Domain;
 
 public enum FieldType { Text, TextArea, Date, Email, Phone, Select, Checkbox, List }
@@ -14,6 +16,8 @@ public sealed record RequiredWhen(string Field, string Value, string? Section = 
 /// <see cref="ConflictsWith"/> — для прапорця: увімкнений прапорець несумісний із заповненим списком-сусідом (напр. «перерв не було» і періоди).
 /// <see cref="PersonalSheet"/> — поле входить до «Особового листка» для кадровика (проєкція без копіювання даних, TDD questionnaire-fields-v2, PR 2);
 /// для списку — список включається, а з його записів — лише вкладені поля з цією ознакою. Поля SecurityOnly і розділ IV до листка не входять ніколи.
+/// <see cref="RequiresFlag"/> — поле заповнюють лише разом з увімкненим прапорцем-сусідом (опис пільг без позначки «є пільги» не приймається
+/// при надсиланні): зайві чутливі дані не потрапляють до кадровика. Перевіряє лише сервер, у контракт API не входить.
 /// Для <see cref="FieldType.List"/> вкладені поля — в <see cref="Items"/>, кількість записів — <see cref="MinItems"/>…<see cref="MaxItems"/>.
 /// </summary>
 public sealed record TemplateField(
@@ -32,7 +36,8 @@ public sealed record TemplateField(
     string? Hint = null,
     bool SecurityOnly = false,
     string? ConflictsWith = null,
-    bool PersonalSheet = false);
+    bool PersonalSheet = false,
+    [property: JsonIgnore] string? RequiresFlag = null);
 
 /// <summary>Вид документа розділу «Документи» (БВ-11): <see cref="Required"/> або умовна обов'язковість.</summary>
 public sealed record DocumentKind(string Code, string Label, bool Required = false, RequiredWhen? RequiredWhen = null);
@@ -202,7 +207,8 @@ public sealed record QuestionnaireTemplate(int Version, IReadOnlyList<TemplateSe
             ..V3Only(
                 new("has_benefits", "Маю пільги, передбачені законодавством", FieldType.Checkbox, PersonalSheet: true),
                 // Q-308: пільги можуть містити відомості про здоров'я чи інвалідність — лише зашифровано (Protected).
-                new("benefits", "Пільги (вид, підстава, документ)", FieldType.TextArea, MaxLength: 1000, Protected: true, PersonalSheet: true),
+                new("benefits", "Пільги (вид, підстава, документ)", FieldType.TextArea, MaxLength: 1000, Protected: true, PersonalSheet: true,
+                    RequiresFlag: "has_benefits"),
                 new("ack_personal_data", ConsentTexts.AckPersonalData, FieldType.Checkbox, Required: true, PersonalSheet: true),
                 new("ack_internal_rules", ConsentTexts.AckInternalRules, FieldType.Checkbox, Required: true, PersonalSheet: true)),
             new("signature_name", "Підпис (введіть ПІБ)", FieldType.Text, Required: true, MaxLength: 300)

@@ -63,6 +63,24 @@ public class QuestionnaireTemplateV3Tests
         V3.CheckAll(root, Docs).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public void Benefits_text_without_the_flag_is_rejected_on_submit_but_not_in_draft(bool? flag)
+    {
+        var root = FullRoot();
+        var consent = root["consent"]!.AsObject();
+        consent["ack_personal_data"] = true;
+        consent["ack_internal_rules"] = true;
+        consent["benefits"] = "Вигадана пільга";
+        if (flag is { } f) consent["has_benefits"] = f;
+        V3.CheckAll(root, Docs).Select(i => i.Path).ShouldBe(["consent.benefits"]);
+        V3.CheckSection(QuestionnaireTemplate.V3.Section("consent")!, consent, root, strict: false).IsValid.ShouldBeTrue();
+
+        consent["has_benefits"] = true;
+        V3.CheckAll(root, Docs).ShouldBeEmpty();
+    }
+
     [Fact]
     public void Stamp_consent_records_text_versions_for_v3_only()
     {

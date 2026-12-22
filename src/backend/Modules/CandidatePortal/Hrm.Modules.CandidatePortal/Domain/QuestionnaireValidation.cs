@@ -127,6 +127,8 @@ public sealed class QuestionnaireChecker(QuestionnaireTemplate template, DateOnl
                 issues.Add(new ValidationIssue(fieldPath, $"Потрібне підтвердження: «{field.Label}»."));
             if (present && field.ConflictsWith is { } other && result[field.Key] is JsonValue on && on.GetValue<bool>() && result.ContainsKey(other))
                 issues.Add(new ValidationIssue(fieldPath, $"Або позначте «{field.Label}», або заповніть «{fields.First(f => f.Key == other).Label}»."));
+            if (strict && present && field.RequiresFlag is { } flagKey && !(result[flagKey] is JsonValue f && f.TryGetValue<bool>(out var set) && set))
+                issues.Add(new ValidationIssue(fieldPath, $"Позначте «{fields.First(x => x.Key == flagKey).Label}» або приберіть текст із поля «{field.Label}»."));
             if (present && field.Type is not (FieldType.List or FieldType.Checkbox) && field.Format is { } format)
                 CheckFormat(field, format, result[field.Key]!.GetValue<string>(), result, fieldPath, issues);
         }
