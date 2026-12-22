@@ -16,6 +16,7 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
     public DbSet<Checkpoint> Checkpoints => Set<Checkpoint>();
     public DbSet<FormResponse> Responses => Set<FormResponse>();
     public DbSet<ProbationDecision> Decisions => Set<ProbationDecision>();
+    public DbSet<AutomationExclusion> AutomationExclusions => Set<AutomationExclusion>();
     public DbSet<CaseEvent> Events => Set<CaseEvent>();
     public DbSet<ExitCase> ExitCases => Set<ExitCase>();
     public DbSet<ExitTask> ExitTasks => Set<ExitTask>();
@@ -211,6 +212,14 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
             b.Property(x => x.EffectsJson).HasColumnName("effects").HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb");
             b.HasOne<OnboardingCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.CaseId);
+        });
+        modelBuilder.Entity<AutomationExclusion>(b =>
+        {
+            b.ToTable("automation_exclusion");
+            b.Property(x => x.Reason).HasMaxLength(AutomationExclusion.MaxReason);
+            b.HasOne<OnboardingCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
+            // Діюче виключення на справу — одне.
+            b.HasIndex(x => x.CaseId).IsUnique().HasFilter("resumed_at is null").HasDatabaseName("ux_automation_exclusion_active");
         });
         modelBuilder.Entity<CaseEvent>(b =>
         {

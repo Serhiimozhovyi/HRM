@@ -144,10 +144,13 @@ public sealed record OnboardingCasePurged(Guid CaseId, IReadOnlyList<Guid> TaskI
 
 // ---- Порти для Notifications (Onboarding не посилається на Notifications) ----
 
-/// <summary>Контакти справи для сповіщень: ПІБ і email не йдуть у подіях (SDR-0001).</summary>
+/// <summary>
+/// Контакти справи для сповіщень: ПІБ і email не йдуть у подіях (SDR-0001). <see cref="AutomationExcluded"/> — новачка виключено з автоматизації
+/// (БВ-7): автоматичних нагадувань йому не надсилають, решті учасників — надсилають.
+/// </summary>
 public sealed record NewcomerContact(
     Guid CaseId, Guid DepartmentId, string FullName, string? PersonalEmail, string PositionName, string DepartmentName,
-    Guid? NewcomerUserId, Guid? ManagerUserId, Guid? MentorUserId);
+    Guid? NewcomerUserId, Guid? ManagerUserId, Guid? MentorUserId, bool AutomationExcluded);
 
 /// <summary>Назва й строк задачі для тексту повідомлення (без коментарів і вкладень).</summary>
 public sealed record NewcomerTaskInfo(Guid TaskId, Guid CaseId, string Title, string Category, DateOnly? DueDate);

@@ -290,7 +290,8 @@ internal sealed class CheckpointDueHandler(NotificationsDbContext db, Onboarding
                 OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}", ("day", day)), dedupe, ct);
             await notifier.Send(await notifier.Users([c.MentorUserId], ct), OnboardingNoticeCodes.CheckpointDue,
                 OnboardingNotifier.Model(c, "/onboarding/my", ("day", day)), dedupe, ct);
-            await notifier.SendToNewcomer(c, OnboardingNoticeCodes.CheckpointDue, OnboardingNotifier.Model(c, "/onboarding/my", ("day", day)), dedupe, ct);
+            if (!c.AutomationExcluded)
+                await notifier.SendToNewcomer(c, OnboardingNoticeCodes.CheckpointDue, OnboardingNotifier.Model(c, "/onboarding/my", ("day", day)), dedupe, ct);
         }
         await InboxSaver.Save(db, realtime, ct);
     }

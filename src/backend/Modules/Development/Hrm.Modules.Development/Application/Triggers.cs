@@ -4,6 +4,7 @@ using Hrm.Modules.Development.Infrastructure;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Platform.Features;
 using Hrm.Platform.Messaging;
+using Hrm.Platform.Work;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -228,7 +229,8 @@ internal sealed class SubtreeCache
 /// підрозділів (з піддеревом) і посад, повторна перевірка на момент застосування, призначення чи запис на програму й рядок <c>rule_application</c>.
 /// </summary>
 internal sealed class RuleApplier(
-    DevelopmentDbContext db, LearningPeople people, AssignmentFactory factory, ProgramEnroller enroller, IOrgDirectory org, TimeProvider time)
+    DevelopmentDbContext db, LearningPeople people, AssignmentFactory factory, ProgramEnroller enroller, IOrgDirectory org,
+    IEnumerable<IAutomationExclusions> exclusions, TimeProvider time)
 {
     public async Task<bool> Apply(Guid eventId, SubtreeCache tree, CancellationToken ct)
     {
@@ -262,6 +264,7 @@ internal sealed class RuleApplier(
                 user = (await people.Users([ev.PersonId], ct)).TryGetValue(ev.PersonId, out var u) ? u : null;
                 hasKey = (await people.LearnerKeys([ev.PersonId], ct)).ContainsKey(ev.PersonId);
             }
+            var excluded = await exclusions.Covers(ev.PersonId, ct);
             var cx = await factory.Begin(ct);
             var createdCourses = new HashSet<Guid>();
             var createdPrograms = new HashSet<Guid>();
@@ -270,6 +273,7 @@ internal sealed class RuleApplier(
                 string outcome;
                 Guid? assignmentId = null, enrolmentId = null;
                 if (placement is not { Active: true, DepartmentId: not null }) outcome = RuleOutcomes.SkippedInactive;
+                else if (excluded) outcome = RuleOutcomes.SkippedExcluded;
                 else if (stale) outcome = RuleOutcomes.SkippedStale;
                 else if (rule.Target == RuleTargets.Course)
                 {

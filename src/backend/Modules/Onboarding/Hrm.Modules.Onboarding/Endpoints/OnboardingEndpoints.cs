@@ -20,6 +20,7 @@ public sealed record AssignMentorRequest(Guid? MentorUserId);
 
 public sealed record ApplyTemplateRequest(Guid TemplateId);
 public sealed record CancelCaseRequest(string Reason);
+public sealed record ExcludeFromAutomationRequest(string Reason);
 public sealed record LinkUserRequest(Guid UserId);
 
 public sealed record AddTaskRequest(
@@ -87,6 +88,20 @@ internal static class OnboardingEndpoints
         g.MapPost("/cases/{id:guid}/cancel", (Guid id, CancelCaseRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new CancelCaseCommand(id, body.Reason ?? ""), ct))
             .WithName("cancelOnboardingCase").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseManage);
+
+        // Виключення новачка з автоматизації навчання й адаптації (БВ-7).
+        var exclusion = OnboardingModule.AutomationExclusionFeature.Key;
+        g.MapPost("/cases/{id:guid}/automation/exclude", (Guid id, ExcludeFromAutomationRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new ExcludeFromAutomationCommand(id, body.Reason ?? ""), ct))
+            .WithName("excludeOnboardingFromAutomation")
+            .WithDescription("Зупинити нагадування новачку й автопризначення навчання; пункти плану лишаються. 409 — already_excluded, case_closed.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(module).RequireFeature(exclusion).RequirePermission(OnboardingPermissions.CaseManage);
+
+        g.MapPost("/cases/{id:guid}/automation/resume", (Guid id, IDispatcher d, CancellationToken ct) => d.Send(new ResumeAutomationCommand(id), ct))
+            .WithName("resumeOnboardingAutomation").WithDescription("Повернути автоматизацію. 409 — not_excluded, case_closed.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireFeature(module).RequireFeature(exclusion).RequirePermission(OnboardingPermissions.CaseManage);
 
         g.MapPost("/cases/{id:guid}/link-user", (Guid id, LinkUserRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new LinkUserCommand(id, body.UserId), ct))

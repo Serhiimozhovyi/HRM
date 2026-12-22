@@ -5,6 +5,7 @@ using Hrm.Modules.Development.Infrastructure;
 using Hrm.Modules.HrAdmin.Contracts;
 using Hrm.Platform.Features;
 using Hrm.Platform.Persistence;
+using Hrm.Platform.Work;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -386,7 +387,7 @@ internal sealed class DevelopmentJobs(
 /// <summary>Обробка одного елемента джобою (власний scope = власний <see cref="DevelopmentDbContext"/>).</summary>
 internal sealed class DevelopmentWorker(
     DevelopmentDbContext db, LearningPeople people, IAccessDirectory access, IFeatureToggles toggles, ISettings settings, IHrTrainingRequests hr, ILmsGateway gateway,
-    ProgramProgress progress, AssessmentCloser assessments, TimeProvider time, ILogger<DevelopmentWorker> logger)
+    ProgramProgress progress, AssessmentCloser assessments, IEnumerable<IAutomationExclusions> exclusions, TimeProvider time, ILogger<DevelopmentWorker> logger)
 {
     public async Task<bool> Reconcile(Guid personId, CancellationToken ct)
     {
@@ -431,7 +432,8 @@ internal sealed class DevelopmentWorker(
         var done = steps.ToHashSet();
         var remindersOn = await toggles.IsEnabled(DevelopmentFeatureKeys.Reminders, ct);
         var now = time.GetUtcNow();
-        var status = a.UserId is null ? ReminderStatuses.SkippedNoUser : !remindersOn ? ReminderStatuses.SkippedToggle : ReminderStatuses.Sent;
+        var status = a.UserId is null ? ReminderStatuses.SkippedNoUser : !remindersOn ? ReminderStatuses.SkippedToggle
+            : await exclusions.Covers(a.PersonId, ct) ? ReminderStatuses.SkippedExcluded : ReminderStatuses.Sent;
         var any = false;
 
         if (!done.Contains(ReminderSteps.Assigned))

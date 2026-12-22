@@ -57,6 +57,10 @@ export type { AssignOnboardingMentor$Params as AssignOnboardingMentor$Params } f
 export { assignOnboardingMentor as assignOnboardingMentor } from './fn/onboarding/assign-onboarding-mentor';
 export type { CancelOnboardingCase$Params as CancelOnboardingCase$Params } from './fn/onboarding/cancel-onboarding-case';
 export { cancelOnboardingCase as cancelOnboardingCase } from './fn/onboarding/cancel-onboarding-case';
+export type { ExcludeOnboardingFromAutomation$Params as ExcludeOnboardingFromAutomation$Params } from './fn/onboarding/exclude-onboarding-from-automation';
+export { excludeOnboardingFromAutomation as excludeOnboardingFromAutomation } from './fn/onboarding/exclude-onboarding-from-automation';
+export type { ResumeOnboardingAutomation$Params as ResumeOnboardingAutomation$Params } from './fn/onboarding/resume-onboarding-automation';
+export { resumeOnboardingAutomation as resumeOnboardingAutomation } from './fn/onboarding/resume-onboarding-automation';
 export type { LinkOnboardingUser$Params as LinkOnboardingUser$Params } from './fn/onboarding/link-onboarding-user';
 export { linkOnboardingUser as linkOnboardingUser } from './fn/onboarding/link-onboarding-user';
 export type { UnlinkOnboardingUser$Params as UnlinkOnboardingUser$Params } from './fn/onboarding/unlink-onboarding-user';

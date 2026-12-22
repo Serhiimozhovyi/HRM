@@ -10698,6 +10698,100 @@
         }
       }
     },
+    "/api/v1/onboarding/cases/{id}/automation/exclude": {
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "description": "Зупинити нагадування новачку й автопризначення навчання; пункти плану лишаються. 409 — already_excluded, case_closed.",
+        "operationId": "excludeOnboardingFromAutomation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExcludeFromAutomationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseCardDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/cases/{id}/automation/resume": {
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "description": "Повернути автоматизацію. 409 — not_excluded, case_closed.",
+        "operationId": "resumeOnboardingAutomation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseCardDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/onboarding/cases/{id}/link-user": {
       "post": {
         "tags": [
@@ -26002,6 +26096,29 @@
           }
         }
       },
+      "AutomationExclusionDto": {
+        "required": [
+          "reason",
+          "excludedAt",
+          "learningLinked"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "excludedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "learningLinked": {
+            "type": "boolean"
+          }
+        }
+      },
       "BalanceWarnDto": {
         "required": [
           "people",
@@ -27700,6 +27817,19 @@
                 "$ref": "#/components/schemas/OnboardingHrEventDto"
               }
             ]
+          },
+          "automationExclusion": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AutomationExclusionDto"
+              }
+            ]
+          },
+          "canExcludeFromAutomation": {
+            "type": "boolean"
           }
         }
       },
@@ -30902,6 +31032,17 @@
             "items": {
               "$ref": "#/components/schemas/TopicShareDto"
             }
+          }
+        }
+      },
+      "ExcludeFromAutomationRequest": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
           }
         }
       },

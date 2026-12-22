@@ -130,6 +130,9 @@ public static class ReminderStatuses
     /// <summary>Учасник заходу вже не працює: нагадування не надсилається.</summary>
     public const string SkippedInactive = "skipped_inactive";
 
+    /// <summary>Новачка виключено з автоматизації у справі адаптації: крок пропущено назавжди, після повернення старі нагадування не надходять.</summary>
+    public const string SkippedExcluded = "skipped_excluded";
+
     /// <summary>Курс запису на програму: замість <c>development.assigned</c> на кожен курс — одна <c>development.program-assigned</c> на запис.</summary>
     public const string Program = "program";
 }

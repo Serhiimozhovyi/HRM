@@ -83,6 +83,8 @@ internal sealed partial class OnboardingJobs(
         var now = time.GetUtcNow();
         var before = await settings.Get(OnboardingSettings.RemindBeforeDays, OnboardingSettings.DefaultRemindBeforeDays, ct);
         var escalateAfter = await settings.Get(OnboardingSettings.EscalateAfterDays, OnboardingSettings.DefaultEscalateAfterDays, ct);
+        // Виключеному з автоматизації новачку (БВ-7) про його пункти не нагадуємо й не ескалюємо; пункти інших виконавців — як завжди.
+        var exclusions = await AutomationExclusions.Enabled(toggles, ct);
         var events = 0;
         var seen = new List<Guid>();
         while (true)
@@ -93,6 +95,7 @@ internal sealed partial class OnboardingJobs(
                                     && (c.Status == CaseStatuses.Preboarding || c.Status == CaseStatuses.Probation || c.Status == CaseStatuses.Extended)
                                     && ((t.RemindedAt == null && t.DueDate <= today.AddDays(before)) || t.OverdueNotifiedAt == null && t.DueDate < today
                                         || t.EscalatedAt == null && t.DueDate < today.AddDays(-escalateAfter))
+                                    && !(exclusions && t.AssigneeKind == AssigneeKinds.Newcomer && db.AutomationExclusions.Any(x => x.CaseId == c.Id && x.ResumedAt == null))
                               orderby t.Id
                               select new { Task = t, Case = c }).Take(Batch).ToListAsync(ct);
             if (rows.Count == 0) break;
@@ -194,6 +197,7 @@ internal sealed partial class OnboardingJobs(
                     continue;
                 }
                 foreach (var task in tasks) task.WipeComment();
+                foreach (var x in await db.AutomationExclusions.Where(x => x.CaseId == c.Id).ToListAsync(ct)) x.Wipe();
                 var checkpointIds = await db.Checkpoints.Where(x => x.CaseId == c.Id).Select(x => x.Id).ToListAsync(ct);
                 // Подія забирає з Notifications листи й повідомлення справи (ПІБ у тексті): ключі містять id справи, задач і точок.
                 c.Purge(now, tasks.Select(t => t.Id).ToList(), checkpointIds);

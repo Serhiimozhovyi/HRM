@@ -101,7 +101,10 @@ public static class RuleOutcomes
     public const string SkippedStale = "skipped_stale";
     public const string SkippedTargetArchived = "skipped_target_archived";
 
-    public static readonly IReadOnlyList<string> All = [Assigned, Enrolled, SkippedExisting, SkippedCompleted, SkippedInactive, SkippedStale, SkippedTargetArchived];
+    /// <summary>Новачка виключено з автоматизації у справі адаптації.</summary>
+    public const string SkippedExcluded = "skipped_excluded";
+
+    public static readonly IReadOnlyList<string> All = [Assigned, Enrolled, SkippedExisting, SkippedCompleted, SkippedInactive, SkippedStale, SkippedTargetArchived, SkippedExcluded];
 }
 
 /// <summary>Переходи правила: <c>draft → active ⇄ paused → archived</c>; архів — з будь-якого, крім архіву.</summary>

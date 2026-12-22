@@ -8,7 +8,7 @@ import { AdminProblem } from '../admin/admin-parts';
 import { ruleText } from './rule-text';
 
 export const RULE_TONE: Record<string, 'neutral' | 'ok' | 'warn'> = { draft: 'neutral', active: 'ok', paused: 'warn', archived: 'neutral' };
-const OUTCOMES = ['assigned', 'enrolled', 'skipped_existing', 'skipped_completed', 'skipped_inactive', 'skipped_stale', 'skipped_target_archived'];
+const OUTCOMES = ['assigned', 'enrolled', 'skipped_existing', 'skipped_completed', 'skipped_inactive', 'skipped_stale', 'skipped_excluded', 'skipped_target_archived'];
 
 /** Правило: що воно робить, запуск, пауза, архів і журнал спрацювань із результатом для кожної людини. */
 @Component({
