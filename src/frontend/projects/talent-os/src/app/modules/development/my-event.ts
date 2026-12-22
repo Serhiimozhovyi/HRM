@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { DevelopmentService, LearningMyEventDto, LearningMyEventPersonDto } from 'api';
 import { UiEmptyState, UiPageHeader, UiStatusBadge } from 'ui';
@@ -11,13 +12,15 @@ import { kyivDate, kyivTime } from './kyiv-time';
  */
 @Component({
   selector: 'app-my-training-event',
-  imports: [TranslocoPipe, UiPageHeader, UiEmptyState, UiStatusBadge],
+  imports: [TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiStatusBadge],
   template: `
     @if (missing()) {
       <ui-empty-state icon="graduation" [title]="'development.myEvent.missingTitle' | transloco" [description]="'development.myEvent.missingText' | transloco" data-test="my-missing" />
     }
     @if (data(); as d) {
-      <ui-page-header [title]="d.event.title || d.event.courseTitle" [subtitle]="'development.myEvent.subtitle' | transloco" />
+      <ui-page-header [title]="d.event.title || d.event.courseTitle" [subtitle]="'development.myEvent.subtitle' | transloco">
+        @if (d.event.status !== 'cancelled') { <a [routerLink]="['/development/events', d.event.id, 'fact']" data-test="my-fact">{{ ('development.fact.' + (d.event.status === 'done' ? 'view' : 'title')) | transloco }}</a> }
+      </ui-page-header>
       <dl class="facts">
         <dt>{{ 'development.events.f.course' | transloco }}</dt><dd>{{ d.event.courseTitle }}</dd>
         <dt>{{ 'development.myEvent.when' | transloco }}</dt><dd data-test="my-when">{{ date(d.event.startsAt) }}, {{ time(d.event.startsAt) }}–{{ time(d.event.endsAt) }}</dd>

@@ -11,7 +11,7 @@ import { MyTrainingEvent } from './my-event';
 const event: LearningEventDto = {
   id: 'e1', courseId: 'c1', courseTitle: 'Вигадана охорона праці', title: 'Група 1', startsAt: '2026-12-29T07:00:00Z', endsAt: '2026-12-29T11:00:00Z', durationHours: 4,
   location: 'Клас', onlineLinkText: null, responsiblePersonId: 'p0', responsibleName: 'Вигаданий Тренер', capacity: 3, participantsCount: 2, freeSeats: 1, status: 'planned',
-  cancelReason: null, datesLocked: true, manageable: true, rescheduleCount: 0, enterpriseId: 'ent1', enterpriseName: 'Вигадане підприємство', version: 7,
+  cancelReason: null, datesLocked: true, manageable: true, actualDate: null, actualDurationHours: null, attendedCount: 0, rescheduleCount: 0, enterpriseId: 'ent1', enterpriseName: 'Вигадане підприємство', version: 7,
 };
 const type = (el: HTMLElement, sel: string, value: string) => {
   const input = el.querySelector<HTMLInputElement>(sel)!;

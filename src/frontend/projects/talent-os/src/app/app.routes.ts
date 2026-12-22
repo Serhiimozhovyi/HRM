@@ -108,6 +108,11 @@ export const routes: Routes = [
       },
       {
         // Відповідальним за захід може бути будь-хто, без ролі навчання: чужий захід сервер не віддає (404).
+        // Факт вносить і відповідальний без ролі навчання: право перевіряє сервер.
+        path: 'development/events/:id/fact',
+        loadComponent: () => import('./modules/development/event-fact').then((m) => m.EventFact),
+      },
+      {
         path: 'development/my-events/:id',
         loadComponent: () => import('./modules/development/my-event').then((m) => m.MyTrainingEvent),
       },

@@ -81,6 +81,9 @@ public static class CompletionSources
     public const string Lms = "lms";
     public const string Import = "import";
     public const string Manual = "manual";
+
+    /// <summary>Факт проведеного заходу (ТЗ 8, PR 5); <c>ExtRef</c> — id заходу.</summary>
+    public const string Event = "event";
 }
 
 public static class CancelReasons
@@ -402,6 +405,27 @@ public sealed class Assignment : Entity
         LmsNextAttemptAt = null;
     }
 
+    /// <summary>
+    /// Факт заходу, що закрив призначення, виправлено: людина не була присутня. Призначення знову активне; якщо за час до виправлення людині вже призначили
+    /// цей курс повторно, старе стає скасованим (активне на курс — одне).
+    /// </summary>
+    public void Reopen(bool replaced, bool lmsCourse, DateTimeOffset now)
+    {
+        if (Status != AssignmentStatuses.Completed) return;
+        CompletedOn = null;
+        CompletionSource = null;
+        CompletionId = null;
+        if (replaced)
+        {
+            Status = AssignmentStatuses.Cancelled;
+            CancelledAt = now;
+            CancelReason = CancelReasons.Replaced;
+            return;
+        }
+        Status = StartedAt is null ? AssignmentStatuses.Assigned : AssignmentStatuses.InProgress;
+        if (lmsCourse && LmsEnrolStatus == EnrolStatuses.NotNeeded) LmsEnrolStatus = EnrolStatuses.Pending;
+    }
+
     public void Cancel(DateTimeOffset now, string reason)
     {
         Move(AssignmentStatuses.Cancelled);
@@ -542,6 +566,12 @@ public sealed class Completion : Entity
         RecordedByUserId = by;
         Note = cipherNote;
     }
+
+    /// <summary>Проходження з факту заходу: джерело <c>event</c>, <c>ExtRef</c> — id заходу (повторна фіксація його не дублює).</summary>
+    public static Completion FromEvent(Guid eventId, Guid courseId, Guid personId, DateOnly on, decimal hours, Guid by, string cipherNote) =>
+        new(Guid.CreateVersion7(), courseId, personId, on, null, hours, CompletionSources.Event, null, by, cipherNote) { ExtRef = eventId.ToString() };
+
+    public void SetHours(decimal hours) => Hours = hours;
 
     public void ConfirmByLms(DateTimeOffset now, decimal? score, decimal? hours)
     {

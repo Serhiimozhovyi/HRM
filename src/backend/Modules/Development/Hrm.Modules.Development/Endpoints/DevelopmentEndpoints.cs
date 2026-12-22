@@ -143,6 +143,41 @@ internal static class DevelopmentEndpoints
         types.MapGet("/my-events/{id:guid}", (Guid id, MyTrainingEvents e, CancellationToken ct) => e.Get(id, ct))
             .WithName("getMyTrainingEvent").RequirePermission(SignedIn)
             .WithDescription("Захід відповідального з усіма учасниками поіменно; hasAccount = false — людину треба попередити особисто. Перегляд — у журналі доступу. Код: event_not_found (404), зокрема для чужого заходу.");
+        // Факт (PR 5): право залежить від заходу — відповідальний або керівник чи адміністратор, в області якого всі учасники; перевіряє сервіс.
+        types.MapGet("/events/{id:guid}/fact", (Guid id, TrainingFacts f, CancellationToken ct) => f.Get(id, ct))
+            .WithName("getTrainingEventFact").RequirePermission(SignedIn)
+            .WithDescription("Форма факту: усі учасники поіменно з відмітками; editable = false — строк виправлення минув або захід скасовано. Перегляд — у журналі доступу. Коди: event_not_found (404), forbidden (403) — у заході є люди поза областю.");
+        types.MapPut("/events/{id:guid}/fact", (Guid id, LearningEventFactBody body, TrainingFacts f, CancellationToken ct) => f.Record(id, body, ct))
+            .WithName("recordTrainingEventFact").RequirePermission(SignedIn)
+            .WithDescription("Внести або виправити факт (повна заміна): захід стає проведеним, присутнім записується проходження й закриваються призначення. Виправлення — до кінця місяця, наступного за фактичною датою. Коди: event_not_found, person_not_found (404); forbidden (403); event_closed, fact_locked, concurrency (409); date_in_future, date_too_early, duration_invalid, attended_required, not_participant, person_inactive, too_many_people (422).");
+        types.MapGet("/events/{id:guid}/fact/people", (Guid id, string? q, TrainingFacts f, CancellationToken ct) => f.SearchPeople(id, q, ct))
+            .WithName("searchTrainingFactPeople").RequirePermission(SignedIn)
+            .WithDescription("Пошук незапланованого учасника за ПІБ (від 3 символів, до 20): відповідальному — підприємство заходу, керівнику й адміністратору — їхня область. Коди — як у GET /fact.");
+
+        // ---- Місцеві інструктажі (PR 5, БВ-18) ----
+        const string briefing = DevelopmentPermissionCodes.BriefingRecord;
+        types.MapGet("/briefings", (DateOnly? from, DateOnly? to, Guid? departmentId, string? cursor, int? limit, Briefings b, CancellationToken ct) => b.List(from, to, departmentId, cursor, limit, ct))
+            .WithName("listBriefings").RequirePermission(briefing)
+            .WithDescription("Інструктажі області за період (за замовчуванням — останні 92 дні), від останнього; без ПІБ. Коди: department_not_found (404); range_invalid (422).");
+        types.MapPost("/briefings", (LearningBriefingBody body, Briefings b, CancellationToken ct) => b.Create(body, ct))
+            .WithName("recordBriefing").RequirePermission(briefing)
+            .WithDescription("Записати інструктаж: personIds — працівники області поіменно, outsideCount — лише люди, яких немає в системі (Q-294). Коди: department_not_found, person_not_found, course_not_found (404); briefing_duplicate (409); topic_required, topic_too_long, date_in_future, date_too_early, duration_invalid, participants_required, outside_count_invalid, too_many_people (422).");
+        types.MapDelete("/briefings/{id:guid}", async (Guid id, Briefings b, CancellationToken ct) =>
+            {
+                await b.Delete(id, ct);
+                return Results.NoContent();
+            })
+            .WithName("deleteBriefing").RequirePermission(briefing)
+            .WithDescription("Вилучити помилковий запис у строк виправлення. Коди: briefing_not_found (404); briefing_locked (409).");
+        types.MapGet("/briefings/{id:guid}/people", (Guid id, Briefings b, CancellationToken ct) => b.People(id, ct))
+            .WithName("listBriefingPeople").RequirePermission(briefing)
+            .WithDescription("Поіменні учасники з підрозділів області; кожен перегляд — у журналі доступу. Код: briefing_not_found (404).");
+        types.MapGet("/briefings/options", (Briefings b, CancellationToken ct) => b.Options(ct))
+            .WithName("getBriefingOptions").RequirePermission(briefing).WithDescription("Підрозділи області й обов'язкові види навчання для форми.");
+        types.MapGet("/briefings/people", (Guid? departmentId, string? q, Briefings b, CancellationToken ct) => b.Candidates(departmentId, q, ct))
+            .WithName("listBriefingCandidates").RequirePermission(briefing)
+            .WithDescription("Люди для відмітки: підрозділ (без піддерева, до 200) або пошук за ПІБ в області (від 3 символів, до 20). Код: department_not_found (404).");
+
         types.MapGet("/events/{id:guid}/participants", (Guid id, string? cursor, int? limit, TrainingEvents e, CancellationToken ct) => e.Participants(id, cursor, limit, ct))
             .WithName("listTrainingEventParticipants").RequirePermission(read)
             .WithDescription("Поіменно — лише учасники з підрозділів області; кожен перегляд пишеться в журнал доступу.");

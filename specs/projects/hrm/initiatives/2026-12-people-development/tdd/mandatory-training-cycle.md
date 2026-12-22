@@ -124,9 +124,9 @@ planned | in_progress --(cancel, причина)--> cancelled
 | GET | `/my-events`, `/my-events/{id}` — заходи, за які відповідає користувач | вхід у систему; лише свої, інакше 404 |
 | POST/DELETE | `/events/{id}/participants` (масово: підрозділ, піддерево, посада, id; `fromNeed`) | `manage`; `hiring_manager` — сам додає людей свого піддерева в межах вільних місць (Q-293, рішення Сергія, 2026-12-14) |
 | GET | `/events/{id}/fill` — по підрозділах | `events.read` |
-| PUT | `/events/{id}/fact` (`actualDate`, `actualDurationHours`, `attended[]`, `extra[]`) | відповідальний / `events.fact` / `manage` |
+| GET/PUT | `/events/{id}/fact` (`actualDate`, `actualDurationHours`, `attended[]`, `extra[]`, `version`); GET `/events/{id}/fact/people?q` | відповідальний / `events.fact` / `manage`, в області яких усі учасники |
 | GET | `/calendar?from&to&courseId&enterpriseId` | `events.read` |
-| GET/POST | `/briefings` | `development.briefing.record` (свій підрозділ і піддерево) |
+| GET/POST/DELETE | `/briefings`, `/briefings/{id}`, `/briefings/{id}/people`, `/briefings/options`, `/briefings/people` | `development.briefing.record` (свій підрозділ і піддерево) |
 | GET | `/dashboard?enterpriseId&function&category&month&quarter&courseId` | `development.events.report` |
 | GET | `/reports/monthly`, `/reports/monthly/{month}/{version}/file`, POST `/reports/monthly/{month}` (перегенерувати) | `development.events.report`; перегенерація — `manage` |
 | GET | `/me/learning` (розширення: `mandatory[]` з `validUntil`, `nextEvent`) | `development.learning.self` |
@@ -314,3 +314,21 @@ Q-290 … Q-296 закрито (рішення Сергія, 2026-12-14), ріш
   без форми вона вела б у нікуди.
 - Події outbox містять лише id, крок і версію. `event_reminder` не пишеться в `change_log` (службові рядки джоби), строк зберігання — 13 місяців.
 - Видалення даних особи (`PurgePerson`) охоплює участь у заходах та інструктажах.
+
+## Що зроблено в PR 5 (2026-12-22)
+
+- Без міграцій. **Факт** — `GET/PUT /events/{id}/fact` і сторінка `/development/events/{id}/fact`. Повна заміна: дата, тривалість, присутні, незаплановані.
+- **Хто вносить:** відповідальний (лише свій захід); адміністратор навчання й керівник — якщо **всі** учасники в їхній області. Форма показує людей поіменно й змінює
+  проходження кожного, тож часткової області замало: 403 з поясненням. Керівник не вносить факт заходу без запланованих учасників.
+- **Дата** — не пізніше сьогодні й не раніше 31 дня до планового початку. Без присутніх факт не приймається: такий захід скасовують.
+- **Виправлення** — до кінця місяця, наступного за фактичною датою (Q-295), для всіх ролей; далі 409 `fact_locked`. Перший факт за давній захід внести можна.
+- **Проходження:** присутньому — `completion` із джерелом `event` і `ext_ref` = id заходу; якщо на цю дату вже є запис з іншого джерела, другий не створюється. Виправлення
+  вилучає власні зайві записи й знову відкриває призначення, які вони закрили; якщо курс за цей час призначили ще раз, старе призначення — `cancelled/replaced`.
+  Запис, підтверджений LMS, виправлення факту не вилучає.
+- **Лічильники:** `participantsCount` і наповнення — лише заплановані, `attendedCount` — присутні разом із незапланованими. Місткість незапланованих не обмежує.
+- Вхідна дія `development.event-fact` — через `development.events.fact-due-hours` (24) після кінця заходу: відповідальному, а якщо в нього немає активного облікового запису —
+  адміністраторам навчання, які керують цим заходом.
+- **Інструктажі** `/development/briefings`: поіменно — люди області, кількістю — лише ті, кого немає в системі. `participants_count` = усі разом. Проходження не створюють.
+  Записати й вилучити можна поточний і попередній місяць. Повтор того самого запису (підрозділ, день, тема, тривалість, люди) — 409 `briefing_duplicate`.
+  Адміністратор навчання інструктажів не веде (Q-292); у звіт вони потраплять з PR 6.
+

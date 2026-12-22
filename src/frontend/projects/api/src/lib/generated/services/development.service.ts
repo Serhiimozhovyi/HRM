@@ -67,6 +67,8 @@ import { createReserveNomination } from '../fn/development/create-reserve-nomina
 import { CreateReserveNomination$Params } from '../fn/development/create-reserve-nomination';
 import { createTrainingEvent } from '../fn/development/create-training-event';
 import { CreateTrainingEvent$Params } from '../fn/development/create-training-event';
+import { deleteBriefing } from '../fn/development/delete-briefing';
+import { DeleteBriefing$Params } from '../fn/development/delete-briefing';
 import { DevelopmentPlanDto } from '../models/development-plan-dto';
 import { DevelopmentPlanPageDto } from '../models/development-plan-page-dto';
 import { discardLearningTriggerRun } from '../fn/development/discard-learning-trigger-run';
@@ -77,6 +79,8 @@ import { exportLearningAssignments } from '../fn/development/export-learning-ass
 import { ExportLearningAssignments$Params } from '../fn/development/export-learning-assignments';
 import { exportLmsPendingEnrolments } from '../fn/development/export-lms-pending-enrolments';
 import { ExportLmsPendingEnrolments$Params } from '../fn/development/export-lms-pending-enrolments';
+import { getBriefingOptions } from '../fn/development/get-briefing-options';
+import { GetBriefingOptions$Params } from '../fn/development/get-briefing-options';
 import { getDevelopmentPlan } from '../fn/development/get-development-plan';
 import { GetDevelopmentPlan$Params } from '../fn/development/get-development-plan';
 import { getLearningPerson } from '../fn/development/get-learning-person';
@@ -109,6 +113,8 @@ import { getTrainingCalendar } from '../fn/development/get-training-calendar';
 import { GetTrainingCalendar$Params } from '../fn/development/get-training-calendar';
 import { getTrainingEvent } from '../fn/development/get-training-event';
 import { GetTrainingEvent$Params } from '../fn/development/get-training-event';
+import { getTrainingEventFact } from '../fn/development/get-training-event-fact';
+import { GetTrainingEventFact$Params } from '../fn/development/get-training-event-fact';
 import { getTrainingEventFill } from '../fn/development/get-training-event-fill';
 import { GetTrainingEventFill$Params } from '../fn/development/get-training-event-fill';
 import { getTrainingType } from '../fn/development/get-training-type';
@@ -119,6 +125,10 @@ import { importLms } from '../fn/development/import-lms';
 import { ImportLms$Params } from '../fn/development/import-lms';
 import { LearningAdminPageDto } from '../models/learning-admin-page-dto';
 import { LearningAssignmentDto } from '../models/learning-assignment-dto';
+import { LearningBriefingDto } from '../models/learning-briefing-dto';
+import { LearningBriefingOptionsDto } from '../models/learning-briefing-options-dto';
+import { LearningBriefingPageDto } from '../models/learning-briefing-page-dto';
+import { LearningBriefingPeopleDto } from '../models/learning-briefing-people-dto';
 import { LearningBulkPreviewDto } from '../models/learning-bulk-preview-dto';
 import { LearningBulkResultDto } from '../models/learning-bulk-result-dto';
 import { LearningCompletionDto } from '../models/learning-completion-dto';
@@ -127,6 +137,7 @@ import { LearningCoursePageDto } from '../models/learning-course-page-dto';
 import { LearningEventAddResultDto } from '../models/learning-event-add-result-dto';
 import { LearningEventDepartmentDto } from '../models/learning-event-department-dto';
 import { LearningEventDto } from '../models/learning-event-dto';
+import { LearningEventFactDto } from '../models/learning-event-fact-dto';
 import { LearningEventFillDto } from '../models/learning-event-fill-dto';
 import { LearningEventListDto } from '../models/learning-event-list-dto';
 import { LearningEventParticipantPageDto } from '../models/learning-event-participant-page-dto';
@@ -163,6 +174,12 @@ import { LearningTrainingTypePageDto } from '../models/learning-training-type-pa
 import { LearningTriggerEventPageDto } from '../models/learning-trigger-event-page-dto';
 import { LearningTriggerRunDto } from '../models/learning-trigger-run-dto';
 import { LearningTriggerRunPageDto } from '../models/learning-trigger-run-page-dto';
+import { listBriefingCandidates } from '../fn/development/list-briefing-candidates';
+import { ListBriefingCandidates$Params } from '../fn/development/list-briefing-candidates';
+import { listBriefingPeople } from '../fn/development/list-briefing-people';
+import { ListBriefingPeople$Params } from '../fn/development/list-briefing-people';
+import { listBriefings } from '../fn/development/list-briefings';
+import { ListBriefings$Params } from '../fn/development/list-briefings';
 import { listDevelopmentPlans } from '../fn/development/list-development-plans';
 import { ListDevelopmentPlans$Params } from '../fn/development/list-development-plans';
 import { listLearningAssignments } from '../fn/development/list-learning-assignments';
@@ -222,8 +239,12 @@ import { pullLms } from '../fn/development/pull-lms';
 import { PullLms$Params } from '../fn/development/pull-lms';
 import { recommendLearning } from '../fn/development/recommend-learning';
 import { RecommendLearning$Params } from '../fn/development/recommend-learning';
+import { recordBriefing } from '../fn/development/record-briefing';
+import { RecordBriefing$Params } from '../fn/development/record-briefing';
 import { recordLearningCompletion } from '../fn/development/record-learning-completion';
 import { RecordLearningCompletion$Params } from '../fn/development/record-learning-completion';
+import { recordTrainingEventFact } from '../fn/development/record-training-event-fact';
+import { RecordTrainingEventFact$Params } from '../fn/development/record-training-event-fact';
 import { removeTrainingEventParticipant } from '../fn/development/remove-training-event-participant';
 import { RemoveTrainingEventParticipant$Params } from '../fn/development/remove-training-event-participant';
 import { reopenDevelopmentAction } from '../fn/development/reopen-development-action';
@@ -249,6 +270,8 @@ import { reviewReserveNomination } from '../fn/development/review-reserve-nomina
 import { ReviewReserveNomination$Params } from '../fn/development/review-reserve-nomination';
 import { searchTrainingEventPeople } from '../fn/development/search-training-event-people';
 import { SearchTrainingEventPeople$Params } from '../fn/development/search-training-event-people';
+import { searchTrainingFactPeople } from '../fn/development/search-training-fact-people';
+import { SearchTrainingFactPeople$Params } from '../fn/development/search-training-fact-people';
 import { setLearningAssignmentDue } from '../fn/development/set-learning-assignment-due';
 import { SetLearningAssignmentDue$Params } from '../fn/development/set-learning-assignment-due';
 import { setReserveNominationMentor } from '../fn/development/set-reserve-nomination-mentor';
@@ -1419,6 +1442,285 @@ export class DevelopmentService extends BaseService {
     const resp = this.getMyTrainingEvent$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<LearningMyEventDto>): LearningMyEventDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getTrainingEventFact()` */
+  static readonly GetTrainingEventFactPath = '/api/v1/development/events/{id}/fact';
+
+  /**
+   * Форма факту: усі учасники поіменно з відмітками; editable = false — строк виправлення минув або захід скасовано. Перегляд — у журналі доступу. Коди: event_not_found (404), forbidden (403) — у заході є люди поза областю.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getTrainingEventFact()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTrainingEventFact$Response(params: GetTrainingEventFact$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningEventFactDto>> {
+    const obs = getTrainingEventFact(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Форма факту: усі учасники поіменно з відмітками; editable = false — строк виправлення минув або захід скасовано. Перегляд — у журналі доступу. Коди: event_not_found (404), forbidden (403) — у заході є люди поза областю.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getTrainingEventFact$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTrainingEventFact(params: GetTrainingEventFact$Params, context?: HttpContext): Observable<LearningEventFactDto> {
+    const resp = this.getTrainingEventFact$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningEventFactDto>): LearningEventFactDto => r.body)
+    );
+  }
+
+  /** Path part for operation `recordTrainingEventFact()` */
+  static readonly RecordTrainingEventFactPath = '/api/v1/development/events/{id}/fact';
+
+  /**
+   * Внести або виправити факт (повна заміна): захід стає проведеним, присутнім записується проходження й закриваються призначення. Виправлення — до кінця місяця, наступного за фактичною датою. Коди: event_not_found, person_not_found (404); forbidden (403); event_closed, fact_locked, concurrency (409); date_in_future, date_too_early, duration_invalid, attended_required, not_participant, person_inactive, too_many_people (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `recordTrainingEventFact()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  recordTrainingEventFact$Response(params: RecordTrainingEventFact$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningEventFactDto>> {
+    const obs = recordTrainingEventFact(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Внести або виправити факт (повна заміна): захід стає проведеним, присутнім записується проходження й закриваються призначення. Виправлення — до кінця місяця, наступного за фактичною датою. Коди: event_not_found, person_not_found (404); forbidden (403); event_closed, fact_locked, concurrency (409); date_in_future, date_too_early, duration_invalid, attended_required, not_participant, person_inactive, too_many_people (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `recordTrainingEventFact$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  recordTrainingEventFact(params: RecordTrainingEventFact$Params, context?: HttpContext): Observable<LearningEventFactDto> {
+    const resp = this.recordTrainingEventFact$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningEventFactDto>): LearningEventFactDto => r.body)
+    );
+  }
+
+  /** Path part for operation `searchTrainingFactPeople()` */
+  static readonly SearchTrainingFactPeoplePath = '/api/v1/development/events/{id}/fact/people';
+
+  /**
+   * Пошук незапланованого учасника за ПІБ (від 3 символів, до 20): відповідальному — підприємство заходу, керівнику й адміністратору — їхня область. Коди — як у GET /fact.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `searchTrainingFactPeople()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  searchTrainingFactPeople$Response(params: SearchTrainingFactPeople$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<LearningEventPersonHitDto>>> {
+    const obs = searchTrainingFactPeople(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Пошук незапланованого учасника за ПІБ (від 3 символів, до 20): відповідальному — підприємство заходу, керівнику й адміністратору — їхня область. Коди — як у GET /fact.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `searchTrainingFactPeople$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  searchTrainingFactPeople(params: SearchTrainingFactPeople$Params, context?: HttpContext): Observable<Array<LearningEventPersonHitDto>> {
+    const resp = this.searchTrainingFactPeople$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<LearningEventPersonHitDto>>): Array<LearningEventPersonHitDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `listBriefings()` */
+  static readonly ListBriefingsPath = '/api/v1/development/briefings';
+
+  /**
+   * Інструктажі області за період (за замовчуванням — останні 92 дні), від останнього; без ПІБ. Коди: department_not_found (404); range_invalid (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listBriefings()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listBriefings$Response(params?: ListBriefings$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningBriefingPageDto>> {
+    const obs = listBriefings(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Інструктажі області за період (за замовчуванням — останні 92 дні), від останнього; без ПІБ. Коди: department_not_found (404); range_invalid (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listBriefings$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listBriefings(params?: ListBriefings$Params, context?: HttpContext): Observable<LearningBriefingPageDto> {
+    const resp = this.listBriefings$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningBriefingPageDto>): LearningBriefingPageDto => r.body)
+    );
+  }
+
+  /** Path part for operation `recordBriefing()` */
+  static readonly RecordBriefingPath = '/api/v1/development/briefings';
+
+  /**
+   * Записати інструктаж: personIds — працівники області поіменно, outsideCount — лише люди, яких немає в системі (Q-294). Коди: department_not_found, person_not_found, course_not_found (404); briefing_duplicate (409); topic_required, topic_too_long, date_in_future, date_too_early, duration_invalid, participants_required, outside_count_invalid, too_many_people (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `recordBriefing()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  recordBriefing$Response(params: RecordBriefing$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningBriefingDto>> {
+    const obs = recordBriefing(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Записати інструктаж: personIds — працівники області поіменно, outsideCount — лише люди, яких немає в системі (Q-294). Коди: department_not_found, person_not_found, course_not_found (404); briefing_duplicate (409); topic_required, topic_too_long, date_in_future, date_too_early, duration_invalid, participants_required, outside_count_invalid, too_many_people (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `recordBriefing$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  recordBriefing(params: RecordBriefing$Params, context?: HttpContext): Observable<LearningBriefingDto> {
+    const resp = this.recordBriefing$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningBriefingDto>): LearningBriefingDto => r.body)
+    );
+  }
+
+  /** Path part for operation `deleteBriefing()` */
+  static readonly DeleteBriefingPath = '/api/v1/development/briefings/{id}';
+
+  /**
+   * Вилучити помилковий запис у строк виправлення. Коди: briefing_not_found (404); briefing_locked (409).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `deleteBriefing()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  deleteBriefing$Response(params: DeleteBriefing$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = deleteBriefing(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Вилучити помилковий запис у строк виправлення. Коди: briefing_not_found (404); briefing_locked (409).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `deleteBriefing$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  deleteBriefing(params: DeleteBriefing$Params, context?: HttpContext): Observable<void> {
+    const resp = this.deleteBriefing$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `listBriefingPeople()` */
+  static readonly ListBriefingPeoplePath = '/api/v1/development/briefings/{id}/people';
+
+  /**
+   * Поіменні учасники з підрозділів області; кожен перегляд — у журналі доступу. Код: briefing_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listBriefingPeople()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listBriefingPeople$Response(params: ListBriefingPeople$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningBriefingPeopleDto>> {
+    const obs = listBriefingPeople(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Поіменні учасники з підрозділів області; кожен перегляд — у журналі доступу. Код: briefing_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listBriefingPeople$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listBriefingPeople(params: ListBriefingPeople$Params, context?: HttpContext): Observable<LearningBriefingPeopleDto> {
+    const resp = this.listBriefingPeople$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningBriefingPeopleDto>): LearningBriefingPeopleDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getBriefingOptions()` */
+  static readonly GetBriefingOptionsPath = '/api/v1/development/briefings/options';
+
+  /**
+   * Підрозділи області й обов'язкові види навчання для форми.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getBriefingOptions()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getBriefingOptions$Response(params?: GetBriefingOptions$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningBriefingOptionsDto>> {
+    const obs = getBriefingOptions(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Підрозділи області й обов'язкові види навчання для форми.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getBriefingOptions$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getBriefingOptions(params?: GetBriefingOptions$Params, context?: HttpContext): Observable<LearningBriefingOptionsDto> {
+    const resp = this.getBriefingOptions$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningBriefingOptionsDto>): LearningBriefingOptionsDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listBriefingCandidates()` */
+  static readonly ListBriefingCandidatesPath = '/api/v1/development/briefings/people';
+
+  /**
+   * Люди для відмітки: підрозділ (без піддерева, до 200) або пошук за ПІБ в області (від 3 символів, до 20). Код: department_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listBriefingCandidates()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listBriefingCandidates$Response(params?: ListBriefingCandidates$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<LearningEventPersonHitDto>>> {
+    const obs = listBriefingCandidates(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Люди для відмітки: підрозділ (без піддерева, до 200) або пошук за ПІБ в області (від 3 символів, до 20). Код: department_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listBriefingCandidates$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listBriefingCandidates(params?: ListBriefingCandidates$Params, context?: HttpContext): Observable<Array<LearningEventPersonHitDto>> {
+    const resp = this.listBriefingCandidates$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<LearningEventPersonHitDto>>): Array<LearningEventPersonHitDto> => r.body)
     );
   }
 
