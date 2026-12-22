@@ -46,6 +46,9 @@ public sealed record PersonPlacement(
 {
     /// <summary>Усі активні на дату трудові відносини особи (основне серед них); додано з <c>init</c>, щоб не ламати позиційних викликачів.</summary>
     public IReadOnlyList<Guid> ActiveEmploymentIds { get; init; } = [];
+
+    /// <summary>Посада основного місця, а для звільненого — останнього.</summary>
+    public Guid? PositionId { get; init; }
 }
 
 /// <summary>

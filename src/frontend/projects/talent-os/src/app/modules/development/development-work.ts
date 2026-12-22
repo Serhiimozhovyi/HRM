@@ -31,6 +31,7 @@ export const LEARNING_WORK_PERMISSIONS = [PERMISSIONS.learningRequestHandle, PER
         @if (has(perms.learningCatalogManage)) { <a routerLink="/development/training-types" data-test="dev-training-types">{{ 'development.types.open' | transloco }}</a> }
         @if (has(perms.learningEventsManage) || has(perms.learningEventsReport)) { <a routerLink="/development/needs" data-test="dev-needs">{{ 'development.need.open' | transloco }}</a> }
         @if (has(perms.learningEventsRead)) { <a routerLink="/development/events" data-test="dev-events">{{ 'development.events.open' | transloco }}</a> }
+        @if (has(perms.learningEventsReport)) { <a routerLink="/development/dashboard" data-test="dev-dashboard">{{ 'development.dashboard.title' | transloco }}</a> }
       </ui-page-header>
       @if (has(perms.learningRequestHandle)) { <app-home-queue [config]="requests" /> }
       @if (has(perms.learningRuleManage)) { <app-home-queue [config]="runs" /> }

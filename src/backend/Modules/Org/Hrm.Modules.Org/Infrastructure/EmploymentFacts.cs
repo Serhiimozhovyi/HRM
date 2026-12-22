@@ -177,7 +177,7 @@ internal sealed class EmploymentFacts(OrgDbContext db, TimeProvider time) : IEmp
             join s in db.StaffingUnits on e.StaffingUnitId equals s.Id
             join d in db.Departments on s.DepartmentId equals d.Id
             where ids.Contains(e.PersonId)
-            select new { e.PersonId, EmploymentId = e.Id, e.EmploymentType, e.StartDate, e.EndDate, DepartmentId = s.DepartmentId, e.ManagerPersonId, Head = d.HeadPersonId })
+            select new { e.PersonId, EmploymentId = e.Id, e.EmploymentType, e.StartDate, e.EndDate, DepartmentId = s.DepartmentId, s.PositionId, e.ManagerPersonId, Head = d.HeadPersonId })
             .ToListAsync(ct);
         return ids.Select(id =>
         {
@@ -192,12 +192,13 @@ internal sealed class EmploymentFacts(OrgDbContext db, TimeProvider time) : IEmp
                     : active[0];
                 return new PersonPlacement(id, true, main.EmploymentId, main.DepartmentId, main.ManagerPersonId, main.Head, lastEnd, active.Min(r => r.StartDate))
                 {
-                    ActiveEmploymentIds = active.Select(r => r.EmploymentId).ToList()
+                    ActiveEmploymentIds = active.Select(r => r.EmploymentId).ToList(),
+                    PositionId = main.PositionId
                 };
             }
             // Не працює: останнє місце (за найпізнішим початком) лишається для маршруту й області.
             var latest = mine.OrderByDescending(r => r.StartDate).ThenBy(r => r.EmploymentId).FirstOrDefault();
-            return new PersonPlacement(id, false, latest?.EmploymentId, latest?.DepartmentId, latest?.ManagerPersonId, latest?.Head, lastEnd, null);
+            return new PersonPlacement(id, false, latest?.EmploymentId, latest?.DepartmentId, latest?.ManagerPersonId, latest?.Head, lastEnd, null) { PositionId = latest?.PositionId };
         }).ToList();
     }
 

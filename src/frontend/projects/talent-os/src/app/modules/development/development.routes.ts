@@ -22,6 +22,8 @@ export const DEVELOPMENT_ROUTES: Routes = [
   { path: 'needs', canActivate: [anyPermissionGuard(PERMISSIONS.learningEventsManage, PERMISSIONS.learningEventsReport)], loadComponent: () => import('./needs').then((m) => m.Needs) },
   { path: 'events', canActivate: [permissionGuard(PERMISSIONS.learningEventsRead)], loadComponent: () => import('./events').then((m) => m.TrainingEvents) },
   { path: 'briefings', canActivate: [permissionGuard(PERMISSIONS.learningBriefingRecord)], loadComponent: () => import('./briefings').then((m) => m.BriefingsPage) },
+  { path: 'dashboard', canActivate: [permissionGuard(PERMISSIONS.learningEventsReport)], loadComponent: () => import('./training-dashboard').then((m) => m.TrainingDashboard) },
+  { path: 'reports', canActivate: [permissionGuard(PERMISSIONS.learningEventsReport)], loadComponent: () => import('./monthly-reports').then((m) => m.MonthlyReports) },
   { path: 'requests/:id', redirectTo: peek('learningRequests') },
   { path: 'trigger-runs/:id', redirectTo: peek('learningRuns') },
   { path: 'idps/:id', redirectTo: peek('learningPlans') },

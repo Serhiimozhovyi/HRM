@@ -560,6 +560,19 @@ public sealed class DevelopmentEventsJob(IFeatureToggles toggles, IDevelopmentJo
     }
 }
 
+/// <summary>Щогодини: місячний звіт обов'язкового навчання 1-го числа о 08:00 і виправлені версії, якщо дані місяця змінилися.</summary>
+public sealed class DevelopmentMonthlyReportJob(IFeatureToggles toggles, IDevelopmentJobs jobs, ILogger<DevelopmentMonthlyReportJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 0)]
+    [AutomaticRetry(Attempts = 0, OnAttemptsExceeded = AttemptsExceededAction.Delete)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(DevelopmentModule.ModuleFeature.Key, ct) || !await toggles.IsEnabled(DevelopmentModule.EventsFeature.Key, ct)) return;
+        var count = await jobs.RunMonthlyReport(ct);
+        if (count > 0) log.LogInformation("Навчання: сформовано місячних звітів {Count}", count);
+    }
+}
+
 /// <summary>Щодня о 04:30 за Києвом: видалення даних навчання за строками ретенції.</summary>
 public sealed class DevelopmentRetentionJob(IFeatureToggles toggles, IDevelopmentJobs jobs, ILogger<DevelopmentRetentionJob> log)
 {

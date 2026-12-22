@@ -131,6 +131,7 @@ export class Shell {
         // Ті самі дозволи, що й у guard маршруту /development; hradmin із самим читанням заходів веде одразу на «Заходи».
         ...([PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead].some((p) => this.auth.hasPermission(p))
           ? [{ label: t('nav.items.development'), icon: 'graduation' as const, link: this.developmentLink() }] : [off('graduation', 'development')]),
+        ...slice('graduation', 'myLearning', '/me/learning', PERMISSIONS.learningSelf),
         ...(this.assessments.moduleOn() ? [
           ...slice('star', 'assessments', '/development/assessments', PERMISSIONS.assessmentManage),
           ...slice('star', 'teamAssessments', '/development/assessments/team', PERMISSIONS.assessmentRead),
