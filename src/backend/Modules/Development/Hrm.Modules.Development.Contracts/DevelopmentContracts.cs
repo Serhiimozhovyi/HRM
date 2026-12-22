@@ -240,6 +240,23 @@ public interface ILearningOverview
     Task<LearningTeamSummary> GetTeamSummary(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default);
 }
 
+/// <summary>Ключова посада для кабінету керівника: скільки наступників і наскільки готові. Без імен наступників і наставників.</summary>
+public sealed record ReservePositionOverview(
+    Guid KeyPositionId, string PositionName, Guid DepartmentId, string DepartmentName, int Successors, int ReadyNow, int InOneYear, int Later);
+
+/// <summary><see cref="Items"/> — лише ключові посади, які поточний користувач і так бачить у резерві.</summary>
+public sealed record ReserveOverview(int KeyPositions, int Covered, int ReadyNow, IReadOnlyList<ReservePositionOverview> Items);
+
+/// <summary>
+/// Наступники на ключові посади для кабінету. На відміну від решти портів читання, видимість перевіряє сам Development (правила резерву залежать від
+/// особи: ніхто не бачить посаду, яку обіймає, і посаду, куди номінований сам). <c>null</c> — тогл або дозвіл резерву відсутній.
+/// </summary>
+public interface IReserveOverview
+{
+    /// <param name="departmentIds">Вибрані підрозділи кабінету: лише звужують область резерву користувача.</param>
+    Task<ReserveOverview?> ForCurrentUser(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default);
+}
+
 /// <summary>Службові операції Development для Worker.</summary>
 public interface IDevelopmentJobs
 {

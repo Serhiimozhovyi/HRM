@@ -4,6 +4,7 @@
 export interface SectionFlagsDto {
   absences?: boolean;
   newcomers: boolean;
+  people?: boolean;
   risks?: boolean;
   team: boolean;
   turnover: boolean;

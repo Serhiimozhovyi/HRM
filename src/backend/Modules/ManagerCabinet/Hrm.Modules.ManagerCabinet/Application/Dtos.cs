@@ -23,7 +23,7 @@ public sealed record DataFreshnessDto(FreshnessDto Structure, AbsenceFreshnessDt
 public sealed record RootDepartmentDto(Guid Id, string Name);
 
 /// <summary>Розділи, доступні користувачеві (дозвіл джерела й тогл модуля): UI не показує розділ, який тут <c>false</c>.</summary>
-public sealed record SectionFlagsDto(bool Vacancies, bool Newcomers, bool Team, bool Turnover, bool Absences = false, bool Risks = false);
+public sealed record SectionFlagsDto(bool Vacancies, bool Newcomers, bool Team, bool Turnover, bool Absences = false, bool Risks = false, bool People = false);
 
 public sealed record ScopeDto(
     IReadOnlyList<RootDepartmentDto> Roots, Guid? DefaultDepartmentId, DataFreshnessDto DataFreshness, SectionFlagsDto Sections,

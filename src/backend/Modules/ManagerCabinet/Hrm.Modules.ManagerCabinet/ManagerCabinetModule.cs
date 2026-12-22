@@ -39,15 +39,26 @@ public sealed class ManagerCabinetModule : ModuleBase
         "manager-cabinet.risks", "—", "Кабінет керівника: HR-ризики",
         "Показує підрозділи з ризиком масової плинності, постійного недоукомплектування й вигорання та числа за кожним висновком. Плинність і укомплектованість беруться зі звітів, відпустки й лікарняні — з відсутностей 1С. Людей поіменно немає, малі групи приховано. Вимкнено — вкладки немає.");
 
+    public static readonly FeatureDefinition PeopleFeature = new(
+        "manager-cabinet.people", "—", "Кабінет керівника: розвиток підрозділу",
+        "Показує адаптацію новачків, готовність наступників на ключові посади й навчання підрозділу. Наступники видно лише за правами кадрового резерву й без імен. Частка тих, хто пішов у перші місяці, потребує функції «Кабінет керівника: плинність». Вимкнено — вкладки немає.");
+
     public override string Name => "ManagerCabinet";
 
     // Власних таблиць немає, але схема «mgr» зарезервована за модулем: Migrator створює порожню схему, а гранти hrm_app пропускають
     // схему, якої немає (AppRoleGrants ітерує pg_namespace).
     public override string Schema => "mgr";
 
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, TurnoverFeature, AbsencesFeature, RisksFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, TurnoverFeature, AbsencesFeature, RisksFeature, PeopleFeature];
 
-    public override IReadOnlyList<SettingDefinition> Settings => RiskSettings.Definitions;
+    public override IReadOnlyList<SettingDefinition> Settings =>
+    [
+        .. RiskSettings.Definitions,
+        new(ManagerCabinetSettings.EarlyLeaveDaysShort, "Кабінет керівника: звільнення в перші місяці, коротший строк, днів від прийому", SettingValueType.Int, "90", 1, 365,
+            Permission: SettingDefinition.HrPolicyPermission),
+        new(ManagerCabinetSettings.EarlyLeaveDays, "Кабінет керівника: звільнення в перші місяці, довший строк, днів від прийому", SettingValueType.Int, "183", 1, 365,
+            Permission: SettingDefinition.HrPolicyPermission)
+    ];
 
     public override IReadOnlyList<Permission> Permissions =>
     [

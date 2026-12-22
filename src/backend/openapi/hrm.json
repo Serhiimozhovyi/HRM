@@ -20322,6 +20322,36 @@
         }
       }
     },
+    "/api/v1/manager/people": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerPeople",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerPeopleDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/manager/absences": {
       "get": {
         "tags": [
@@ -42068,6 +42098,264 @@
           }
         }
       },
+      "ManagerAdaptationDto": {
+        "required": [
+          "early",
+          "active",
+          "overdue",
+          "withoutMentor",
+          "decisionDue"
+        ],
+        "type": "object",
+        "properties": {
+          "early": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ManagerEarlyLeaveDto"
+            }
+          },
+          "active": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withoutMentor": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "decisionDue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ManagerEarlyLeaveDto": {
+        "required": [
+          "days",
+          "state",
+          "percent",
+          "left",
+          "hired"
+        ],
+        "type": "object",
+        "properties": {
+          "days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "state": {
+            "type": "string"
+          },
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "left": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hired": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ManagerKeyPositionDto": {
+        "required": [
+          "keyPositionId",
+          "positionName",
+          "departmentName",
+          "successors",
+          "readyNow",
+          "inOneYear",
+          "later"
+        ],
+        "type": "object",
+        "properties": {
+          "keyPositionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "successors": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "readyNow": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "inOneYear": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "later": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ManagerPeopleDto": {
+        "required": [
+          "asOf",
+          "minGroup",
+          "adaptation",
+          "succession",
+          "learning"
+        ],
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date"
+          },
+          "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "adaptation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManagerAdaptationDto"
+              }
+            ]
+          },
+          "succession": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManagerSuccessionDto"
+              }
+            ]
+          },
+          "learning": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LearningTileDto"
+              }
+            ]
+          }
+        }
+      },
+      "ManagerSuccessionDto": {
+        "required": [
+          "keyPositions",
+          "covered",
+          "readyNow",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "keyPositions": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "covered": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "readyNow": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagerKeyPositionDto"
+            }
+          }
+        }
+      },
       "ManagerTeamMemberDto": {
         "required": [
           "personId",
@@ -51301,6 +51589,10 @@
             "default": false
           },
           "risks": {
+            "type": "boolean",
+            "default": false
+          },
+          "people": {
             "type": "boolean",
             "default": false
           }

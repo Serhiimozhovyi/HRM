@@ -9,6 +9,8 @@ public static class ManagerCabinetSettings
     public const int DefaultTurnoverMonths = 12;
     public const string EarlyLeaveDays = "manager-cabinet.early-leave-days";
     public const int DefaultEarlyLeaveDays = 183;
+    public const string EarlyLeaveDaysShort = "manager-cabinet.early-leave-days-short";
+    public const int DefaultEarlyLeaveDaysShort = 90;
     public const string UnderstaffedThresholdPct = "manager-cabinet.understaffed-threshold-pct";
     public const int DefaultUnderstaffedThresholdPct = 85;
     public const string InboxMaxPerSource = "manager-cabinet.inbox-max-per-source";

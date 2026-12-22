@@ -33,7 +33,7 @@ public class CabinetDataRules
         typeof(DataFreshness), typeof(VacancyStageCount), typeof(VacancyOverview), typeof(VacancyStats), typeof(NewcomerOverview), typeof(PendingAction),
         typeof(PresenceStats), typeof(AbsenceCalendar), typeof(TeamAbsenceRow), typeof(AbsenceInterval), typeof(OverlapPeriod), typeof(CurrentAbsence),
         typeof(AbsenceReturn), typeof(BalanceCount), typeof(EmploymentDeadline), typeof(AbsenceOverlapRule), typeof(AbsenceSyncResult), typeof(DepartmentStrain),
-        typeof(Hrm.Modules.Reports.Contracts.DepartmentTrends)
+        typeof(Hrm.Modules.Reports.Contracts.DepartmentTrends), typeof(Hrm.Modules.Development.Contracts.ReserveOverview)
     ];
 
     private static IEnumerable<Type> CabinetDtos() =>
@@ -114,7 +114,7 @@ public class CabinetDataRules
         }
 
         var paths = root["paths"]!.AsObject().Where(p => p.Key.StartsWith("/api/v1/manager/", StringComparison.Ordinal)).ToList();
-        paths.Count.ShouldBe(10);
+        paths.Count.ShouldBe(11);
         foreach (var (_, item) in paths) Walk(item);
         properties.ShouldNotBeEmpty();
         properties.Where(IsForbidden).Distinct().ShouldBeEmpty();

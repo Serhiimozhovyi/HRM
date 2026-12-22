@@ -999,6 +999,8 @@ export type { GetManagerNewcomers$Params as GetManagerNewcomers$Params } from '.
 export { getManagerNewcomers as getManagerNewcomers } from './fn/manager-cabinet/get-manager-newcomers';
 export type { GetManagerRisks$Params as GetManagerRisks$Params } from './fn/manager-cabinet/get-manager-risks';
 export { getManagerRisks as getManagerRisks } from './fn/manager-cabinet/get-manager-risks';
+export type { GetManagerPeople$Params as GetManagerPeople$Params } from './fn/manager-cabinet/get-manager-people';
+export { getManagerPeople as getManagerPeople } from './fn/manager-cabinet/get-manager-people';
 export type { GetManagerAbsences$Params as GetManagerAbsences$Params } from './fn/manager-cabinet/get-manager-absences';
 export { getManagerAbsences as getManagerAbsences } from './fn/manager-cabinet/get-manager-absences';
 export type { GetManagerDeadlines$Params as GetManagerDeadlines$Params } from './fn/manager-cabinet/get-manager-deadlines';

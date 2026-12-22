@@ -849,4 +849,69 @@ public class DevelopmentReserveTests(HrmFixture fixture) : DevelopmentHarness(fi
         }
         finally { await Cleanup(); }
     }
+
+    private const string People = "/api/v1/manager/people";
+
+    [Fact]
+    public async Task Manager_cabinet_shows_only_counts_of_successors_and_hides_own_position()
+    {
+        await using var r = await NewReserveWorld();
+        try
+        {
+            var key = await KeyPosition(r.Hrbp, r.W.Pos.Id, r.W.Dept.Id);
+            var second = await KeyPosition(r.Hrbp, r.Pos2.Id, r.W.Dept.Id);
+            var nominee = await Staff(r);
+            await Nominate(r.Hrbp, key, nominee.Person.Id, "ready_now");
+            var head = await Staff(r);
+            var (_, manager) = await Linked("hiring_manager", ScopeKind.Subtree, r.W.Dept.Id, head.Person);
+
+            var raw = await (await manager.Get(People)).Content.ReadAsStringAsync();
+            var s = JsonNode.Parse(raw)!["succession"]!;
+            s["keyPositions"]!.GetValue<int>().ShouldBe(2);
+            s["covered"]!.GetValue<int>().ShouldBe(1);
+            var item = s["items"]!.AsArray().Single(i => i!["keyPositionId"]!.GetValue<Guid>() == key)!;
+            item["readyNow"]!.GetValue<int>().ShouldBe(1);
+            raw.ShouldNotContain(nominee.Person.LastName);
+            raw.ShouldNotContain(nominee.Person.Id.ToString());
+
+            // Номінований на другу посаду керівник її не бачить: ні в списку, ні в кількості.
+            await Nominate(r.Hrbp, second, head.Person.Id);
+            var after = (await manager.GetJson(People))["succession"]!;
+            after["keyPositions"]!.GetValue<int>().ShouldBe(1);
+            after["items"]!.AsArray().Any(i => i!["keyPositionId"]!.GetValue<Guid>() == second).ShouldBeFalse();
+
+            // Без зв'язку з особою — жодної посади (fail-closed), чужий керівник — своє порожнє.
+            var (_, unlinked) = await Linked("hiring_manager", ScopeKind.Subtree, r.W.Dept.Id, null);
+            ((await unlinked.GetJson(People))["succession"]?["items"]?.AsArray().Count ?? 0).ShouldBe(0);
+            (await r.W.ForeignManager.Get($"{People}?departmentId={r.W.Dept.Id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        }
+        finally { await Cleanup(); }
+    }
+
+    [Fact]
+    public async Task Manager_cabinet_people_page_needs_source_rights_and_hides_small_cohort()
+    {
+        await using var r = await NewReserveWorld();
+        var role = await fx.CreateRole("manager.cabinet.read");
+        var bare = await fx.ClientFor(await fx.UserWithRole(role, ScopeKind.Subtree, r.W.Dept.Id)).GetJson(People);
+        bare["succession"].ShouldBeNull();
+        bare["learning"].ShouldBeNull();
+        (await fx.ClientFor(await fx.CreateUser("employee", ScopeKind.Own, null)).Get(People)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        for (var i = 0; i < 3; i++) await r.W.Org.Employ(await r.W.Org.Person($"Новий{Guid.NewGuid():N}"[..14], "Тест"), r.StaffUnit, Today().AddDays(-200), i == 0 ? Today().AddDays(-150) : null);
+        await WithToggle("manager-cabinet.turnover", true, async () =>
+        {
+            var early = (await r.W.Manager.GetJson(People))["adaptation"]!["early"]!.AsArray();
+            early.Count.ShouldBe(2);
+            foreach (var e in early) { e!["state"]!.GetValue<string>().ShouldBe("hidden"); e["left"].ShouldBeNull(); e["hired"].ShouldBeNull(); }
+            for (var i = 0; i < 3; i++) await r.W.Org.Employ(await r.W.Org.Person($"Новий{Guid.NewGuid():N}"[..14], "Тест"), r.StaffUnit, Today().AddDays(-300));
+            var shown = (await r.W.Manager.GetJson(People))["adaptation"]!["early"]!.AsArray();
+            shown[0]!["state"]!.GetValue<string>().ShouldBe("shown");
+            shown[0]!["days"]!.GetValue<int>().ShouldBe(90);
+            shown[0]!["left"]!.GetValue<int>().ShouldBe(1);
+            shown[0]!["hired"]!.GetValue<int>().ShouldBe(6);
+        });
+        await WithToggle("manager-cabinet.turnover", false, async () => ((await r.W.Manager.GetJson(People))["adaptation"]?["early"]).ShouldBeNull());
+        await WithToggle("manager-cabinet.people", false, async () => (await r.W.Manager.Get(People)).StatusCode.ShouldBe(HttpStatusCode.NotFound));
+    }
 }

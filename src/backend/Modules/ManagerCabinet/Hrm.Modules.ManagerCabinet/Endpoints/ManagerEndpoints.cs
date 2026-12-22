@@ -45,6 +45,11 @@ internal static class ManagerEndpoints
             .WithName("getManagerRisks").RequireFeature(feature).RequireFeature(ManagerCabinetModule.RisksFeature.Key)
             .RequirePermission(ManagerCabinetPermissions.CabinetRead);
 
+        // Розвиток підрозділу (БВ-8): блоки без права-джерела приходять порожніми.
+        g.MapGet("/people", (Guid? departmentId, IDispatcher d, CancellationToken ct) => d.Query(new GetPeopleQuery(departmentId), ct))
+            .WithName("getManagerPeople").RequireFeature(feature).RequireFeature(ManagerCabinetModule.PeopleFeature.Key)
+            .RequirePermission(ManagerCabinetPermissions.CabinetRead);
+
         // Відсутності (зріз 2): окремий дозвіл (вид «лікарняний» стосується здоров'я) і окремий тогл секцій.
         var absences = ManagerCabinetModule.AbsencesFeature.Key;
         g.MapGet("/absences", (Guid? departmentId, DateOnly? from, DateOnly? to, IDispatcher d, CancellationToken ct) =>

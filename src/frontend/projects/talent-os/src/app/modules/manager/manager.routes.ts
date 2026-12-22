@@ -21,6 +21,7 @@ export const MANAGER_ROUTES: Routes = [
         path: 'absences', canActivate: [permissionGuard(PERMISSIONS.managerAbsenceRead)],
         loadComponent: () => import('./manager-absences').then((m) => m.ManagerAbsences),
       },
+      { path: 'people', loadComponent: () => import('./manager-people').then((m) => m.ManagerPeople) },
       { path: 'risks', loadComponent: () => import('./manager-risks').then((m) => m.ManagerRisks) },
       {
         path: 'deadlines', canActivate: [permissionGuard(PERMISSIONS.managerTeamRead)],
