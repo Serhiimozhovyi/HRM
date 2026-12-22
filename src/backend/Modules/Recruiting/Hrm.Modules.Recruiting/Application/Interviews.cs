@@ -15,22 +15,26 @@ using Microsoft.EntityFrameworkCore;
 namespace Hrm.Modules.Recruiting.Application;
 
 // Співбесіди (БВ-14): вільні слоти за зайнятістю учасників у HRM і відсутностями з 1С, перенесення, скасування, .ics.
-// Календарі Outlook/Google ще не підключено (Q-361): зайнятість поза HRM не видно, посилання на зустріч вставляють вручну (ADR-0011).
+// Календар Outlook — за тоглом recruiting.outlook (InterviewCalendar, ADR-0036). Без нього зайнятість поза HRM не видно, а посилання вставляють вручну.
 
 public sealed record InterviewPersonDto(Guid UserId, string Name);
 
 public sealed record InterviewDto(
     Guid Id, Guid ApplicationId, string CandidateName, Guid VacancyId, string VacancyTitle, string DepartmentName,
     string Kind, string Format, string? Place, string? Note, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Status, string? CancelReason,
-    string? OrganizerName, IReadOnlyList<InterviewPersonDto> Participants, bool NotifyCandidate, bool CanManage);
+    string? OrganizerName, IReadOnlyList<InterviewPersonDto> Participants, bool NotifyCandidate, bool CanManage,
+    string? CalendarStatus = null);
 
 /// <summary>Кого можна запросити: лише ті, хто вже бачить кандидата; <paramref name="Suggested"/> — керівник вакансії й рекрутер заявки.</summary>
 public sealed record InterviewInviteeDto(Guid UserId, string Name, bool Suggested);
 
 public sealed record InterviewSlotDto(DateTimeOffset StartsAt, DateTimeOffset EndsAt);
 
+/// <summary><paramref name="CalendarOn"/> — слоти враховують Outlook; <paramref name="CalendarUnavailable"/> — він зараз не відповів;
+/// <paramref name="CalendarUnknown"/> — обрані учасники без пошти, їхньої зайнятості в Outlook не видно.</summary>
 public sealed record InterviewOptionsDto(
-    IReadOnlyList<InterviewInviteeDto> People, IReadOnlyList<InterviewSlotDto> Slots, bool CandidateHasEmail, bool LettersEnabled);
+    IReadOnlyList<InterviewInviteeDto> People, IReadOnlyList<InterviewSlotDto> Slots, bool CandidateHasEmail, bool LettersEnabled,
+    bool CalendarOn, bool CalendarUnavailable, IReadOnlyList<string> CalendarUnknown);
 
 public static class InterviewSettings
 {
@@ -43,7 +47,7 @@ public static class InterviewSettings
 }
 
 /// <summary>Зайнятий проміжок: інша співбесіда або день відсутності. Причину відсутності не показуємо.</summary>
-public sealed record BusyInterval(Guid? UserId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, bool Absence);
+public sealed record BusyInterval(Guid? UserId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, bool Absence, bool Calendar = false);
 
 public static class InterviewSlots
 {
@@ -115,25 +119,30 @@ internal sealed class InterviewPlanner(RecruitingDbContext db, IAccessDirectory 
     }
 
     public async Task<IReadOnlyList<InterviewSlotDto>> Slots(
-        IReadOnlyCollection<Guid> userIds, Guid candidateId, DateOnly from, int days, int minutes, Guid? except, CancellationToken ct)
+        IReadOnlyCollection<Guid> userIds, Guid candidateId, DateOnly from, int days, int minutes, Guid? except,
+        CalendarSnapshot calendar, CancellationToken ct)
     {
         var dayStart = Math.Clamp(await settings.Get(InterviewSettings.DayStart, InterviewSettings.DefaultDayStart, ct), 0, 23);
         var dayEnd = Math.Clamp(await settings.Get(InterviewSettings.DayEnd, InterviewSettings.DefaultDayEnd, ct), dayStart + 1, 24);
         var busy = await Busy(userIds, candidateId, from, from.AddDays(days - 1), except, ct);
+        busy.AddRange(calendar.Busy);
         return InterviewSlots.Find(from, days, minutes, dayStart, dayEnd, time.GetUtcNow(), busy, 200);
     }
 
     /// <summary>Перевірка перед збереженням: запрошені — з дозволеного кола, проміжки не перетинаються (якщо користувач не вирішив інакше).</summary>
-    public async Task Ensure(JobApplication application, InterviewInput input, Guid? except, CancellationToken ct)
+    public async Task Ensure(JobApplication application, InterviewInput input, Guid? except, CalendarSnapshot calendar, CancellationToken ct)
     {
         var people = (await People(application, ct)).ToDictionary(p => p.UserId, p => p.Name);
         if (input.ParticipantIds.Any(id => !people.ContainsKey(id)))
             throw new AppException("interview_participant_forbidden", "Запросити можна лише того, хто бачить кандидатів цього підрозділу.", 422);
         if (input.IgnoreConflicts) return;
         var busy = await Busy(input.ParticipantIds, application.CandidateId, KyivCalendar.DateOf(input.StartsAt), KyivCalendar.DateOf(input.EndsAt), except, ct);
+        busy.AddRange(calendar.Busy);
         var clashes = busy.Where(b => b.StartsAt < input.EndsAt && b.EndsAt > input.StartsAt).ToList();
         if (clashes.Count == 0) return;
-        var names = clashes.Select(c => c.UserId is { } id ? $"{people[id]} ({(c.Absence ? "відсутній(-я)" : "інша співбесіда")})" : "кандидат (інша співбесіда)").Distinct();
+        // Нашу співбесіду видно і в HRM, і в Outlook: називаємо людину один раз, точнішою причиною.
+        var names = clashes.Where(c => !c.Calendar || !clashes.Any(o => o.UserId == c.UserId && !o.Calendar))
+            .Select(c => c.UserId is { } id ? $"{people[id]} ({(c.Calendar ? "зустріч в Outlook" : c.Absence ? "відсутній(-я)" : "інша співбесіда")})" : "кандидат (інша співбесіда)").Distinct();
         throw new AppException("interview_conflict", $"Час зайнятий: {string.Join(", ", names)}.", 409);
     }
 
@@ -156,7 +165,7 @@ internal sealed class InterviewPlanner(RecruitingDbContext db, IAccessDirectory 
             return new InterviewDto(r.Id, r.ApplicationId, a.FullName, a.Application.VacancyId, a.Title, a.DepartmentName, r.Kind, r.Format, r.Place, r.Note,
                 r.StartsAt, r.EndsAt, r.Status, r.CancelReason, r.OrganizerUserId is { } o ? names.GetValueOrDefault(o) : null,
                 [.. participants.Where(p => p.InterviewId == r.Id).Select(p => new InterviewPersonDto(p.UserId, names.GetValueOrDefault(p.UserId, "—"))).OrderBy(p => p.Name)],
-                r.NotifyCandidate, canManage(a.Application));
+                r.NotifyCandidate, canManage(a.Application), r.CalendarStatus);
         })];
     }
 
@@ -198,7 +207,7 @@ public sealed record InterviewOptionsQuery(Guid ApplicationId, DateOnly? From, i
     : IQuery<InterviewOptionsDto>;
 
 internal sealed class InterviewOptionsHandler(
-    RecruitingDbContext db, Visibility visibility, InterviewPlanner planner, IFeatureToggles toggles, TimeProvider time)
+    RecruitingDbContext db, Visibility visibility, InterviewPlanner planner, InterviewCalendar calendar, IFeatureToggles toggles, TimeProvider time)
     : IQueryHandler<InterviewOptionsQuery, InterviewOptionsDto>
 {
     public async Task<InterviewOptionsDto> Handle(InterviewOptionsQuery query, CancellationToken ct)
@@ -208,9 +217,12 @@ internal sealed class InterviewOptionsHandler(
         var chosen = (query.ParticipantIds ?? [.. people.Where(p => p.Suggested).Select(p => p.UserId)]).Where(id => people.Any(p => p.UserId == id)).Distinct().Take(15).ToList();
         var today = KyivCalendar.DateOf(time.GetUtcNow());
         var from = query.From is { } f && f > today ? f : today;
-        var slots = await planner.Slots(chosen, application.CandidateId, from, Math.Clamp(query.Days, 1, 14), Math.Clamp(query.Minutes, 15, 480), query.Except, ct);
+        var days = Math.Clamp(query.Days, 1, 14);
+        var outlook = await calendar.Snapshot(chosen, from, from.AddDays(days - 1), query.Except, ct);
+        var slots = await planner.Slots(chosen, application.CandidateId, from, days, Math.Clamp(query.Minutes, 15, 480), query.Except, outlook, ct);
         var hasEmail = await db.Candidates.AsNoTracking().AnyAsync(c => c.Id == application.CandidateId && c.Email != null, ct);
-        return new InterviewOptionsDto(people, slots, hasEmail, await toggles.IsEnabled(RecruitingModule.LettersFeature.Key, ct));
+        return new InterviewOptionsDto(people, slots, hasEmail, await toggles.IsEnabled(RecruitingModule.LettersFeature.Key, ct),
+            outlook.On, outlook.Unavailable, outlook.Unknown);
     }
 }
 
@@ -221,7 +233,7 @@ internal sealed class PlanInterviewValidator : AbstractValidator<PlanInterviewCo
     public PlanInterviewValidator(TimeProvider time) => RuleFor(x => x.Input).SetValidator(new InterviewInputValidator(time)).OverridePropertyName("");
 }
 
-internal sealed class PlanInterviewHandler(RecruitingDbContext db, Visibility visibility, InterviewPlanner planner, ICurrentUser user)
+internal sealed class PlanInterviewHandler(RecruitingDbContext db, Visibility visibility, InterviewPlanner planner, InterviewCalendar calendar, ICurrentUser user)
     : ICommandHandler<PlanInterviewCommand, InterviewDto>
 {
     public async Task<InterviewDto> Handle(PlanInterviewCommand command, CancellationToken ct)
@@ -229,10 +241,11 @@ internal sealed class PlanInterviewHandler(RecruitingDbContext db, Visibility vi
         var application = await visibility.Application(command.ApplicationId, RecruitingPermissions.ApplicationMove, ct);
         if (application.Status != ApplicationStatus.Active)
             throw new AppException("application_not_active", "Заявка вже закрита: співбесіду призначити не можна.", 409);
+        var outlook = await calendar.Snapshot(command.Input, null, ct);
         var interview = await planner.Locked(async () =>
         {
-            await planner.Ensure(application, command.Input, null, ct);
-            var row = Interview.Plan(application.Id, command.Input.Terms, user.UserId);
+            await planner.Ensure(application, command.Input, null, outlook, ct);
+            var row = Interview.Plan(application.Id, command.Input.Terms, user.UserId, outlook.On);
             db.Interviews.Add(row);
             db.InterviewParticipants.AddRange(command.Input.ParticipantIds.Select(id => new InterviewParticipant(row.Id, id)));
             await db.SaveChangesAsync(ct);
@@ -265,17 +278,18 @@ internal sealed class MoveInterviewValidator : AbstractValidator<MoveInterviewCo
     public MoveInterviewValidator(TimeProvider time) => RuleFor(x => x.Input).SetValidator(new InterviewInputValidator(time)).OverridePropertyName("");
 }
 
-internal sealed class MoveInterviewHandler(RecruitingDbContext db, Visibility visibility, InterviewPlanner planner) : ICommandHandler<MoveInterviewCommand, InterviewDto>
+internal sealed class MoveInterviewHandler(RecruitingDbContext db, Visibility visibility, InterviewPlanner planner, InterviewCalendar calendar) : ICommandHandler<MoveInterviewCommand, InterviewDto>
 {
     public async Task<InterviewDto> Handle(MoveInterviewCommand command, CancellationToken ct)
     {
         var (interview, application) = await InterviewLoader.Managed(db, visibility, command.Id, ct);
+        var outlook = await calendar.Snapshot(command.Input, interview.Id, ct);
         await planner.Locked(async () =>
         {
-            await planner.Ensure(application, command.Input, interview.Id, ct);
+            await planner.Ensure(application, command.Input, interview.Id, outlook, ct);
             var current = await db.InterviewParticipants.Where(p => p.InterviewId == interview.Id).ToListAsync(ct);
             var removed = current.Where(p => !command.Input.ParticipantIds.Contains(p.UserId)).ToList();
-            interview.Move(command.Input.Terms, [.. removed.Select(p => p.UserId)]);
+            interview.Move(command.Input.Terms, [.. removed.Select(p => p.UserId)], outlook.On);
             db.InterviewParticipants.RemoveRange(removed);
             db.InterviewParticipants.AddRange(command.Input.ParticipantIds.Where(id => current.All(p => p.UserId != id)).Select(id => new InterviewParticipant(interview.Id, id)));
             await db.SaveChangesAsync(ct);

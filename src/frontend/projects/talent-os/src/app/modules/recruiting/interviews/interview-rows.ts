@@ -28,6 +28,7 @@ const TONES: Record<string, UiBadgeTone> = { planned: 'accent', done: 'ok', no_s
             @if (showCandidate()) { <span class="ui-mute">{{ i.vacancyTitle }}, {{ i.departmentName }}</span> }
             <span>{{ 'interviews.format.' + i.format | transloco }}@if (i.place) {: @if (isLink(i.place)) { <a [href]="i.place" target="_blank" rel="noopener noreferrer">{{ i.place }}</a> } @else { {{ i.place }} } }</span>
             <span class="ui-mute">{{ names(i) }}</span>
+            @if (calendarNote(i); as c) { <span [class.warn]="i.calendarStatus === 'failed'" [class.ui-mute]="i.calendarStatus !== 'failed'" data-test="outlook">{{ c | transloco }}</span> }
             @if (i.note) { <span>{{ i.note }}</span> }
             @if (i.cancelReason) { <span class="ui-mute">{{ i.cancelReason }}</span> }
           </div>
@@ -70,6 +71,7 @@ const TONES: Record<string, UiBadgeTone> = { planned: 'accent', done: 'ok', no_s
     .off .when, .off .what { opacity: 0.65; }
     .when, .what { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
     .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .warn { color: var(--ui-warn); }
     .actions { display: flex; gap: 6px; align-items: flex-start; flex-wrap: wrap; justify-content: flex-end; }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -93,6 +95,11 @@ export class InterviewRows {
   protected readonly day = (i: InterviewDto) => dayLabel(kyivDay(i.startsAt));
   protected readonly names = (i: InterviewDto) => i.participants.map((p) => p.name).join(', ');
   protected readonly isLink = (place: string) => /^https?:\/\//i.test(place);
+  /** Стан в Outlook: після скасування цікавий лише збій, бо зустріч лишилася в календарях. */
+  protected readonly calendarNote = (i: InterviewDto): string | null =>
+    !i.calendarStatus ? null
+      : i.status === 'cancelled' ? (i.calendarStatus === 'failed' ? 'interviews.outlook.cancelFailed' : null)
+        : i.status === 'planned' ? 'interviews.outlook.' + i.calendarStatus : null;
   /** Уже почалася, а підсумку немає. */
   protected readonly overdue = (i: InterviewDto) => i.status === 'planned' && Date.parse(i.startsAt) <= Date.now();
   protected readonly tone = (i: InterviewDto): UiBadgeTone => (this.overdue(i) ? 'warn' : (TONES[i.status] ?? 'neutral'));

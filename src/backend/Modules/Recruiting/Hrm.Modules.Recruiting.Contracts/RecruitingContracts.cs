@@ -80,6 +80,10 @@ public static class InterviewChanges
 [IntegrationEvent("recruiting.interview-changed")]
 public sealed record InterviewChanged(Guid InterviewId, Guid ApplicationId, string Change, int Sequence, IReadOnlyList<Guid> RemovedUserIds) : IIntegrationEvent;
 
+/// <summary>Співбесіду треба передати в календар; після відповіді календаря (чи збою) виходить <see cref="InterviewChanged"/>.</summary>
+[IntegrationEvent("recruiting.interview-calendar-requested")]
+public sealed record InterviewCalendarRequested(Guid InterviewId, string Change, int Sequence, IReadOnlyList<Guid> RemovedUserIds) : IIntegrationEvent;
+
 [IntegrationEvent("recruiting.interview-reminder")]
 public sealed record InterviewReminder(Guid InterviewId, Guid ApplicationId, int Sequence) : IIntegrationEvent;
 
@@ -349,6 +353,9 @@ public static class RecruitingFeatureKeys
 
     /// <summary>Співбесіди (БВ-14): планування, вільні слоти, нагадування.</summary>
     public const string Interviews = "recruiting.interviews";
+
+    /// <summary>Календар Outlook для співбесід (ADR-0036): зайнятість учасників, зустріч і посилання.</summary>
+    public const string Outlook = "recruiting.outlook";
 
     /// <summary>Офер кандидату (TDD offer-approval); вимкнено за замовчуванням, Local вмикає LocalSeeder.</summary>
     public const string Offer = "recruiting.offer";

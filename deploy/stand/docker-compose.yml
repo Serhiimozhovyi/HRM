@@ -13,6 +13,7 @@ x-app: &app
     Smtp__Host: mailpit
     Files__Storage: Disk
     Files__Disk__Root: /data/files
+    Files__ClamAv__Host: clamav
     Public__Files__Storage: Disk
     Public__Files__Disk__Root: /data/files
     # Запити приходять через тунель (cloudflared у мережі compose): довіряємо X-Forwarded-Proto з приватних мереж Docker.
@@ -83,6 +84,20 @@ services:
     env_file: [.secrets/mailpit.env]
     ports:
       - "127.0.0.1:28025:8025"
+    restart: unless-stopped
+
+  # Антивірус, лише за бажанням: близько 1,2 ГБ пам'яті, тож типово не запускається (README, «Перевірка файлів»).
+  clamav:
+    image: clamav/clamav:1.4
+    profiles: [antivirus]
+    volumes:
+      - clamav-data:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 15s
+      timeout: 10s
+      retries: 40
+      start_period: 120s
     restart: unless-stopped
 
   migrator:
@@ -166,3 +181,4 @@ services:
 volumes:
   postgres-data:
   files-data:
+  clamav-data:

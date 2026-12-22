@@ -38550,6 +38550,12 @@
           },
           "canManage": {
             "type": "boolean"
+          },
+          "calendarStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -38578,7 +38584,10 @@
           "people",
           "slots",
           "candidateHasEmail",
-          "lettersEnabled"
+          "lettersEnabled",
+          "calendarOn",
+          "calendarUnavailable",
+          "calendarUnknown"
         ],
         "type": "object",
         "properties": {
@@ -38599,6 +38608,18 @@
           },
           "lettersEnabled": {
             "type": "boolean"
+          },
+          "calendarOn": {
+            "type": "boolean"
+          },
+          "calendarUnavailable": {
+            "type": "boolean"
+          },
+          "calendarUnknown": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

@@ -2,6 +2,10 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Security;
+using Hrm.Platform.Features;
+using Hrm.Platform.Messaging;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Hrm.IntegrationTests;
@@ -128,6 +132,107 @@ public class InterviewTests(HrmFixture fx)
         }
         (await Inbox(s.ManagerUser.Id, id)).ShouldBe(["recruiting.interview.reminder", "recruiting.interview.scheduled"]);
     }
+
+    [Fact]
+    public async Task Outlook_busy_time_is_respected_and_the_letter_waits_for_the_meeting_link()
+    {
+        await using var app = WithOutlook();
+        var s = await Slice1Scenario.Create(fx);
+        var recruiter = HrmFixture.ClientOn(app, s.RecruiterEastUser);
+        var (application, email) = await Candidate(s, await s.OpenVacancy(), $"Календарний {s.Tag}");
+
+        var options = await recruiter.GetJson($"{Api}/applications/{application}/interview-options?days=14&participantIds={s.ManagerUser.Id}");
+        options["calendarOn"]!.GetValue<bool>().ShouldBeTrue();
+        options["calendarUnavailable"]!.GetValue<bool>().ShouldBeFalse();
+        var busyHour = StubHour(s.ManagerUser.Email);
+        var slots = options["slots"]!.AsArray();
+        slots.ShouldNotBeEmpty();
+        slots.Select(x => KyivHour(x!)).ShouldNotContain(busyHour);
+
+        // Зайнятий в Outlook час: 409 з причиною.
+        var free = slots.First(x => KyivHour(x!) != busyHour)!;
+        var day = free["startsAt"]!.GetValue<DateTimeOffset>();
+        var clash = System.Text.Json.JsonSerializer.SerializeToNode(new { startsAt = day.AddHours(busyHour - KyivHour(free)), endsAt = day.AddHours(busyHour - KyivHour(free) + 1) })!;
+        var refused = await recruiter.Post($"{Api}/applications/{application}/interviews", Body(clash, [s.ManagerUser.Id], place: null));
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("зустріч в Outlook");
+
+        var id = await Plan(recruiter, application, Body(free, [s.ManagerUser.Id], place: null));
+        (await Row(recruiter, application))["calendarStatus"]!.GetValue<string>().ShouldBe("pending");
+        (await Letters(email)).ShouldBe(0);
+        await Drain(app);
+        var row = await Row(recruiter, application);
+        row["calendarStatus"]!.GetValue<string>().ShouldBe("synced");
+        var link = row["place"]!.GetValue<string>();
+        link.ShouldStartWith("https://teams.example.com/");
+        (await fx.Sql<long>($"select count(*) from notify.email_outbox where to_email = '{email}' and body like '%{link}%'")).ShouldBe(1);
+        (await Inbox(s.ManagerUser.Id, id)).ShouldBe(["recruiting.interview.scheduled"]);
+
+        (await recruiter.Post($"{Api}/interviews/{id}/cancel", new { reason = "Вигадана причина" })).EnsureSuccessStatusCode();
+        await Drain(app);
+        (await Inbox(s.ManagerUser.Id, id)).ShouldBe(["recruiting.interview.cancelled", "recruiting.interview.scheduled"]);
+        (await fx.Sql<long>($"select count(*) from recruit.interview where id = '{id}' and calendar_status = 'synced' and calendar_event_id is null")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Outlook_failure_does_not_stop_planning_and_people_are_still_told()
+    {
+        await using var app = WithOutlook();
+        var s = await Slice1Scenario.Create(fx);
+        await fx.Exec($"update access.\"user\" set email = 'calendar-fail-{s.Tag}@example.test' where id = '{s.ManagerUser.Id}'");
+        var recruiter = HrmFixture.ClientOn(app, s.RecruiterEastUser);
+        var (application, email) = await Candidate(s, await s.OpenVacancy(), $"Збійний {s.Tag}");
+        var options = await recruiter.GetJson($"{Api}/applications/{application}/interview-options?days=14&participantIds={s.ManagerUser.Id}");
+        options["calendarUnavailable"]!.GetValue<bool>().ShouldBeTrue();
+        var id = await Plan(recruiter, application, Body(options["slots"]![0]!, [s.ManagerUser.Id], place: null));
+        await Drain(app);
+        (await Row(recruiter, application))["calendarStatus"]!.GetValue<string>().ShouldBe("failed");
+        (await Inbox(s.ManagerUser.Id, id)).ShouldBe(["recruiting.interview.scheduled"]);
+        (await Letters(email)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Without_a_connected_calendar_the_toggle_cannot_be_enabled()
+    {
+        async Task<string?> Refusal(WebApplicationFactory<Program> app)
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            try { foreach (var g in scope.ServiceProvider.GetServices<IFeatureGuard>().Where(g => g.GetType().Name == "InterviewCalendarGuard")) await g.EnsureCanEnable(RecruitingFeatureKeys.Outlook); }
+            catch (Hrm.Platform.Domain.AppException e) { return e.Code; }
+            return null;
+        }
+        (await Refusal(fx.Factory)).ShouldBe("calendar_not_connected");
+        await using var app = WithOutlook();
+        (await Refusal(app)).ShouldBeNull();
+    }
+
+    private WebApplicationFactory<Program> WithOutlook() => fx.Factory.WithWebHostBuilder(b =>
+        b.UseSetting("Recruiting:Calendar:Adapter", "stub").UseSetting("Recruiting:Calendar:AllowStub", "true"));
+
+    private static async Task Drain(WebApplicationFactory<Program> app)
+    {
+        for (var i = 0; i < 50; i++)
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            if (await scope.ServiceProvider.GetRequiredService<OutboxDispatcher>().DispatchBatch(CancellationToken.None) == 0) return;
+        }
+    }
+
+    private static async Task<Guid> Plan(ApiClient client, Guid application, object body)
+    {
+        var response = await client.Post($"{Api}/applications/{application}/interviews", body);
+        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return (await client.Read<JsonNode>(response))["id"]!.GetValue<Guid>();
+    }
+
+    private static async Task<JsonNode> Row(ApiClient client, Guid application) =>
+        (await client.GetJson($"{Api}/interviews?applicationId={application}")).AsArray().Single()!;
+
+    private static int KyivHour(JsonNode slot) =>
+        TimeZoneInfo.ConvertTime(slot["startsAt"]!.GetValue<DateTimeOffset>(), TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).Hour;
+
+    /// <summary>Година зайнятості заглушки: те саме правило, що в StubCalendarProvider.</summary>
+    private static int StubHour(string email) => 10 + email.ToLowerInvariant().Sum(c => c) % 6;
 
     private async Task<List<string>> Inbox(Guid user, Guid interview) =>
         [.. (await fx.Sql<string>($"select coalesce(string_agg(split_part(dedupe_key, ':', 1), ',' order by dedupe_key), '') from notify.inbox_item where user_id = '{user}' and dedupe_key like '%{interview}%'"))

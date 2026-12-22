@@ -16,6 +16,7 @@ const futureEnd = `${addDays(kyivDay(new Date()), 1)}T09:00:00Z`;
 const options: InterviewOptionsDto = {
   people: [{ userId: 'u1', name: 'Олена Рекрутер', suggested: true }, { userId: 'u2', name: 'Ігор Інший', suggested: false }],
   slots: [{ startsAt: future, endsAt: futureEnd }], candidateHasEmail: true, lettersEnabled: true,
+  calendarOn: false, calendarUnavailable: false, calendarUnknown: [],
 };
 const interview = (over: Partial<InterviewDto> = {}): InterviewDto => ({
   id: 'i1', applicationId: 'a1', candidateId: 'c1', candidateName: 'Тест Кандидат', vacancyId: 'v1', vacancyTitle: 'Агроном', departmentName: 'Полтава',
@@ -84,6 +85,35 @@ describe('interviews', () => {
     const put = http.expectOne((r) => r.method === 'PUT');
     expect(put.request.body.ignoreConflicts).toBe(true);
     put.flush(interview());
+  });
+
+  it('підказка про календар: підключено, не відповідає, людина без пошти', () => {
+    setup();
+    const f = create(InterviewDialog, { applicationId: 'a1' });
+    flushOptions(f);
+    expect(q(f, 'slots-hint')!.textContent).toContain('ще не підключений');
+    f.destroy();
+    const on = create(InterviewDialog, { applicationId: 'a1' });
+    flushOptions(on, { ...options, calendarOn: true, calendarUnknown: ['Ігор Інший'] });
+    expect(q(on, 'slots-hint')!.textContent).toContain('календарі Outlook');
+    expect(q(on, 'calendar-unknown')!.textContent).toContain('Ігор Інший');
+    on.destroy();
+    const down = create(InterviewDialog, { applicationId: 'a1' });
+    flushOptions(down, { ...options, calendarOn: true, calendarUnavailable: true });
+    expect(q(down, 'slots-hint')!.textContent).toContain('не відповідає');
+  });
+
+  it('стан в Outlook видно в списку, а скасована каже лише про збій', () => {
+    setup();
+    const f = create(ApplicationInterviews, { applicationId: 'a1' });
+    http.expectOne((r) => r.url.endsWith('/recruiting/interviews')).flush([
+      interview({ calendarStatus: 'failed' }), interview({ id: 'i2', status: 'cancelled', calendarStatus: 'synced' }), interview({ id: 'i3', status: 'cancelled', calendarStatus: 'failed' }),
+    ]);
+    f.detectChanges();
+    const notes = [...(f.nativeElement as HTMLElement).querySelectorAll('[data-test="outlook"]')].map((n) => n.textContent);
+    expect(notes.length).toBe(2);
+    expect(notes[0]).toContain('Не вдалося додати');
+    expect(notes[1]).toContain('Видаліть її');
   });
 
   it('офіс без адреси не зберігається', () => {
