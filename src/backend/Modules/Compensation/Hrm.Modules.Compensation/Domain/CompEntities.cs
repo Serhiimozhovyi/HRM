@@ -12,7 +12,7 @@ public sealed class SalaryRange : Entity
     public string Source { get; private set; } = "";
     public Guid? PositionId { get; private set; }
 
-    /// <summary>Грейд замість посади (Q-158): зберігається, але в Org грейду немає, тож у перевірці «нижче діапазону» поки не бере участі (Q-173).</summary>
+    /// <summary>Грейд замість посади (Q-158): діє для посад цього грейду того самого джерела, якщо діапазону самої посади немає (Q-173).</summary>
     public string? Grade { get; private set; }
 
     /// <summary>Підприємство; null — загальний діапазон (діє, якщо для підприємства свого немає).</summary>

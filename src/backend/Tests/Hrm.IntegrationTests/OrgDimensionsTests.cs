@@ -69,6 +69,21 @@ public class OrgDimensionsTests(HrmFixture fx)
         (await Function()).ShouldBe(tag);
     }
 
+    /// <summary>Грейд посади (Q-173): необов'язкова колонка, без неї значення лишається.</summary>
+    [Fact]
+    public async Task Position_grade_comes_from_an_optional_column_of_the_import()
+    {
+        var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        var tag = $"gr{Guid.NewGuid():N}"[..10];
+        var source = $"file:{tag}";
+        await Import(hr, source, tag, null, null, ("grade", "G4"));
+        await Import(hr, source, tag, null, null);
+        var id = await fx.Sql<Guid>($"select id from org.position where source = '{source}'");
+        (await Row(hr, tag, "positions", id))["grade"]!.GetValue<string>().ShouldBe("G4");
+        await Import(hr, source, tag, null, null, ("grade", ""));
+        (await Row(hr, tag, "positions", id))["grade"].ShouldBeNull();
+    }
+
     [Fact]
     public async Task The_directory_needs_the_import_permission_and_valid_rows()
     {

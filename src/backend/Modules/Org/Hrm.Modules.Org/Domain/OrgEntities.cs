@@ -136,6 +136,8 @@ public sealed class Position : ExternalEntity
 
     public void SetFunction(string? function) => Function = function;
 
+    public void SetGrade(string? grade) => Grade = grade;
+
     public void SetFunctionName(string? name) => FunctionName = name;
 }
 

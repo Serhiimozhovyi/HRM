@@ -71,7 +71,7 @@ import { UiButton, UiEmptyState, UiFormField, UiPageHeader, UiToastService } fro
             <thead><tr>
               <th><input type="checkbox" [checked]="allPicked()" [disabled]="editable().length === 0" (change)="toggleAll()" [attr.aria-label]="'orgImport.dimensions.pickAll' | transloco" data-test="dim-pick-all" /></th>
               <th scope="col">{{ 'orgImport.dimensions.position' | transloco }}</th><th scope="col">{{ 'orgImport.dimensions.function' | transloco }}</th>
-              <th scope="col">{{ 'orgImport.dimensions.category' | transloco }}</th>
+              <th scope="col">{{ 'orgImport.dimensions.category' | transloco }}</th><th scope="col">{{ 'orgImport.dimensions.grade' | transloco }}</th>
             </tr></thead>
             <tbody>
               @for (p of d.positions; track p.id) {
@@ -79,6 +79,7 @@ import { UiButton, UiEmptyState, UiFormField, UiPageHeader, UiToastService } fro
                   <td>@if (p.editable) { <input type="checkbox" [checked]="picked().has(p.id)" (change)="toggle(p)" [attr.aria-label]="p.name" data-test="dim-pick" /> }</td>
                   <td>{{ p.name }}</td><td>{{ p.function ?? '—' }}</td>
                   <td>{{ p.category ?? ('orgImport.dimensions.none' | transloco) }}@if (!p.editable) { <span class="ui-mute"> · {{ 'orgImport.dimensions.from1c' | transloco }}</span> }</td>
+                  <td data-test="dim-grade">{{ p.grade ?? '—' }}</td>
                 </tr>
               }
             </tbody>

@@ -33,8 +33,11 @@ public sealed record MetricStaffingUnit(Guid Id, Guid DepartmentId, Guid Positio
 /// <summary>Підрозділ: підприємство, батьківський, назва й матеріалізований шлях (<c>/id/id/</c>, id без дефісів).</summary>
 public sealed record MetricDepartment(Guid Id, Guid EnterpriseId, Guid? ParentId, string Name, string Path);
 
-/// <summary>Посада: назва, категорія й функція (розрізи метрик). <see cref="FunctionName"/> — назва функції для показу (Q-174), якщо файл її дав.</summary>
-public sealed record MetricPosition(Guid Id, string Name, string? Category, string? Function, string? FunctionName = null);
+/// <summary>
+/// Посада: назва, категорія й функція (розрізи метрик). <see cref="FunctionName"/> — назва функції для показу (Q-174); <see cref="Grade"/> — грейд посади (Q-173).
+/// Обидва — якщо файл їх дав. <see cref="Source"/> — джерело посади: грейди різних джерел не зіставляються.
+/// </summary>
+public sealed record MetricPosition(Guid Id, string Name, string? Category, string? Function, string? FunctionName = null, string? Grade = null, string Source = "");
 
 public static class MetricPositions
 {

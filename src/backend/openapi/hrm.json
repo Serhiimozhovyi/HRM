@@ -48354,7 +48354,8 @@
           "name",
           "category",
           "function",
-          "editable"
+          "editable",
+          "grade"
         ],
         "type": "object",
         "properties": {
@@ -48379,6 +48380,12 @@
           },
           "editable": {
             "type": "boolean"
+          },
+          "grade": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

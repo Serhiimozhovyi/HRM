@@ -31,7 +31,7 @@ internal sealed class SalaryRangeImporter(
         var batch = await adapter.Fetch(ct);
         var source = adapter.Source;
         var config = await settings.Read(ct);
-        var (report, touched) = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        var (report, touched, grades) = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -116,11 +116,15 @@ internal sealed class SalaryRangeImporter(
                 ? []
                 : existing.Select(r => (r.PositionId, r.EnterpriseId)).Concat(resolved.Select(x => (x.Key.PositionId, x.Key.EnterpriseId)))
                     .Where(k => k.PositionId is not null).Select(k => (k.PositionId!.Value, k.EnterpriseId ?? Guid.Empty)).ToHashSet();
-            return (dto, keys);
+            var byGrade = !apply
+                ? []
+                : existing.Select(r => (r.PositionId, r.Grade, r.EnterpriseId)).Concat(resolved.Select(x => (x.Key.PositionId, x.Key.Grade, x.Key.EnterpriseId)))
+                    .Where(k => k.PositionId is null && k.Grade is not null).Select(k => (k.Grade!, k.EnterpriseId ?? Guid.Empty)).ToHashSet();
+            return (dto, keys, byGrade);
         });
         if (report.Applied)
         {
-            var changed = await writer.RecomputeRanges(touched, ct);
+            var changed = await writer.RecomputeRanges(touched, ct, grades, source);
             log.LogInformation("Діапазони окладів ({Adapter}): нових {Inserted}, замінено {Replaced}, відхилено {Rejected}, перераховано рядків знімка {Changed}",
                 report.Adapter, report.Inserted, report.Replaced, report.Rejected, changed);
         }

@@ -694,6 +694,40 @@ public class CompensationTests(HrmFixture fx) : IAsyncLifetime
         (await Count($"comp.salary_month where position_id = '{r.Id}' and range_min is null and not below_range")).ShouldBe(2);
     }
 
+    /// <summary>
+    /// Q-173: діапазон грейду діє лише для посад цього грейду, які не мають свого; діапазон посади завжди важливіший, навіть якщо він загальний, а
+    /// діапазон грейду — підприємства. Прибрали діапазони — ознака зникає.
+    /// </summary>
+    [Fact]
+    public async Task A_grade_range_applies_only_to_positions_without_their_own_range()
+    {
+        await using var org = await NewOrg();
+        var d = await org.Dept("Компенсації Грейд");
+        var own = await org.Position("Агроном");
+        var graded = await org.Position("Водій");
+        var plain = await org.Position("Охоронець");
+        await fx.Exec($"update org.position set grade = 'g4' where id in ('{own.Id}', '{graded.Id}')");
+        foreach (var (p, salary) in new[] { (own, 9000m), (graded, 9000m), (plain, 9000m) })
+            await org.Employ(await org.Person($"Грейд{p.Name}", "Тест"), await org.Unit(d, p, 1), Ago(400), salary: salary);
+        await SalarySnapshot();
+
+        object Grade(decimal min) => new { grade = "G4", enterpriseExtRef = "E", validFrom = "2016-01-01", min, max = 20000m };
+        var admin = await NewClient("cnb", ScopeKind.All, null);
+        await admin.Read<JsonNode>(await Import(admin, org.Source, Json(Range(own.ExtRef, 8000, 20000, "2016-01-01"), Grade(10000))));
+        Task<string> State(Guid position) =>
+            fx.Sql<string>($"select coalesce(range_min::int::text, '-') || ':' || below_range from comp.salary_month where month = '{June:yyyy-MM-dd}' and position_id = '{position}'");
+        (await State(own.Id)).ShouldBe("8000:false");
+        (await State(graded.Id)).ShouldBe("10000:true");
+        (await State(plain.Id)).ShouldBe("-:false");
+
+        // Нічний прохід дає те саме; новий мінімум грейду торкається лише посад без свого діапазону.
+        await SalarySnapshot();
+        (await State(graded.Id)).ShouldBe("10000:true");
+        await admin.Read<JsonNode>(await Import(admin, org.Source, Json(Range(own.ExtRef, 8000, 20000, "2016-01-01"), Grade(8500))));
+        (await State(own.Id)).ShouldBe("8000:false");
+        (await State(graded.Id)).ShouldBe("8500:false");
+    }
+
     /// <summary>Журнал імпортів: область «підприємство» бачить лише імпорти своїх підприємств; область «все» — усі.</summary>
     [Fact]
     public async Task Import_journal_is_limited_to_the_viewers_enterprises()

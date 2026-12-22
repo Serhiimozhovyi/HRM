@@ -9,7 +9,7 @@ import { OrgDimensions } from './org-dimensions';
 describe('OrgDimensions', () => {
   const data = {
     enterprises: [{ id: 'e1', name: 'ТОВ «Перше»', cluster: null, editable: true }, { id: 'e2', name: 'ТОВ «Друге»', cluster: 'Центр', editable: false }],
-    positions: [{ id: 'p1', name: 'Слюсар', category: null, function: null, editable: true }, { id: 'p2', name: 'Директор', category: 'Керівники', function: null, editable: false }],
+    positions: [{ id: 'p1', name: 'Слюсар', category: null, function: null, editable: true, grade: 'G4' }, { id: 'p2', name: 'Директор', category: 'Керівники', function: null, editable: false, grade: null }],
     truncated: false, withoutCategory: 1, clusters: ['Центр'], categories: ['Керівники'],
   };
 

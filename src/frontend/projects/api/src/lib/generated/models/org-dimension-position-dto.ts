@@ -5,6 +5,7 @@ export interface OrgDimensionPositionDto {
   category: (string | null);
   editable: boolean;
   function: (string | null);
+  grade: (string | null);
   id: string;
   name: string;
 }
