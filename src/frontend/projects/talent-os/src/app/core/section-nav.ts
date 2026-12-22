@@ -1,19 +1,22 @@
-import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
-import { IsActiveMatchOptions, RouterLink, RouterLinkActive } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink } from '@angular/router';
+import { filter, map } from 'rxjs';
 import { AuthService } from './auth/auth.service';
 
 export interface SectionPage { key: string; url: string; label: string; perms: readonly string[] }
 
+const pathOf = (url: string): string => url.split(/[?#]/)[0];
+
 /** Сторінки одного розділу вкладками під заголовком: видно, де ви, і будь-яка сусідня — за один клік. Одну сторінку вкладкою не показуємо. */
 @Component({
   selector: 'app-section-nav',
-  imports: [RouterLink, RouterLinkActive],
+  imports: [RouterLink],
   template: `
     @if (pages().length > 1) {
       <nav [attr.aria-label]="label()">
         @for (p of pages(); track p.key) {
-          <a [routerLink]="p.url" [class.on]="current() === p.key" [attr.aria-current]="current() === p.key ? 'page' : null" routerLinkActive="on" ariaCurrentWhenActive="page"
-             [routerLinkActiveOptions]="match" [attr.data-test]="testPrefix() + p.key">{{ p.label }}</a>
+          <a [routerLink]="p.url" [class.on]="active() === p.key" [attr.aria-current]="active() === p.key ? 'page' : null" [attr.data-test]="testPrefix() + p.key">{{ p.label }}</a>
         }
       </nav>
     }
@@ -32,8 +35,11 @@ export class SectionNav {
   readonly testPrefix = input('nav-');
   /** Вкладка сторінки, адреса якої не збігається з адресою вкладки. */
   readonly current = input<string | null>(null);
+  private readonly router = inject(Router);
   /** Фільтри й вигляд в адресі не знімають підсвічування. */
-  protected readonly match: IsActiveMatchOptions = { paths: 'exact', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored' };
+  private readonly path = toSignal(
+    this.router.events.pipe(filter((e) => e instanceof NavigationEnd), map((e) => pathOf(e.urlAfterRedirects))), { initialValue: pathOf(this.router.url) });
+  protected readonly active = computed(() => this.current() ?? this.pages().find((p) => p.url === this.path())?.key ?? null);
 }
 
 /** Лише сторінки, які людині дозволені (потрібне будь-яке з прав). Викликати в контексті інʼєкції. */
