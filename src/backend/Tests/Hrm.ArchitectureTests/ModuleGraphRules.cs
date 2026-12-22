@@ -53,13 +53,14 @@ public class ModuleGraphRules
         ["Processes"] = [],
         // HR Admin → Org (працівник, підрозділ, посада), Access (користувачі, кандидати на рішення), Files (вкладення), Processes (IProcessEngine),
         // Audit (журнал доступу). Onboarding і Notifications підписуються на його події: HR Admin про них не знає.
-        ["HrAdmin"] = ["Org", "Access", "Files", "Processes", "Audit"],
+        // → Compensation (ADR-0033): лише ISalaryCheck — коди перевірки нового окладу, без сум.
+        ["HrAdmin"] = ["Org", "Access", "Files", "Processes", "Audit", "Compensation"],
         // Reports (ADR-0022, TDD hr-metrics-payroll): факти лише через Contracts — IMetricFacts/IAbsenceFacts (Org), IExitFacts (Onboarding),
         // IVacancyFacts (Recruiting), IMilitaryAggregates (HR Admin), журнал доступу (Audit); Access — адресати алертів (PR 2).
         // → Compensation (PR 2): лише ICompensationSignals (лічильники окладів нижче діапазону й відсоток перевищення ФОП, без сум) — Compensation_is_seen_by_reports_only_through_signals.
         ["Reports"] = ["Org", "Access", "Audit", "Onboarding", "Recruiting", "HrAdmin", "Compensation"],
         // Compensation (ADR-0021) → Org (ISalaryFacts — лише тут, довідники, ПІБ для списку «нижче діапазону»), Audit (журнал доступу), AiTasks (аналіз місячного
-        // звіту ФОП: лише агреговані суми груп від порогу; оклади агентам не йдуть). Сповіщень немає; на нього посилається лише Reports (сигнали).
+        // звіту ФОП: лише агреговані суми груп від порогу; оклади агентам не йдуть). Сповіщень немає; на нього посилаються Reports (сигнали) і HR Admin (перевірка нового окладу, ADR-0033).
         ["Compensation"] = ["Org", "Audit", "AiTasks"]
     };
 
@@ -217,7 +218,7 @@ public class ModuleGraphRules
         var hrAdmin = actual["HrAdmin"];
         foreach (var forbidden in new[] { "Onboarding", "ManagerCabinet", "Notifications", "Psychology", "AiTasks", "CandidatePortal", "Recruiting", "Development" })
             hrAdmin.ShouldNotContain(forbidden, $"HrAdmin посилається на {forbidden}");
-        hrAdmin.Order().ToList().ShouldBe(["Access", "Audit", "Files", "Org", "Processes"]);
+        hrAdmin.Order().ToList().ShouldBe(["Access", "Audit", "Compensation", "Files", "Org", "Processes"]);
     }
 
     [Fact]

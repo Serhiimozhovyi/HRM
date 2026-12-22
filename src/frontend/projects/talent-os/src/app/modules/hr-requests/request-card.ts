@@ -12,6 +12,7 @@ import { PERMISSIONS } from '../../core/permissions';
 import { RealtimeService } from '../../core/realtime/realtime.service';
 import { FieldDef, HR_STYLES, OPTION_KEYS, REQUEST_FIELDS, REQUEST_STATUS_TONE, formatMoney, isPayReviewProblem, num, quiet, showProblem } from './hr-requests-common';
 import { PayReview } from './pay-review';
+import { SalaryCheck } from './salary-check';
 import { RequestDialog } from './request-dialog';
 import { RequestEventLine } from './request-event-line';
 import { ListMemory } from '../../core/list-state';
@@ -24,7 +25,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
  */
 @Component({
   selector: 'app-request-card',
-  imports: [RouterLink, TranslocoPipe, UiButton, UiEmptyState, UiFormField, UiIcon, UiStatusBadge, KyivDatePipe, PayReview, RequestDialog, RequestEventLine],
+  imports: [RouterLink, TranslocoPipe, UiButton, UiEmptyState, UiFormField, UiIcon, UiStatusBadge, KyivDatePipe, PayReview, SalaryCheck, RequestDialog, RequestEventLine],
   template: `
     @if (notFound()) {
       <ui-empty-state icon="info" [title]="'hrRequests.card.notFound' | transloco" [description]="'hrRequests.card.notFoundText' | transloco" data-test="request-not-found">
@@ -64,6 +65,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
       </div>
 
       <app-pay-review [card]="c" (reviewed)="reviewed($event)" />
+      <app-salary-check [card]="c" />
       @if (c.hrEvent; as ev) { <div class="event-line"><app-request-event-line [event]="ev" /></div> }
       @if (c.status === 'in_approval' && c.process.engine === 'bpms') {
         <p class="notice" data-test="bpms-note"><ui-icon name="info" [size]="14" /> {{ 'hrRequests.card.bpms' | transloco: { step: (c.process.status ?? '—') } }}</p>

@@ -16,7 +16,7 @@ namespace Hrm.Modules.Compensation;
 /// <c>file</c> — завантаження C&amp;B, <c>stub</c> — лише Local, CI, Testing), щомісячний знімок окладів з Org (<c>ISalaryFacts</c> дозволено лише тут),
 /// статистика окладів посада × підприємство для C&amp;B, поіменний список «нижче діапазону» з журналом доступу, лічильники для алертів Reports.
 /// Контроль ФОП (БВ-9, TDD payroll-control): порт <c>IPayrollSource</c>, відхилення бюджет/факт, місячний звіт з AI-аналізом (AiTasks).
-/// Назовні — лише агрегати без сум.
+/// Назовні — лише агрегати й коди без сум (перевірка нового окладу для HR Admin — ADR-0033).
 /// </summary>
 public sealed class CompensationModule : ModuleBase
 {
@@ -79,6 +79,7 @@ public sealed class CompensationModule : ModuleBase
         services.AddScoped<PayrollImporter>();
         services.AddScoped<PayrollReader>();
         services.AddScoped<PayrollControlQueries>();
+        services.AddScoped<ISalaryCheck, SalaryCheck>();
         services.AddScoped<PayrollReportBuilder>();
         services.AddScoped<PayrollReportService>();
         services.AddScoped<IAiTaskType, PayrollAnalysisTaskType>();

@@ -32,9 +32,12 @@ import { downloadHrRequestFile } from '../fn/hr-requests/download-hr-request-fil
 import { DownloadHrRequestFile$Params } from '../fn/hr-requests/download-hr-request-file';
 import { getHrRequest } from '../fn/hr-requests/get-hr-request';
 import { GetHrRequest$Params } from '../fn/hr-requests/get-hr-request';
+import { getHrRequestSalaryCheck } from '../fn/hr-requests/get-hr-request-salary-check';
+import { GetHrRequestSalaryCheck$Params } from '../fn/hr-requests/get-hr-request-salary-check';
 import { HrRequestCardDto } from '../models/hr-request-card-dto';
 import { HrRequestListDto } from '../models/hr-request-list-dto';
 import { HrRequestPeopleDto } from '../models/hr-request-people-dto';
+import { HrRequestSalaryCheckDto } from '../models/hr-request-salary-check-dto';
 import { HrRequestTypesDto } from '../models/hr-request-types-dto';
 import { listHrRequestPeople } from '../fn/hr-requests/list-hr-request-people';
 import { ListHrRequestPeople$Params } from '../fn/hr-requests/list-hr-request-people';
@@ -386,6 +389,37 @@ export class HrRequestsService extends BaseService {
     const resp = this.reviewHrRequestPay$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<HrRequestCardDto>): HrRequestCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getHrRequestSalaryCheck()` */
+  static readonly GetHrRequestSalaryCheckPath = '/api/v1/hr-requests/{id}/salary-check';
+
+  /**
+   * Новий оклад у запиті на зміну окладу проти діапазону посади (within, below, above, unknown) і бюджету ФОП підрозділу (within, over, unknown). Лише коди, без меж і сум; рішення не блокує. Бачить той, хто вирішує чи виконує запит і має hradmin.hr-event.pay; ініціатору — 403. 404 — тогл hr-requests.salary-check вимкнено чи в запиті немає що перевіряти.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getHrRequestSalaryCheck()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getHrRequestSalaryCheck$Response(params: GetHrRequestSalaryCheck$Params, context?: HttpContext): Observable<StrictHttpResponse<HrRequestSalaryCheckDto>> {
+    const obs = getHrRequestSalaryCheck(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Новий оклад у запиті на зміну окладу проти діапазону посади (within, below, above, unknown) і бюджету ФОП підрозділу (within, over, unknown). Лише коди, без меж і сум; рішення не блокує. Бачить той, хто вирішує чи виконує запит і має hradmin.hr-event.pay; ініціатору — 403. 404 — тогл hr-requests.salary-check вимкнено чи в запиті немає що перевіряти.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getHrRequestSalaryCheck$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getHrRequestSalaryCheck(params: GetHrRequestSalaryCheck$Params, context?: HttpContext): Observable<HrRequestSalaryCheckDto> {
+    const resp = this.getHrRequestSalaryCheck$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<HrRequestSalaryCheckDto>): HrRequestSalaryCheckDto => r.body)
     );
   }
 

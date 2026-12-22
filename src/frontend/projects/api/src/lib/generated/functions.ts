@@ -501,6 +501,8 @@ export type { DecideHrRequest$Params as DecideHrRequest$Params } from './fn/hr-r
 export { decideHrRequest as decideHrRequest } from './fn/hr-requests/decide-hr-request';
 export type { ReviewHrRequestPay$Params as ReviewHrRequestPay$Params } from './fn/hr-requests/review-hr-request-pay';
 export { reviewHrRequestPay as reviewHrRequestPay } from './fn/hr-requests/review-hr-request-pay';
+export type { GetHrRequestSalaryCheck$Params as GetHrRequestSalaryCheck$Params } from './fn/hr-requests/get-hr-request-salary-check';
+export { getHrRequestSalaryCheck as getHrRequestSalaryCheck } from './fn/hr-requests/get-hr-request-salary-check';
 export type { CompleteHrRequest$Params as CompleteHrRequest$Params } from './fn/hr-requests/complete-hr-request';
 export { completeHrRequest as completeHrRequest } from './fn/hr-requests/complete-hr-request';
 export type { CancelHrRequest$Params as CancelHrRequest$Params } from './fn/hr-requests/cancel-hr-request';

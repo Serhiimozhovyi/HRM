@@ -8061,6 +8061,38 @@
         }
       }
     },
+    "/api/v1/hr-requests/{id}/salary-check": {
+      "get": {
+        "tags": [
+          "HrRequests"
+        ],
+        "description": "Новий оклад у запиті на зміну окладу проти діапазону посади (within, below, above, unknown) і бюджету ФОП підрозділу (within, over, unknown). Лише коди, без меж і сум; рішення не блокує. Бачить той, хто вирішує чи виконує запит і має hradmin.hr-event.pay; ініціатору — 403. 404 — тогл hr-requests.salary-check вимкнено чи в запиті немає що перевіряти.",
+        "operationId": "getHrRequestSalaryCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrRequestSalaryCheckDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/hr-requests/{id}/done": {
       "post": {
         "tags": [
@@ -36441,6 +36473,33 @@
             "format": "date-time"
           },
           "engineChanged": {
+            "type": "boolean"
+          }
+        }
+      },
+      "HrRequestSalaryCheckDto": {
+        "required": [
+          "range",
+          "budget",
+          "budgetMonth",
+          "budgetTestData"
+        ],
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string"
+          },
+          "budget": {
+            "type": "string"
+          },
+          "budgetMonth": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "budgetTestData": {
             "type": "boolean"
           }
         }

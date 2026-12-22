@@ -78,6 +78,10 @@ public sealed class HrAdminModule : ModuleBase
         HrAdminFeatureKeys.PayReview, "БВ-2", "Перевірка окладу C&B у переведенні",
         "Запит на переведення з новим окладом спершу перевіряє C&B, потім погоджує інша людина. Стосується запитів, надісланих після ввімкнення. Вимкнено — запит погоджують без цього кроку.");
 
+    public static readonly FeatureDefinition SalaryCheckFeature = new(
+        HrAdminFeatureKeys.SalaryCheck, "БВ-3", "Перевірка нового окладу",
+        "У запиті на зміну окладу HR і C&B бачать, чи новий оклад у межах діапазону посади й чи вміститься він у бюджет ФОП підрозділу. Лише попередження: рішення не блокує. Діапазон потребує comp.salary, бюджет — comp.payroll. Вимкнено — перевірки не видно.");
+
     public static readonly FeatureDefinition AccessChangesFeature = new(
         HrEventFeatureKeys.AccessChanges, "БВ-2", "Зміна доступів після переведення",
         "Після реєстрації наказу про переведення ІТ отримує задачу змінити доступи працівника: сторінка «Зміна доступів», вхідна дія, стан у картці кадрової події. Потребує тоглу hr-events. Вимкнено — сторінка повертає 404, вхідної дії немає.");
@@ -91,7 +95,7 @@ public sealed class HrAdminModule : ModuleBase
     public override IReadOnlyList<FeatureDefinition> Features =>
     [
         ModuleFeature, PayFeature, DismissalFeature, DeadlinesFeature, DataCheckFeature, MilitaryFeature, MilitarySyncFeature, MilitaryManagerNoticeFeature, PersonalDataReminderFeature, HrEventsFeature,
-        HrEventRequestsFeature, HrEventReconcileFeature, HrEventOnboardingFeature, PayReviewFeature, AccessChangesFeature
+        HrEventRequestsFeature, HrEventReconcileFeature, HrEventOnboardingFeature, PayReviewFeature, AccessChangesFeature, SalaryCheckFeature
     ];
 
     public override IReadOnlyList<Permission> Permissions =>

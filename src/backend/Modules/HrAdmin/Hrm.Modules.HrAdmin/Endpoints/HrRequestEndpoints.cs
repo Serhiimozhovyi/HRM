@@ -76,6 +76,13 @@ internal static class HrRequestEndpoints
                              "404 — тогл hr-requests.pay-review вимкнено.")
             .RequirePermission(HrControlPermissionCodes.DataCheckPay);
 
+        g.MapGet("/{id:guid}/salary-check", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetRequestSalaryCheckQuery(id), ct))
+            .WithName("getHrRequestSalaryCheck")
+            .WithDescription("Новий оклад у запиті на зміну окладу проти діапазону посади (within, below, above, unknown) і бюджету ФОП підрозділу (within, over, unknown). " +
+                             "Лише коди, без меж і сум; рішення не блокує. Бачить той, хто вирішує чи виконує запит і має hradmin.hr-event.pay; ініціатору — 403. " +
+                             "404 — тогл hr-requests.salary-check вимкнено чи в запиті немає що перевіряти.")
+            .RequireFeature(HrAdminFeatureKeys.SalaryCheck).RequirePermission(HrEventPermissionCodes.Pay);
+
         g.MapPost("/{id:guid}/done", (Guid id, HrRequestDoneBody body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new DoneRequestCommand(id, body.Note, body.FileIds), ct))
             .WithName("completeHrRequest")

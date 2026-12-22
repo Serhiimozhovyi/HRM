@@ -33,7 +33,7 @@ public class CompensationRules
     {
         var edges = Compensation.GetReferencedAssemblies().Select(a => a.Name!).Where(n => n.StartsWith("Hrm.Modules.", StringComparison.Ordinal)).Order().ToList();
         edges.ShouldBe(["Hrm.Modules.AiTasks.Contracts", "Hrm.Modules.Audit.Contracts", "Hrm.Modules.Compensation.Contracts", "Hrm.Modules.Org.Contracts"]);
-        foreach (var module in Modules.All.Where(m => m.Name is not ("Compensation" or "Reports")))
+        foreach (var module in Modules.All.Where(m => m.Name is not ("Compensation" or "Reports" or "HrAdmin")))
             module.Implementation.GetReferencedAssemblies().Select(a => a.Name!).ShouldNotContain("Hrm.Modules.Compensation.Contracts", module.Name);
     }
 
@@ -53,6 +53,17 @@ public class CompensationRules
             .ShouldBe(["Count", "DepartmentId", "EnterpriseId"]);
         typeof(Hrm.Modules.Compensation.Contracts.PayrollOverBudget).GetProperties().Select(p => p.Name).Order().ToList()
             .ShouldBe(["DepartmentId", "EnterpriseId", "OverPermille"]);
+    }
+
+    [Fact]
+    public void Hr_admin_sees_compensation_only_through_the_salary_check_codes()
+    {
+        // ADR-0033: лише перевірка нового окладу (коди), а не сигнали, джоби чи дозволи модуля.
+        ReportsRules.ReferencedTypeNames(typeof(Hrm.Modules.HrAdmin.HrAdminModule).Assembly)
+            .Where(t => t.Namespace == "Hrm.Modules.Compensation.Contracts").Select(t => t.Name).Distinct().Order().ToList()
+            .ShouldBeSubsetOf(["ISalaryCheck", "SalaryBudgetPlaces", "SalaryCheckResult", "SalaryRangePlaces"]);
+        typeof(Hrm.Modules.Compensation.Contracts.SalaryCheckResult).GetProperties().Select(p => p.Name).Order().ToList()
+            .ShouldBe(["Budget", "BudgetMonth", "BudgetTestData", "Range"]);
     }
 
     [Fact]

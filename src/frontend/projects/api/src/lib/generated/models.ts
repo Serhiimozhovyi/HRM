@@ -292,6 +292,7 @@ export type { HrRequestPayReviewDto } from './models/hr-request-pay-review-dto';
 export type { HrRequestPeopleDto } from './models/hr-request-people-dto';
 export type { HrRequestPersonDto } from './models/hr-request-person-dto';
 export type { HrRequestProcessDto } from './models/hr-request-process-dto';
+export type { HrRequestSalaryCheckDto } from './models/hr-request-salary-check-dto';
 export type { HrRequestTypeDto } from './models/hr-request-type-dto';
 export type { HrRequestTypesDto } from './models/hr-request-types-dto';
 export type { HrRequestUpdateBody } from './models/hr-request-update-body';
