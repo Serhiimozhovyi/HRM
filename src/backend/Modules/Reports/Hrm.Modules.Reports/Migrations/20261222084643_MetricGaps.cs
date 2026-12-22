@@ -29,14 +29,6 @@ namespace Hrm.Modules.Reports.Migrations
                 scale: 2,
                 nullable: false,
                 defaultValue: 0m);
-
-            migrationBuilder.AddColumn<string>(
-                name: "exit_basis",
-                schema: "reports",
-                table: "employment_month",
-                type: "character varying(32)",
-                maxLength: 32,
-                nullable: true);
         }
 
         /// <inheritdoc />
@@ -51,11 +43,6 @@ namespace Hrm.Modules.Reports.Migrations
                 name: "held_fte",
                 schema: "reports",
                 table: "staffing_month");
-
-            migrationBuilder.DropColumn(
-                name: "exit_basis",
-                schema: "reports",
-                table: "employment_month");
         }
     }
 }

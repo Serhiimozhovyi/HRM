@@ -109,9 +109,9 @@
 
               @if (detail(); as d) {
                 @if (coded().length) {
-                  <h3>{{ 'reports.hrMetrics.codedTitle.' + d.metric | transloco }}</h3>
+                  <h3>{{ 'reports.hrMetrics.codedTitle' | transloco }}</h3>
                   <table class="t bars" data-test="coded">
-                    <thead><tr><th scope="col">{{ 'reports.hrMetrics.codedName.' + d.metric | transloco }}</th><th scope="col" class="num">{{ 'reports.hrMetrics.exitsCount' | transloco }}</th>
+                    <thead><tr><th scope="col">{{ 'reports.hrMetrics.codedName' | transloco }}</th><th scope="col" class="num">{{ 'reports.hrMetrics.exitsCount' | transloco }}</th>
                       <th scope="col" class="num">{{ 'reports.hrMetrics.exitsShare' | transloco }}</th><th scope="col" class="bar"><span class="ui-sr-only">{{ 'reports.hrMetrics.exitsShare' | transloco }}</span></th></tr></thead>
                     <tbody>
                       @for (r of coded(); track r.key) {

@@ -32,7 +32,7 @@ public sealed record HrMetricValuesResult(
     string Metric, string Period, string Anchor, string Cut, string MonthStatus, DateTimeOffset? BuiltAt, IReadOnlyList<string> Approximate,
     IReadOnlyList<HrMetricCellDto> Cells, HrMetricTotalDto Total)
 {
-    /// <summary>Назви змінних складових (коди причин у <c>exit_reasons</c>, підстав 1С у <c>exit_bases</c>); для решти метрик — порожньо.</summary>
+    /// <summary>Назви кодів причин у <c>exit_reasons</c>; для решти метрик — порожньо.</summary>
     public IReadOnlyDictionary<string, string> ComponentLabels { get; init; } = new Dictionary<string, string>();
 }
 

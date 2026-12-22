@@ -196,7 +196,7 @@ internal sealed class MetricSql(ReportsDbContext db)
 
     /// <summary>
     /// Лічильники різних осіб за складовими з підперіодами. <paramref name="kind"/>: <c>exit_kind</c> (звільнення за видом), <c>exit_reason</c> (за причиною,
-    /// невідома — <c>undisclosed</c>), <c>exit_basis</c> (за підставою 1С, так само), <c>leaver</c> (усі звільнені), <c>absent</c> (особи з днями відсутності). <see cref="CountRow.Extra"/> — різні пари (особа, день звільнення) для
+    /// невідома — <c>undisclosed</c>), <c>leaver</c> (усі звільнені), <c>absent</c> (особи з днями відсутності). <see cref="CountRow.Extra"/> — різні пари (особа, день звільнення) для
     /// звільнень і Σ днів відсутності для <c>absent</c>.
     /// </summary>
     public Task<List<CountRow>> SubjectCounts(RowSet set, string kind, CancellationToken ct)
@@ -205,7 +205,6 @@ internal sealed class MetricSql(ReportsDbContext db)
         {
             "exit_kind" => ("coalesce(exit_kind, 'unknown')", "left_on is not null", "count(distinct (person_id, left_on))"),
             "exit_reason" => ("coalesce(exit_reason, 'undisclosed')", "left_on is not null", "count(distinct (person_id, left_on))"),
-            "exit_basis" => ("coalesce(exit_basis, 'undisclosed')", "left_on is not null", "count(distinct (person_id, left_on))"),
             "leaver" => ("'leavers_years'", "left_on is not null", "count(distinct (person_id, left_on))"),
             "absent" => ("'rate'", "absent_days > 0", "sum(absent_days)"),
             _ => throw new ArgumentException("kind")
@@ -246,31 +245,24 @@ internal sealed class MetricSql(ReportsDbContext db)
             r => (r.GetString(0), r.GetInt32(1), r.GetInt32(2)), ct);
 
     /// <summary>
-    /// Стаж у роках: середній активних осіб на кінець <paramref name="last"/> (з їх кількістю) і середній звільнених періоду на день звільнення. Особа з
-    /// кількома відносинами в клітинці рахується один раз.
+    /// Середній стаж звільнених періоду на день звільнення, років; особа з кількома відносинами в клітинці рахується один раз. Стажу тих, хто працює, немає
+    /// навмисно: різниця середніх сусідніх місяців відкриває стаж однієї людини, що пішла.
     /// </summary>
-    public Task<List<(string Cell, int Active, decimal? ActiveYears, decimal? LeaversYears)>> Tenure(RowSet set, DateOnly last, DateOnly asOf, CancellationToken ct) =>
+    public Task<List<(string Cell, decimal Years)>> LeaversTenure(RowSet set, CancellationToken ct) =>
         Query(set, """
-            , a as (select cell, person_id, min(tenure_start) as since from r where active_end and month = @last group by cell, person_id)
             , l as (select cell, person_id, left_on, min(tenure_start) as since from r where left_on is not null group by cell, person_id, left_on)
-            , ga as (select cell, count(*)::int as n, avg((@asof - since) / 365.25)::numeric as years from a group by cell)
-            , gl as (select cell, avg((left_on - since) / 365.25)::numeric as years from l group by cell)
-            select coalesce(ga.cell, gl.cell), coalesce(ga.n, 0), ga.years, gl.years from ga full join gl on gl.cell = ga.cell
-            """, [Date("last", last), Date("asof", asOf)],
-            r => (r.GetString(0), r.GetInt32(1), r.IsDBNull(2) ? (decimal?)null : r.GetDecimal(2), r.IsDBNull(3) ? (decimal?)null : r.GetDecimal(3)), ct);
+            select cell, avg((left_on - since) / 365.25)::numeric from l group by cell
+            """, [], r => (r.GetString(0), r.GetDecimal(1)), ct);
 
     /// <summary>Укомплектованість за місяцями набору (для <c>staffing_deficit</c>).</summary>
     public Task<List<(string Cell, DateOnly Month, decimal Filled, decimal Rate)>> StaffingByMonth(RowSet set, CancellationToken ct) =>
         Query(set, "select cell, month, coalesce(sum(filled_fte), 0)::numeric, coalesce(sum(rate), 0)::numeric from r group by cell, month", [],
             r => (r.GetString(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetDecimal(3)), ct);
 
-    /// <summary>Ставки у тривалій відсутності місяця <paramref name="last"/>: утримані, заміщені й усі понад план (за кожною одиницею, як <c>MetricFormulas.Breakdown</c>).</summary>
-    public Task<List<(string Cell, decimal Held, decimal Replaced, decimal Over)>> AbsentRates(RowSet set, DateOnly last, CancellationToken ct) =>
-        Query(set, """
-            select cell, coalesce(sum(held_fte), 0)::numeric, coalesce(sum(least(greatest(active_fte - rate, 0), held_fte)), 0)::numeric,
-                   coalesce(sum(greatest(active_fte - rate, 0)), 0)::numeric
-            from r where month = @last group by cell
-            """, [Date("last", last)], r => (r.GetString(0), r.GetDecimal(1), r.GetDecimal(2), r.GetDecimal(3)), ct);
+    /// <summary>Ставки людей у тривалій відсутності на кінець місяця <paramref name="last"/>.</summary>
+    public Task<List<(string Cell, decimal Held)>> HeldRates(RowSet set, DateOnly last, CancellationToken ct) =>
+        Query(set, "select cell, coalesce(sum(held_fte), 0)::numeric from r where month = @last group by cell", [Date("last", last)],
+            r => (r.GetString(0), r.GetDecimal(1)), ct);
 
     /// <summary>Укомплектованість: Σ зайнятих, Σ ставок і Σ понад ставку місяця <paramref name="last"/>.</summary>
     public Task<List<(string Cell, decimal Filled, decimal Rate, decimal Over)>> Staffing(RowSet set, DateOnly last, CancellationToken ct) =>

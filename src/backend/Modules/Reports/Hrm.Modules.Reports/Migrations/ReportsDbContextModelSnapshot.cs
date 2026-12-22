@@ -106,11 +106,6 @@ namespace Hrm.Modules.Reports.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("enterprise_id");
 
-                    b.Property<string>("ExitBasis")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("exit_basis");
-
                     b.Property<string>("ExitKind")
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")

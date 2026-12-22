@@ -109,6 +109,11 @@ describe('HrMetricsPage', () => {
     expect(service.getHrMetricValues).not.toHaveBeenCalled();
   });
 
+  it('вид плинності з фільтром підприємства: пояснення, а не «даних немає»', async () => {
+    const { q } = await setup({ getHrMetricValues: vi.fn(() => of(values({ metric: 'turnover', total: { values: { total: v(3), exits: v(3), avg_headcount: v(94) } } }))) }, ALL, { enterpriseId: 'e1', m: 'turnover.voluntary' });
+    expect(q('detail-problem')?.textContent).toContain('фільтр не діє');
+  });
+
   it('лише військовий дозвіл: огляд — з окремого показника, без запиту зведення', async () => {
     const off = { available: false };
     const { q, service } = await setup({ getHrMetricCatalog: vi.fn(() => of(catalog({ staffing_rate: off, turnover: off, exit_reasons: off, absence: off }))),

@@ -6,7 +6,7 @@ export type HrMetricUnit = 'pct' | 'int' | 'rate' | 'years' | 'days' | 'people';
 
 const UNIT: Record<string, HrMetricUnit> = {
   'staffing_rate.value': 'pct', 'staffing_rate.vacant_share': 'pct', turnover: 'pct', 'turnover.exits': 'int', 'turnover.avg_headcount': 'people',
-  early_turnover: 'pct', 'exit_reasons.known_share': 'pct', 'exit_bases.known_share': 'pct', 'absence.rate': 'pct', 'military.quota_used': 'pct',
+  early_turnover: 'pct', 'exit_reasons.known_share': 'pct', 'absence.rate': 'pct', 'military.quota_used': 'pct',
   staffing_rate: 'rate', absent_rates: 'rate', fte: 'rate', headcount_avg: 'people', tenure: 'years', 'vacancies.avg_age_days': 'days',
 };
 
@@ -50,16 +50,13 @@ export const HR_METRIC_GROUPS: HrMetricGroup[] = [
     { metric: 'turnover', comp: 'involuntary', sub: 'ofAverage' },
     { metric: 'early_turnover', comp: 'rate', sub: 'early' },
     { metric: 'early_turnover', comp: 'rate_long', sub: 'earlyLong' },
-    { metric: 'tenure', comp: 'leavers_years', sub: 'tenure', needs: ['active_years'] },
+    { metric: 'tenure', comp: 'leavers_years', sub: 'tenure' },
     { metric: 'exit_reasons', comp: 'known_share', sub: 'reasons' },
-    { metric: 'exit_bases', comp: 'known_share', sub: 'bases' },
   ] },
   { key: 'absence', tiles: [
     { metric: 'absence', comp: 'rate', sub: 'absence' },
     { metric: 'absence', comp: 'long', sub: 'long' },
     { metric: 'absent_rates', comp: 'held', sub: 'held' },
-    { metric: 'absent_rates', comp: 'uncovered', sub: 'uncovered', needs: ['replaced'] },
-    { metric: 'absent_rates', comp: 'over_net', sub: 'overNet' },
   ] },
   { key: 'military', tiles: [
     { metric: 'military', comp: 'quota_used', sub: 'quota', needs: ['reserved', 'liable'] },
@@ -69,9 +66,6 @@ export const HR_METRIC_GROUPS: HrMetricGroup[] = [
     { metric: 'military', comp: 'demobilized_active', sub: 'endOfPeriod' },
   ] },
 ];
-
-/** Метрики, де складові — коди причин чи підстав (кількість звільнень), а назви приходять з відповіддю. */
-export const CODED_METRICS = ['exit_reasons', 'exit_bases'];
 
 export const addMonths = (month: string, n: number): string => {
   const [y, m] = month.split('-').map(Number);

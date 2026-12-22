@@ -53,7 +53,7 @@ internal static class ReportsEndpoints
             .WithName("getHrMetricValues")
             .WithDescription("Одна метрика на запит: клітинки розрізу (key, label, values) і «разом»; values — словник складових → {value, suppressed}. " +
                              "cut: none, segment, enterprise, function, department, position, category, employment_type. " + Filters +
-                             "componentLabels — назви кодів причин (exit_reasons) і підстав 1С (exit_bases). " +
+                             "componentLabels — назви кодів причин (exit_reasons). " +
                              "Коди: hr_metric_unknown (400), hr_metric_forbidden (403, немає дозволу метрики), hr_metric_period_invalid, hr_metric_cut_invalid, " +
                              "hr_metric_filter_not_allowed, hr_metric_too_many_cells (400, понад reports.max-cells). military: лише область «все» чи «підприємство» " +
                              "(інакше 404 hr_metric_enterprise_not_found), тогл reports.military (інакше 404), рядок журналу доступу reports_military до відповіді " +

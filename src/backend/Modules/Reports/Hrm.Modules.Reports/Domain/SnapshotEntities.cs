@@ -184,9 +184,6 @@ public sealed class EmploymentMonth
     /// <summary>Код причини звільнення зі справи Onboarding: показується лише агрегатами з порогом.</summary>
     [Sensitive] public string? ExitReason { get; init; }
 
-    /// <summary>Підстава звільнення за даними 1С (<c>employment.exit_basis</c>), лише для рядка звільнення: показується лише агрегатами з порогом.</summary>
-    [Sensitive] public string? ExitBasis { get; init; }
-
     public int AbsentDays { get; init; }
 
     /// <summary>На кінець місяця триває довга відсутність (не коротша за поріг) або декрет.</summary>

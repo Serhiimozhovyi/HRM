@@ -177,13 +177,12 @@ public static class SnapshotCalculator
             var personSpans = byPerson[s.PersonId].ToList();
             DateOnly? hired = s.Start >= month && s.Start <= end && IsRealHire(s, personSpans) ? s.Start : null;
             DateOnly? left = s.End is { } e && e >= month && e <= end && IsLeaving(s, personSpans) ? e : null;
-            string? kind = null, reason = null, basis = null;
+            string? kind = null, reason = null;
             if (left is { } leftOn)
             {
                 var sep = sepByEmployment.GetValueOrDefault(s.EmploymentId) ?? sepByPerson.GetValueOrDefault((s.PersonId, leftOn));
                 kind = maps.Kind(sep?.Category, sep?.LegalBasis, s.ExitBasis);
                 reason = sep?.ReasonCode;
-                basis = string.IsNullOrWhiteSpace(s.ExitBasis) ? null : s.ExitBasis.Trim().ToLowerInvariant();
             }
             var from = s.Start > month ? s.Start : month;
             var to = s.End is { } x && x < end ? x : end;
@@ -195,7 +194,7 @@ public static class SnapshotCalculator
                 Month = month, EmploymentId = s.EmploymentId, StaffingUnitId = unit, Fte = fte, EmploymentType = type,
                 DepartmentId = department, EnterpriseId = enterprise, PositionId = position, Segment = segment, Function = pos?.Function, Category = pos?.Category,
                 PersonId = s.PersonId, ActiveFrom = from, ActiveTo = to, ActiveEnd = activeEnd, HiredOn = hired, TenureStart = tenure[s.PersonId],
-                LeftOn = left, ExitKind = kind, ExitReason = reason, ExitBasis = basis,
+                LeftOn = left, ExitKind = kind, ExitReason = reason,
                 AbsentDays = Math.Clamp(absence?.Days ?? 0, 0, activeDays), LongAbsenceEnd = activeEnd && absence?.LongAtEnd == true, LateMapped = lateMapped
             });
         }
@@ -243,7 +242,7 @@ public static class SnapshotCalculator
             sb.Append('E').Append(r.EmploymentId).Append('|').Append(r.StaffingUnitId).Append('|').Append(N(r.Fte)).Append('|').Append(r.EmploymentType).Append('|')
                 .Append(r.DepartmentId).Append('|').Append(r.EnterpriseId).Append('|').Append(r.PositionId).Append('|').Append(r.Segment).Append('|').Append(r.Function).Append('|')
                 .Append(r.Category).Append('|').Append(r.PersonId).Append('|').Append(D(r.ActiveFrom)).Append('|').Append(D(r.ActiveTo)).Append('|').Append(r.ActiveEnd).Append('|')
-                .Append(D(r.HiredOn)).Append('|').Append(D(r.TenureStart)).Append('|').Append(D(r.LeftOn)).Append('|').Append(r.ExitKind).Append('|').Append(r.ExitReason).Append('|').Append(r.ExitBasis).Append('|')
+                .Append(D(r.HiredOn)).Append('|').Append(D(r.TenureStart)).Append('|').Append(D(r.LeftOn)).Append('|').Append(r.ExitKind).Append('|').Append(r.ExitReason).Append('|')
                 .Append(r.AbsentDays).Append('|').Append(r.LongAbsenceEnd).Append('|').Append(r.LateMapped).Append('\n');
             Flush();
         }
@@ -267,7 +266,7 @@ public static class SnapshotCalculator
 }
 
 /// <summary>Ставки одиниць у розрізі: див. <see cref="MetricFormulas.Breakdown"/>.</summary>
-public sealed record StaffingBreakdown(decimal Vacant, decimal OverPlan, decimal Held, decimal Replaced, decimal Uncovered, decimal OverNet);
+public sealed record StaffingBreakdown(decimal Vacant, decimal OverPlan, decimal Held);
 
 /// <summary>
 /// Формули метрик над рядками знімка (ті самі, що рахує SQL API): для юніт-тестів на таблицях-прикладах і перевірки збігу з кабінетом.
@@ -315,21 +314,13 @@ public static class MetricFormulas
     }
 
     /// <summary>
-    /// Розклад ставок (TDD hr-metrics-gaps): незаповнені, понад план, у тривалій відсутності, заміщені, тимчасово незаповнені й понадштатні без заміщень.
-    /// Рахується за кожною одиницею: надлишок однієї не закриває нестачу іншої.
+    /// Розклад ставок (TDD hr-metrics-gaps): незаповнені, понад план і в тривалій відсутності. Рахується за кожною одиницею: надлишок однієї не закриває
+    /// нестачу іншої.
     /// </summary>
     public static StaffingBreakdown Breakdown(IEnumerable<StaffingMonth> units)
     {
-        decimal vacant = 0, over = 0, held = 0, replaced = 0;
-        foreach (var u in units)
-        {
-            var extra = Math.Max(0, u.ActiveFte - u.Rate);
-            vacant += Math.Max(0, u.Rate - u.ActiveFte);
-            over += extra;
-            held += u.HeldFte;
-            replaced += Math.Min(extra, u.HeldFte);
-        }
-        return new StaffingBreakdown(vacant, over, held, replaced, held - replaced, over - replaced);
+        var list = units as IReadOnlyCollection<StaffingMonth> ?? units.ToList();
+        return new StaffingBreakdown(list.Sum(u => Math.Max(0, u.Rate - u.ActiveFte)), list.Sum(u => Math.Max(0, u.ActiveFte - u.Rate)), list.Sum(u => u.HeldFte));
     }
 
     /// <summary>

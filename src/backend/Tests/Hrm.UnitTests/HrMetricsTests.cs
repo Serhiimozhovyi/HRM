@@ -425,22 +425,22 @@ public class HrMetricsTests
     [Fact]
     public void Staffing_breakdown_matches_the_control_set()
     {
-        // 100 ставок за планом, 91 зайнята, 94 людини на ставках: 3 понад план; з них 2 заміщують тривало відсутніх.
+        // 100 ставок за планом, 91 зайнята, 94 людини на ставках: 3 понад план; 6 — у тривалій відсутності.
         StaffingMonth[] units =
         [
             new() { Rate = 90, ActiveFte = 81, FilledFte = 81, HeldFte = 4 },
             new() { Rate = 10, ActiveFte = 13, FilledFte = 10, HeldFte = 2 }
         ];
         MetricFormulas.StaffingRate(units).ShouldBe(91.0m);
-        MetricFormulas.Breakdown(units).ShouldBe(new StaffingBreakdown(Vacant: 9, OverPlan: 3, Held: 6, Replaced: 2, Uncovered: 4, OverNet: 1));
+        MetricFormulas.Breakdown(units).ShouldBe(new StaffingBreakdown(Vacant: 9, OverPlan: 3, Held: 6));
     }
 
     [Fact]
     public void Staffing_breakdown_handles_part_time_zero_plan_and_no_units()
     {
-        MetricFormulas.Breakdown([new StaffingMonth { Rate = 1, ActiveFte = 0.5m }]).ShouldBe(new StaffingBreakdown(0.5m, 0, 0, 0, 0, 0));
-        MetricFormulas.Breakdown([new StaffingMonth { Rate = 0, ActiveFte = 1 }]).ShouldBe(new StaffingBreakdown(0, 1, 0, 0, 0, 1));
-        MetricFormulas.Breakdown([]).ShouldBe(new StaffingBreakdown(0, 0, 0, 0, 0, 0));
+        MetricFormulas.Breakdown([new StaffingMonth { Rate = 1, ActiveFte = 0.5m }]).ShouldBe(new StaffingBreakdown(0.5m, 0, 0));
+        MetricFormulas.Breakdown([new StaffingMonth { Rate = 0, ActiveFte = 1 }]).ShouldBe(new StaffingBreakdown(0, 1, 0));
+        MetricFormulas.Breakdown([]).ShouldBe(new StaffingBreakdown(0, 0, 0));
     }
 
     [Fact]
@@ -453,15 +453,12 @@ public class HrMetricsTests
     }
 
     [Fact]
-    public void Snapshot_keeps_the_replacement_the_absent_and_the_exit_basis_of_leavers_only()
+    public void Snapshot_keeps_the_replacement_and_the_absent_person_of_one_unit()
     {
-        var absent = Span(Guid.NewGuid(), UnitB, DeptB, new(2025, 1, 1), basis: "kzpp-38");
+        var absent = Span(Guid.NewGuid(), UnitB, DeptB, new(2025, 1, 1));
         var substitute = Span(Guid.NewGuid(), UnitB, DeptB, new(2026, 10, 1));
-        var left = Span(Guid.NewGuid(), UnitA, DeptA, new(2025, 1, 1), new(2026, 11, 20), basis: " KZPP-40-1 ");
-        var facts = Compute([absent, substitute, left], absences: new Dictionary<(Guid, DateOnly), AbsenceDays> { [(absent.EmploymentId, Nov)] = new(30, true) });
+        var facts = Compute([absent, substitute], absences: new Dictionary<(Guid, DateOnly), AbsenceDays> { [(absent.EmploymentId, Nov)] = new(30, true) });
         var unit = facts.Staffing.Single(s => s.StaffingUnitId == UnitB);
         (unit.Rate, unit.FilledFte, unit.ActiveFte, unit.HeldFte).ShouldBe((1m, 1m, 2m, 1m));
-        facts.Employments.Single(e => e.EmploymentId == left.EmploymentId).ExitBasis.ShouldBe("kzpp-40-1");
-        facts.Employments.Where(e => e.EmploymentId != left.EmploymentId).ShouldAllBe(e => e.ExitBasis == null);
     }
 }

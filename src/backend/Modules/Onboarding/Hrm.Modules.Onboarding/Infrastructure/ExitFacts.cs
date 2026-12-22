@@ -14,6 +14,6 @@ internal sealed class ExitFacts(OnboardingDbContext db) : IExitFacts
             .Select(c => new SeparationFact(c.EmploymentId, c.PersonId, c.LastDay, c.ReasonCategory, c.ReasonCode, c.LegalBasis))
             .ToListAsync(ct);
 
-    public async Task<ExitCodeLabels> ListLabels(CancellationToken ct = default) =>
-        new(await db.Set<ReasonDefinition>().AsNoTracking().ToDictionaryAsync(r => r.Code, r => r.Title, ct), ExitLegalBases.All);
+    public async Task<IReadOnlyDictionary<string, string>> ListReasonLabels(CancellationToken ct = default) =>
+        await db.Set<ReasonDefinition>().AsNoTracking().ToDictionaryAsync(r => r.Code, r => r.Title, ct);
 }

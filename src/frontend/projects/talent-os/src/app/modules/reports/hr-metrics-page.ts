@@ -13,7 +13,7 @@ import { num } from '../manager/manager-common';
 import { kyivToday } from '../onboarding/common';
 import { alertMonth } from './hr-alert-action';
 import { HrMetricChart, HrMetricChartPoint } from './hr-metric-chart';
-import { CODED_METRICS, HR_METRIC_GROUPS, HrMetricTile, HrMetricValues, addMonths, formatMetric, lastMonth, metricUnit } from './hr-metrics-common';
+import { HR_METRIC_GROUPS, HrMetricTile, HrMetricValues, addMonths, formatMetric, lastMonth, metricUnit } from './hr-metrics-common';
 
 const quiet = () => new HttpContext().set(SILENT_ERRORS, true);
 const PERIODS = ['month', 'quarter', 'year'] as const;
@@ -93,7 +93,7 @@ export class HrMetricsPage implements OnInit {
     if (wanted && cuts.includes(wanted)) return wanted;
     return cuts.includes('department') ? 'department' : cuts.includes('enterprise') ? 'enterprise' : 'none';
   });
-  /** Складові таблиці: сталі з каталогу (лише ті, що є у відповіді), далі коди причин чи підстав. */
+  /** Складові таблиці: сталі з каталогу (лише ті, що є у відповіді), далі коди причин. */
   protected readonly columns = computed(() => {
     const d = this.detail();
     if (!d) return [];
@@ -102,10 +102,10 @@ export class HrMetricsPage implements OnInit {
     const coded = Object.keys(d.componentLabels ?? {}).filter((c) => present.has(c) && !fixed.includes(c));
     return [...fixed, ...coded];
   });
-  /** Причини чи підстави «разом»: кількість і частка всіх звільнень, від більшої до меншої; приховані — в кінці. */
+  /** Причини «разом»: кількість і частка всіх звільнень, від більшої до меншої; приховані — в кінці. */
   protected readonly coded = computed(() => {
     const d = this.detail();
-    if (!d || !CODED_METRICS.includes(d.metric)) return [];
+    if (!d || d.metric !== 'exit_reasons') return [];
     const all = num(d.total.values['exits']?.value);
     return Object.entries(d.componentLabels ?? {}).filter(([k]) => d.total.values[k])
       .map(([key, label]) => ({ key, label, value: d.total.values[key], share: d.total.values[key].value != null && all > 0 ? (num(d.total.values[key].value) / all) * 100 : null }))
@@ -191,6 +191,8 @@ export class HrMetricsPage implements OnInit {
         firstValueFrom(this.api.getHrMetricSeries({ metric: s.def.code, from: addMonths(to, -11), to, ...filters }, quiet())),
       ]);
       if (at !== this.detailSeq) return;
+      // Види плинності сервер віддає лише з фільтром підрозділу: з іншим фільтром показник відсутній, а не порожній.
+      if (s.def.code === 'turnover' && s.comp !== 'total' && filters.enterpriseId && !(s.comp in values.total.values)) { this.detailState.set('filter'); return; }
       this.detail.set(values);
       this.points.set(series.points.map((x) => {
         const v = x.values[s.comp];

@@ -95,12 +95,11 @@ internal sealed class MetricService(
             computed.Cells, new HrMetricTotalDto(computed.Total)) { ComponentLabels = await ComponentLabels(def, computed, ct) };
     }
 
-    /// <summary>Назви кодів причин чи підстав, що є у відповіді; код без назви в довіднику лишається кодом.</summary>
+    /// <summary>Назви кодів причин, що є у відповіді; код без назви в довіднику лишається кодом.</summary>
     private async Task<IReadOnlyDictionary<string, string>> ComponentLabels(MetricDef def, Computed computed, CancellationToken ct)
     {
-        if (def.Code is not ("exit_reasons" or "exit_bases")) return new Dictionary<string, string>();
-        var labels = await exitFacts.ListLabels(ct);
-        var source = def.Code == "exit_reasons" ? labels.Reasons : labels.LegalBases;
+        if (def.Code != "exit_reasons") return new Dictionary<string, string>();
+        var source = await exitFacts.ListReasonLabels(ct);
         return computed.Cells.SelectMany(c => c.Values.Keys).Concat(computed.Total.Keys).Distinct().Where(k => !def.Components.Contains(k))
             .ToDictionary(k => k, k => source.GetValueOrDefault(k) ?? k, StringComparer.Ordinal);
     }
@@ -144,15 +143,13 @@ internal sealed class MetricService(
             var turnover = await SensitiveTotal(MetricCatalog.Find("turnover")!, p, f, ctx, ct, kinds: true);
             var early = await SensitiveTotal(MetricCatalog.Find("early_turnover")!, p, f, ctx, ct);
             var reasons = await SensitiveTotal(MetricCatalog.Find("exit_reasons")!, p, f, ctx, ct);
-            var bases = await SensitiveTotal(MetricCatalog.Find("exit_bases")!, p, f, ctx, ct);
             var tenure = await SensitiveTotal(MetricCatalog.Find("tenure")!, p, f, ctx, ct);
-            if (turnover is not null && early is not null && reasons is not null && bases is not null && tenure is not null)
+            if (turnover is not null && early is not null && reasons is not null && tenure is not null)
                 exits = new Dictionary<string, IReadOnlyDictionary<string, SuppressedValueDto>>(StringComparer.Ordinal)
                 {
                     ["turnover"] = turnover.Where(x => MetricCatalog.TurnoverKinds.Contains(x.Key)).ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal),
                     ["early_turnover"] = early,
                     ["exit_reasons"] = new Dictionary<string, SuppressedValueDto> { ["known_share"] = reasons.GetValueOrDefault("known_share") ?? SuppressedValueDto.None },
-                    ["exit_bases"] = new Dictionary<string, SuppressedValueDto> { ["known_share"] = bases.GetValueOrDefault("known_share") ?? SuppressedValueDto.None },
                     ["tenure"] = tenure
                 };
         }
@@ -374,6 +371,8 @@ internal sealed class MetricService(
                 var window = Enumerable.Range(0, 12).Select(i => p.Last.AddMonths(i - 11)).ToList();
                 foreach (var g in (await Both(c => sql.StaffingByMonth(Set(MetricBase.Staffing, window, c), ct))).GroupBy(x => x.Cell))
                 {
+                    // Клітинки, яких у штатному розписі останнього місяця вже немає (скасована посада), не показуємо.
+                    if (g.Key != GridSuppression.Total && g.All(x => x.Month != p.Last)) continue;
                     var byMonth = g.ToDictionary(x => x.Month, x => MetricFormulas.Percent(x.Filled, x.Rate));
                     var (below, streak) = MetricFormulas.Deficit(window.Select(m => byMonth.GetValueOrDefault(m)).ToList(), ctx.Config.StaffingMinPct);
                     Put(g.Key, "months_below", V(below));
@@ -414,21 +413,22 @@ internal sealed class MetricService(
                     }
                 break;
             }
-            case "exit_reasons" or "exit_bases":
+            case "exit_reasons":
             {
-                var by = def.Code == "exit_reasons" ? "exit_reason" : "exit_basis";
-                var counts = await Both(c => sql.SubjectCounts(Set(MetricBase.Employment, p.Months, c), by, ct));
-                var complement = f.Any ? await sql.SubjectCounts(Set(MetricBase.Employment, p.Months, "none", complement: true), by, ct) : null;
+                var counts = await Both(c => sql.SubjectCounts(Set(MetricBase.Employment, p.Months, c), "exit_reason", ct));
+                var complement = f.Any ? await sql.SubjectCounts(Set(MetricBase.Employment, p.Months, "none", complement: true), "exit_reason", ct) : null;
                 var reasons = counts.Where(r => r.Comp is not null && r.Comp != Undisclosed).Select(r => r.Comp!).Distinct().Order(StringComparer.Ordinal).ToList();
-                var hidden = Hide(p, min, counts, complement, reasons, additive: true);
-                foreach (var cell in counts.Select(r => r.Cell).Distinct())
+                // Невідома причина — складова сітки: сама не показується, але приховує частку відомих, інакше «звільнень × (1 − частка)» відкриває її.
+                var hidden = Hide(p, min, counts, complement, [.. reasons, Undisclosed], additive: true);
+                foreach (var cell in counts.Select(r => r.Cell).Append(GridSuppression.Total).Distinct())
                 {
-                    var allRow = counts.First(r => r.Cell == cell && r.AllComps);
+                    if (counts.FirstOrDefault(r => r.Cell == cell && r.AllComps) is not { } allRow) { Put(cell, "exits", V(0)); continue; }
                     var all = allRow.Extra;
                     var unknown = counts.FirstOrDefault(r => r.Cell == cell && r.Comp == Undisclosed && !r.ByMonth && !r.ByQuarter && !r.AllComps)?.Extra ?? 0;
                     // Частка відомих причин малої групи звільнених (1…поріг − 1 різних осіб) розкриває, чи вказали причину конкретні люди.
                     Put(cell, "exits", V(all));
-                    Put(cell, "known_share", SmallCellSuppression.Suppressed(allRow.Subjects, min) ? SuppressedValueDto.Hidden : V(MetricFormulas.Percent(all - unknown, all)));
+                    Put(cell, "known_share", SmallCellSuppression.Suppressed(allRow.Subjects, min) || hidden.Contains((cell, Undisclosed))
+                        ? SuppressedValueDto.Hidden : V(MetricFormulas.Percent(all - unknown, all)));
                     foreach (var reason in reasons)
                     {
                         var n = counts.FirstOrDefault(r => r.Cell == cell && r.Comp == reason && !r.ByMonth && !r.ByQuarter && !r.AllComps)?.Extra;
@@ -469,27 +469,13 @@ internal sealed class MetricService(
             }
             case "tenure":
             {
-                var rows = await Both(c => sql.Tenure(Set(MetricBase.Employment, p.Months, c), p.Last, p.AsOf, ct));
-                Dictionary<string, SubjectCounts>? complement = null;
-                if (f.Any)
-                {
-                    var cset = Set(MetricBase.Employment, p.Months, "none", complement: true);
-                    complement = Counts(await sql.SubjectCounts(cset, "leaver", ct), null).GetValueOrDefault(GridSuppression.Total) ?? new Dictionary<string, SubjectCounts>(StringComparer.Ordinal);
-                    complement["active_years"] = SubjectCounts.Single((await sql.Tenure(cset, p.Last, p.AsOf, ct)).FirstOrDefault().Active);
-                }
-                var grid = Counts(await Both(c => sql.SubjectCounts(Set(MetricBase.Employment, p.Months, c), "leaver", ct)), null);
-                foreach (var row in rows)
-                {
-                    if (!grid.TryGetValue(row.Cell, out var g)) grid[row.Cell] = g = new Dictionary<string, SubjectCounts>(StringComparer.Ordinal);
-                    g["active_years"] = SubjectCounts.Single(row.Active);
-                }
-                var hidden = HideGrid(p, min, grid, complement);
-                static decimal? Years(decimal? v) => v is { } y ? Math.Round(y, 1, MidpointRounding.AwayFromZero) : null;
-                foreach (var row in rows)
-                {
-                    Put(row.Cell, "active_years", hidden.Contains((row.Cell, "active_years")) ? SuppressedValueDto.Hidden : V(Years(row.ActiveYears)));
-                    Put(row.Cell, "leavers_years", hidden.Contains((row.Cell, "leavers_years")) ? SuppressedValueDto.Hidden : V(Years(row.LeaversYears)));
-                }
+                var set = Set(MetricBase.Employment, p.Months, "none", complement: true);
+                var complement = f.Any
+                    ? Counts(await sql.SubjectCounts(set, "leaver", ct), null).GetValueOrDefault(GridSuppression.Total) ?? new Dictionary<string, SubjectCounts>(StringComparer.Ordinal)
+                    : null;
+                var hidden = HideGrid(p, min, Counts(await Both(c => sql.SubjectCounts(Set(MetricBase.Employment, p.Months, c), "leaver", ct)), null), complement);
+                foreach (var (cell, years) in await Both(c => sql.LeaversTenure(Set(MetricBase.Employment, p.Months, c), ct)))
+                    Put(cell, "leavers_years", hidden.Contains((cell, "leavers_years")) ? SuppressedValueDto.Hidden : V(Math.Round(years, 1, MidpointRounding.AwayFromZero)));
                 break;
             }
             case "absent_rates":
@@ -504,9 +490,8 @@ internal sealed class MetricService(
                     }
                     : null;
                 var hidden = HideGrid(p, min, grid, complement);
-                foreach (var (cell, held, replaced, over) in await Both(c => sql.AbsentRates(Set(MetricBase.Staffing, p.Months, c), p.Last, ct)))
-                    foreach (var (comp, value) in new[] { ("held", held), ("replaced", replaced), ("uncovered", held - replaced), ("over_net", over - replaced) })
-                        Put(cell, comp, hidden.Contains((cell, "long")) ? SuppressedValueDto.Hidden : V(value));
+                foreach (var (cell, held) in await Both(c => sql.HeldRates(Set(MetricBase.Staffing, p.Months, c), p.Last, ct)))
+                    Put(cell, "held", hidden.Contains((cell, "long")) ? SuppressedValueDto.Hidden : V(held));
                 break;
             }
             case "early_turnover":
@@ -537,6 +522,22 @@ internal sealed class MetricService(
                 grid.GetValueOrDefault(GridSuppression.Total) ?? new Dictionary<string, SubjectCounts>(), complement, additive: false);
             foreach (var (cell, cohort, early) in rows)
                 Put(cell, comp, hidden.Contains((cell, comp)) ? SuppressedValueDto.Hidden : V(MetricFormulas.Percent(early, cohort)));
+        }
+
+        if ((def.Sensitive || withKinds) && f.DepartmentId is { } filtered) await HideAsInParentCut(filtered);
+
+        // Фільтр підрозділу — та сама клітинка, що й у розрізі на рівень вище: приховане там ховається й тут (разом із дочірніми клітинками), інакше
+        // запити за сусідніми підрозділами відкривають його відніманням. Рівень вище так само звіряється зі своїм.
+        async Task HideAsInParentCut(Guid id)
+        {
+            if (!departments.TryGetValue(id, out var dept)) return;
+            var parent = departments.Values.Where(d => d.Id != id && scope.Allows(d.Id) && depths.Contains(d.Depth) && dept.Path.StartsWith(d.Path, StringComparison.Ordinal))
+                .MaxBy(d => d.Depth);
+            var above = await Compute(def, p, "department", new MetricFilters(DepartmentId: parent?.Id), ctx, ct, kinds);
+            if (above.Cells.FirstOrDefault(c => c.Key == id.ToString()) is not { } same) return;
+            foreach (var comp in same.Values.Where(v => v.Value.Suppressed).Select(v => v.Key))
+                foreach (var row in values.Values.Append(total))
+                    if (row.ContainsKey(comp)) row[comp] = SuppressedValueDto.Hidden;
         }
 
         // Розріз за підрозділом: клітинки без рядків — нулі (нечутливі) чи «немає даних»; інші розрізи — клітинки з рядками знімка.

@@ -764,7 +764,7 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
     /// «Третій» — 5 ставок і 5 тривало відсутніх, щоб додаткове приховування «Мало» не ховало «Багато».
     /// </summary>
     [Fact]
-    public async Task Rates_of_absent_people_follow_the_absence_suppression_and_net_out_replacements()
+    public async Task Rates_of_absent_people_follow_the_absence_suppression()
     {
         await using var org = await OrgData.Create(fx);
         var root = await org.Dept("Ставки Корінь");
@@ -801,12 +801,15 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
         var rates = await hrbp.GetJson($"{Api}/values?metric=absent_rates&cut=department");
         var absence = await hrbp.GetJson($"{Api}/values?metric=absence&cut=department");
         foreach (var d in new[] { many, few, third })
-            foreach (var comp in new[] { "held", "replaced", "uncovered", "over_net" })
-                Hidden(Cell(rates, d.Id), comp).ShouldBe(Hidden(Cell(absence, d.Id), "long"), $"{d.Name}: {comp} ховається разом з absence.long");
+            Hidden(Cell(rates, d.Id), "held").ShouldBe(Hidden(Cell(absence, d.Id), "long"), $"{d.Name}: ховається разом з absence.long");
         Hidden(Cell(rates, few.Id), "held").ShouldBeTrue("двоє — менше порога");
         Num(Cell(rates, few.Id), "held").ShouldBeNull();
         var total = rates["total"]!;
-        (Num(total, "held"), Num(total, "replaced"), Num(total, "uncovered"), Num(total, "over_net")).ShouldBe((13m, 2m, 11m, 2m));
+        Num(total, "held").ShouldBe(13m);
+        total["values"]!.AsObject().Select(x => x.Key).ShouldBe(["held"], "заміщення разом із видимими ставками понад план відкрили б приховане");
+        // Фільтр не відкриває того, що приховано в розрізі: інакше разом − сусіди = двоє з «Мало».
+        foreach (var d in new[] { many, few, third })
+            Hidden((await hrbp.GetJson($"{Api}/values?metric=absent_rates&departmentId={d.Id}"))["total"]!, "held").ShouldBe(Hidden(Cell(rates, d.Id), "held"), d.Name);
 
         var deficit = await hrbp.GetJson($"{Api}/values?metric=staffing_deficit&cut=department&departmentId={root.Id}");
         Num(Cell(deficit, few.Id), "months_below").ShouldNotBeNull().ShouldBeGreaterThanOrEqualTo(1m);
@@ -818,14 +821,17 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
         summary["workforce"]!["staffing_deficit"].ShouldNotBeNull();
 
         var manager = fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.Subtree, root.Id));
-        foreach (var metric in new[] { "absent_rates", "exit_bases", "tenure" })
+        foreach (var metric in new[] { "absent_rates", "tenure" })
             (await manager.Get($"{Api}/values?metric={metric}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden, metric);
         (await manager.GetJson($"{Api}/summary"))["absentRates"].ShouldBeNull();
     }
 
-    /// <summary>Підстави 1С є й без справи Onboarding: причин немає (known_share 0), а підстави — з назвами й тим самим порогом.</summary>
+    /// <summary>
+    /// Без справи Onboarding причин немає (частка 0), а вид плинності береться з підстави 1С. Стаж звільнених — з порогом. Фільтр підрозділу ховає те саме,
+    /// що й розріз на рівень вище.
+    /// </summary>
     [Fact]
-    public async Task Exit_bases_come_from_1c_without_a_case_and_tenure_is_averaged()
+    public async Task Leavers_tenure_is_averaged_and_a_department_filter_hides_what_the_parent_cut_hides()
     {
         var t = await BuildRest();
         await using var _ = t.Org;
@@ -833,20 +839,19 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
 
         var reasons = (await hrbp.GetJson($"{Api}/values?metric=exit_reasons"))["total"]!;
         (Num(reasons, "exits"), Num(reasons, "known_share")).ShouldBe((32m, 0m));
-        var bases = await hrbp.GetJson($"{Api}/values?metric=exit_bases");
-        (Num(bases["total"]!, "exits"), Num(bases["total"]!, "known_share"), Num(bases["total"]!, "kzpp-38"), Num(bases["total"]!, "kzpp-40-1")).ShouldBe((32m, 100.0m, 18m, 14m));
-        bases["componentLabels"]!["kzpp-38"]!.GetValue<string>().ShouldContain("ініціативи працівника");
-        bases["componentLabels"]!.AsObject().ContainsKey("exits").ShouldBeFalse();
-        var small = (await hrbp.GetJson($"{Api}/values?metric=exit_bases&departmentId={t.A1.Id}"))["total"]!;
-        (Hidden(small, "kzpp-38"), Hidden(small, "known_share")).ShouldBe((true, true));
 
         var tenure = await hrbp.GetJson($"{Api}/values?metric=tenure&cut=department");
-        var expected = Math.Round((MonthOf(Today()).DayNumber - new DateOnly(2024, 1, 1).DayNumber) / 365.25m, 1, MidpointRounding.AwayFromZero);
-        Num(tenure["total"]!, "leavers_years").ShouldBe(expected);
+        Num(tenure["total"]!, "leavers_years").ShouldBe(Math.Round((MonthOf(Today()).DayNumber - new DateOnly(2024, 1, 1).DayNumber) / 365.25m, 1, MidpointRounding.AwayFromZero));
         new[] { t.A, t.B }.Count(d => Hidden(Cell(tenure, d.Id), "leavers_years")).ShouldBeGreaterThanOrEqualTo(1, "двоє звільнених кореня — поза клітинками: разом − клітинки не повинне їх відкрити");
-        Num((await hrbp.GetJson($"{Api}/values?metric=tenure&departmentId={t.B.Id}"))["total"]!, "leavers_years").ShouldBe(expected);
-        Num(tenure["total"]!, "active_years").ShouldNotBeNull().ShouldBeGreaterThanOrEqualTo(expected);
         Hidden((await hrbp.GetJson($"{Api}/values?metric=tenure&departmentId={t.A1.Id}"))["total"]!, "leavers_years").ShouldBeTrue("троє звільнених — менше порога");
+
+        foreach (var (metric, comp) in new[] { ("tenure", "leavers_years"), ("absence", "rate"), ("turnover", "voluntary"), ("turnover", "involuntary"), ("exit_reasons", "known_share") })
+        {
+            var cut = await hrbp.GetJson($"{Api}/values?metric={metric}&cut=department");
+            foreach (var d in new[] { t.A, t.B })
+                if (Hidden(Cell(cut, d.Id), comp))
+                    Hidden((await hrbp.GetJson($"{Api}/values?metric={metric}&departmentId={d.Id}"))["total"]!, comp).ShouldBeTrue($"{metric}.{comp}, {d.Name}");
+        }
 
         var turnover = (await hrbp.GetJson($"{Api}/values?metric=turnover"))["total"]!;
         Num(turnover, "exits").ShouldBe(32m);

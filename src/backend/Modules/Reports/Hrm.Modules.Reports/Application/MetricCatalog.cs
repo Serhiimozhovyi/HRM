@@ -62,16 +62,12 @@ internal static class MetricCatalog
             ReportsPermissionCodes.MetricsExits, ["rate", "rate_long"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
         new("exit_reasons", "Причини звільнення", "Звільнення періоду за кодом причини справи Onboarding (невідома причина не показується) і частка звільнень з відомою причиною, %.",
             ReportsPermissionCodes.MetricsExits, ["known_share", "exits"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
-        new("exit_bases", "Підстави звільнення за даними 1С", "Звільнення періоду за підставою з 1С (формальна причина) і частка звільнень, для яких 1С передала підставу, %.",
-            ReportsPermissionCodes.MetricsExits, ["known_share", "exits"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
-        new("tenure", "Середній стаж, років", "Від найранішого прийому особи: активних — на кінець періоду, звільнених — на день звільнення.",
-            ReportsPermissionCodes.MetricsExits, ["active_years", "leavers_years"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
+        new("tenure", "Стаж звільнених, років", "Середній час від найранішого прийому особи до дня звільнення, за звільненими періоду.",
+            ReportsPermissionCodes.MetricsExits, ["leavers_years"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
         new("absence", "Відсутності", "rate — Σ днів відсутності / Σ днів активності × 100; long — особи з довгою відсутністю (≥ порогу днів) або декретом на кінець періоду.",
             ReportsPermissionCodes.MetricsAbsence, ["rate", "long"], SensitiveCuts, ["departmentId"], true, MetricBase.Employment),
-        new("absent_rates", "Ставки у тривалій відсутності",
-            "На кінець періоду: held — FTE людей у тривалій відсутності чи декреті, replaced — заміщено понад ставку, uncovered — тимчасово незаповнені, " +
-            "over_net — понадштатні без заміщень.",
-            ReportsPermissionCodes.MetricsAbsence, ["held", "replaced", "uncovered", "over_net"], SensitiveCuts, ["departmentId"], true, MetricBase.Staffing),
+        new("absent_rates", "Ставки у тривалій відсутності", "FTE людей у тривалій відсутності чи декреті на кінець періоду.",
+            ReportsPermissionCodes.MetricsAbsence, ["held"], SensitiveCuts, ["departmentId"], true, MetricBase.Staffing),
         new("military", "Військовий облік", "Лічильники підприємства на кінець періоду: військовозобов'язані, заброньовані, бронь закінчується ≤ 60 днів, мобілізовані, " +
                                              "демобілізовані й працюють. Лише рівень підприємства; 1…(поріг − 1) не показується. quota_used — заброньовані / військовозобов'язані × 100; " +
                                              "quota_left — вільні місця за квотою (reports.military-quota-pct).",

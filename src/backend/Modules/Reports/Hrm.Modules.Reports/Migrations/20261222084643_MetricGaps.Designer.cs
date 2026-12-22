@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Hrm.Modules.Reports.Migrations
 {
     [DbContext(typeof(ReportsDbContext))]
-    [Migration("20261222082401_MetricGaps")]
+    [Migration("20261222084643_MetricGaps")]
     partial class MetricGaps
     {
         /// <inheritdoc />
@@ -108,11 +108,6 @@ namespace Hrm.Modules.Reports.Migrations
                     b.Property<Guid>("EnterpriseId")
                         .HasColumnType("uuid")
                         .HasColumnName("enterprise_id");
-
-                    b.Property<string>("ExitBasis")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("exit_basis");
 
                     b.Property<string>("ExitKind")
                         .HasMaxLength(16)

@@ -105,7 +105,6 @@ public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options)
             b.Property(x => x.Category).HasMaxLength(100);
             b.Property(x => x.ExitKind).HasMaxLength(16);
             b.Property(x => x.ExitReason).HasMaxLength(32);
-            b.Property(x => x.ExitBasis).HasMaxLength(32);
             b.HasIndex(x => new { x.Month, x.DepartmentId });
             b.HasIndex(x => new { x.PersonId, x.Month });
         });
