@@ -3,6 +3,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { AiTasksService, LegalGateDto, ToggleDto, SettingsService } from 'api';
 import { UiCell, UiColumn, UiDataTable, UiPageHeader, UiSwitch, UiToastService } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
+import { kyivDate } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
 
 @Component({
@@ -42,7 +43,7 @@ export class Toggles implements OnInit {
   protected readonly gateNote = computed(() => {
     const g = this.gate();
     if (!g || !g.required) return null;
-    return this.i18n.translate(g.open ? 'aiAdmin.gate.toggleApproved' : 'aiAdmin.gate.toggleNotApproved', { ref: g.approvalRef ?? '', date: g.approvedOn ?? '' });
+    return this.i18n.translate(g.open ? 'aiAdmin.gate.toggleApproved' : 'aiAdmin.gate.toggleNotApproved', { ref: g.approvalRef ?? '', date: kyivDate(g.approvedOn) });
   });
   protected isGated(key: string): boolean { return this.gate()?.types.some((t) => t.featureKey === key) ?? false; }
 

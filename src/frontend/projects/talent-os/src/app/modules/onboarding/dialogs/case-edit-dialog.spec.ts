@@ -19,7 +19,7 @@ describe('CaseEditDialog', () => {
   }
   const save = (el: HTMLElement) => (el.querySelector('[data-test="edit-save"]') as HTMLButtonElement).click();
   const type = (el: HTMLElement, test: string, v: string) => {
-    const input = el.querySelector(`[data-test="${test}"]`) as HTMLInputElement;
+    const input = el.querySelector(`input[data-test="${test}"], [data-test="${test}"] input`) as HTMLInputElement;
     input.value = v; input.dispatchEvent(new Event('input'));
   };
 
@@ -28,7 +28,7 @@ describe('CaseEditDialog', () => {
     await fixture.whenStable();
     expect(el.querySelector('[data-test="edit-email"]')).toBeNull();
     expect(el.querySelector('[data-test="edit-paper"]')).toBeNull();
-    expect((el.querySelector('[data-test="edit-end"]') as HTMLInputElement).disabled).toBe(true);
+    expect((el.querySelector('[data-test="edit-end"] input') as HTMLInputElement).disabled).toBe(true);
     type(el, 'edit-address', 'вул. Інша Вигадана, 2');
     save(el);
     await fixture.whenStable();
@@ -57,7 +57,7 @@ describe('CaseEditDialog', () => {
   it('після виходу кінець ВТ змінюється лише рішенням: поле заблоковане навіть кадровику, збережене значення не перезаписується', async () => {
     const { fixture, el } = open({ canManage: true, status: 'probation', probationEndDate: '2027-05-01' });
     await fixture.whenStable();
-    expect((el.querySelector('[data-test="edit-end"]') as HTMLInputElement).disabled).toBe(true);
+    expect((el.querySelector('[data-test="edit-end"] input') as HTMLInputElement).disabled).toBe(true);
     save(el);
     await fixture.whenStable();
     expect(update).toHaveBeenCalledWith({ id: 'c1', body: expect.objectContaining({ probationEndDate: null, personalEmail: null }) });

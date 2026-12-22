@@ -1,5 +1,5 @@
 import {
-  ArrowRight, Ban, Bell, Bot, Pencil, RotateCw, Sparkles, Star, Trash2, Clock, Copy, Download, BriefcaseBusiness, CalendarDays, ChartColumn, Check, ChevronDown, ChevronUp, CircleCheck, CircleX, ClipboardList,
+  ArrowRight, Ban, Bell, Bot, Pencil, RotateCw, Sparkles, Star, Trash2, Clock, Copy, Download, BriefcaseBusiness, CalendarDays, ChartColumn, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleCheck, CircleX, ClipboardList,
   FilePlus, FileText, FileUp, GraduationCap, Heart, House, Info, LogIn, LogOut, Medal, Network,
   Maximize2, Plus, Search, Settings, Shield, ToggleRight, TriangleAlert, Upload, UserCog, Users, X,
   type IconNode,
@@ -24,6 +24,8 @@ export const UI_ICONS = {
   chart: ChartColumn,
   check: Check,
   'chevron-down': ChevronDown,
+  'chevron-left': ChevronLeft,
+  'chevron-right': ChevronRight,
   'chevron-up': ChevronUp,
   maximize: Maximize2,
   'circle-check': CircleCheck,

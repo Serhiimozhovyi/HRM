@@ -4,14 +4,14 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DepartmentDto, OnboardingService, OrgService, StaffingUnitDto } from 'api';
-import { UiButton, UiFormField, UiPageHeader, UiToastService } from 'ui';
+import { UiButton, UiFormField, UiPageHeader, UiToastService, UiDateInput } from 'ui';
 import { ONBOARDING_STYLES, trimOrNull } from '../common';
 import { PersonPicker } from '../person-picker';
 
 /** Ручна справа для найму поза ATS: штатна одиниця, ПІБ, особистий email, керівник, дата виходу. */
 @Component({
   selector: 'app-onboarding-case-create',
-  imports: [ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiFormField, UiButton, PersonPicker],
+  imports: [UiDateInput, ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiFormField, UiButton, PersonPicker],
   template: `
     <ui-page-header [title]="'onboarding.create.title' | transloco" [subtitle]="'onboarding.create.subtitle' | transloco"
                     [crumbs]="'onboarding.list.title' | transloco" />
@@ -38,7 +38,7 @@ import { PersonPicker } from '../person-picker';
       <app-person-picker [label]="'onboarding.create.manager' | transloco" [hint]="'onboarding.create.managerHint' | transloco"
                          [(userId)]="managerUserId" />
       <ui-form-field #sd [label]="'onboarding.create.startDate' | transloco">
-        <input [id]="sd.controlId" type="date" formControlName="startDate" data-test="create-start" />
+        <ui-date-input [inputId]="sd.controlId" formControlName="startDate" data-test="create-start" />
       </ui-form-field>
       <div class="row">
         <button uiButton variant="primary" type="submit" [disabled]="saving()" data-test="create-submit">{{ 'onboarding.create.submit' | transloco }}</button>
