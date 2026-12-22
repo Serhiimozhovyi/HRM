@@ -119,6 +119,24 @@ public class DevelopmentReportTests(HrmFixture fixture) : DevelopmentHarness(fix
     }
 
     [Fact]
+    public async Task Manual_report_does_not_replace_the_scheduled_one()
+    {
+        await using var w = await NewWorld();
+        await fx.Exec("delete from develop.monthly_report; delete from develop.monthly_report_change");
+        await WithEvents(true, async () =>
+        {
+            var first = new DateOnly(Today().Year, Today().Month, 1);
+            var month = first.AddDays(-1).ToString("yyyy-MM");
+            (await w.Admin.Post($"{Reports}/{month}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+            await Tick(first, 8);
+            await Tick(first, 9);
+            (await Versions(month)).ShouldBe(2);
+            (await Versions(month, "version = 2 and by_job")).ShouldBe(1);
+        });
+        await fx.Exec("delete from develop.monthly_report; delete from develop.monthly_report_change");
+    }
+
+    [Fact]
     public async Task Dashboard_counts_people_and_participations_within_the_scope()
     {
         await using var w = await NewWorld();
@@ -157,6 +175,14 @@ public class DevelopmentReportTests(HrmFixture fixture) : DevelopmentHarness(fix
             mine["need"]!["need"]!.GetValue<int>().ShouldBe(2);
             mine["partial"]!.GetValue<bool>().ShouldBeTrue();
             mine["options"]!["enterprises"]!.AsArray().Count.ShouldBe(1);
+
+            // Повторний розрахунок серед року не викидає тих, хто вже пройшов: відсоток той самий.
+            (await w.Admin.Post($"{Api}/needs", new { year = Today().Year, courseId = course })).StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            var again = Jobs(fx.Factory, out var againScope);
+            await using (againScope) await again.RunNeed();
+            var recalculated = await w.Admin.GetJson(url);
+            (recalculated["need"]!["need"]!.GetValue<int>(), recalculated["need"]!["done"]!.GetValue<int>(), recalculated["need"]!["percent"]!.GetValue<int>()).ShouldBe((3, 2, 66));
+            (await hrbp.GetJson(url))["need"]!["need"]!.GetValue<int>().ShouldBe(2, "чужий підрозділ у вужчій області не рахується");
 
             var none = await w.Admin.GetJson(url + "&function=no-such-function");
             Stat(none["total"]!).ShouldBe((0, 0, 0, 0, 0m, 0, 0, 0));

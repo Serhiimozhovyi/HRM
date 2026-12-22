@@ -37,14 +37,14 @@ internal sealed class MonthlyReports(DevelopmentDbContext db, LearningAccess acc
         db.MonthlyReportChanges.AddRange(months.Select(m => new MonthlyReportChange(m, time.GetUtcNow())));
     }
 
-    /// <summary>Що сформувати зараз: попередній місяць, якщо звіту ще немає, і місяці зі змінами, для яких сьогодні версії ще не було.</summary>
+    /// <summary>Що сформувати зараз: попередній місяць, якщо джоба звіту ще не робила (сформований уручну її не замінює: про нього нікого не сповіщено), і місяці зі змінами, для яких сьогодні версії ще не було.</summary>
     public async Task<List<string>> Due(CancellationToken ct)
     {
         var today = Kyiv.Today(time);
         var previous = MonthOf(today.AddMonths(-1));
         var changed = await db.MonthlyReportChanges.AsNoTracking().Select(c => c.Month).Distinct().ToListAsync(ct);
         var months = changed.Append(previous).Distinct().Order(StringComparer.Ordinal).ToList();
-        var last = await db.MonthlyReports.AsNoTracking().Where(r => months.Contains(r.Month)).GroupBy(r => r.Month).Select(g => new { g.Key, At = g.Max(r => r.GeneratedAt) }).ToDictionaryAsync(x => x.Key, x => x.At, ct);
+        var last = await db.MonthlyReports.AsNoTracking().Where(r => months.Contains(r.Month)).GroupBy(r => r.Month).Select(g => new { g.Key, At = g.Max(r => r.GeneratedAt), ByJob = g.Any(r => r.ByJob) }).ToDictionaryAsync(x => x.Key, ct);
         // Зміни місяця, за який звіту ніколи не було (до ввімкнення функції): виправляти нічого.
         var orphans = changed.Where(m => m != previous && !last.ContainsKey(m)).ToList();
         if (orphans.Count > 0)
@@ -52,7 +52,7 @@ internal sealed class MonthlyReports(DevelopmentDbContext db, LearningAccess acc
             db.MonthlyReportChanges.RemoveRange(await db.MonthlyReportChanges.Where(c => orphans.Contains(c.Month)).ToListAsync(ct));
             await db.SaveChangesAsync(ct);
         }
-        return months.Where(m => last.TryGetValue(m, out var at) ? changed.Contains(m) && Kyiv.DateOf(at) < today : m == previous).ToList();
+        return months.Where(m => (m == previous && last.GetValueOrDefault(m)?.ByJob != true) || (changed.Contains(m) && last.TryGetValue(m, out var x) && Kyiv.DateOf(x.At) < today)).ToList();
     }
 
     public async Task<MonthlyReport> Generate(string month, bool byJob, CancellationToken ct)
@@ -75,7 +75,8 @@ internal sealed class MonthlyReports(DevelopmentDbContext db, LearningAccess acc
         db.MonthlyReports.Add(report);
         db.MonthlyReportFiles.Add(new MonthlyReportFile(report.Id, content));
         db.MonthlyReportChanges.RemoveRange(changes);
-        if (byJob) db.Publish(new TrainingMonthlyReportReady(month, version, corrected), time);
+        // Уручну — без повідомлення, крім виправленої версії: позначки змін спожито, тож джоба про неї вже не сповістить.
+        if (byJob || corrected) db.Publish(new TrainingMonthlyReportReady(month, version, corrected), time);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return report;
@@ -128,7 +129,7 @@ internal sealed record ReportNames(IReadOnlyDictionary<Guid, MetricEnterprise> E
     public string Course(Guid id) => Courses.GetValueOrDefault(id, Unknown);
 }
 
-/// <summary>Файл звіту: «Підсумки», «За статусами», «Заходи», «Учасники» (кількості за підрозділом і посадою), «Інструктажі». Без ПІБ і без назв груп (вільний текст).</summary>
+/// <summary>Файл звіту: «Підсумки», «За статусами», «Заходи», «Учасники» (кількості за підрозділом і посадою), «Інструктажі». Без ПІБ, назв груп і тем інструктажів (вільний текст).</summary>
 internal static class MonthlyReportBuilder
 {
     private static readonly string[] StatHeaders =
@@ -180,14 +181,16 @@ internal static class MonthlyReportBuilder
 
     private static void ByStatus(IXLWorksheet ws, TrainingPeriod p, ReportNames names)
     {
-        var row = Header(ws, 1, ["Статус", "Підприємство", "Кластер", "Функція", "Категорія", "Заплановано, людей", "Заплановано, участей", "Присутні, людей", "Присутні, участей", "Людино-годин"]);
+        var row = Header(ws, 1, ["Статус", "Підприємство", "Кластер", "Функція", "Категорія", "Заплановано, людей", "Заплановано, участей", "Присутні, людей", "Присутні, участей", "Людино-годин", "Без ПІБ (немає в системі)"]);
         foreach (var g in p.Participations.GroupBy(r => (Status: r.Briefing ? "Інструктаж" : Status(r.Status), Enterprise: names.Enterprise(r.EnterpriseId), Cluster: names.Cluster(r.EnterpriseId),
                          Function: r.Function ?? ReportNames.Unknown, Category: r.Category ?? ReportNames.Unknown)).OrderBy(g => g.Key))
         {
             var s = TrainingStats.Sum(g, withCancelled: true);
             Write(ws, row++, g.Key.Status, g.Key.Enterprise, g.Key.Cluster, g.Key.Function, g.Key.Category, s.PlannedPeople, s.PlannedParticipations, s.AttendedPeople + s.BriefedPeople,
-                s.AttendedParticipations + s.BriefedParticipations, s.Hours + s.BriefingHours);
+                s.AttendedParticipations + s.BriefedParticipations, s.Hours + s.BriefingHours, 0);
         }
+        foreach (var g in p.Briefings.Where(b => b.Outside > 0).GroupBy(b => (Enterprise: names.Enterprise(b.EnterpriseId), Cluster: names.Cluster(b.EnterpriseId))).OrderBy(g => g.Key))
+            Write(ws, row++, "Інструктаж, без ПІБ", g.Key.Enterprise, g.Key.Cluster, "", "", 0, 0, 0, 0, 0, g.Sum(b => b.Outside));
         Finish(ws, 1, [24, 36, 20, 24, 24]);
     }
 
@@ -220,11 +223,11 @@ internal static class MonthlyReportBuilder
 
     private static void Briefings(IXLWorksheet ws, TrainingPeriod p, ReportNames names)
     {
-        var row = Header(ws, 1, ["Дата", "Тема", "Вид навчання", "Підприємство", "Кластер", "Підрозділ", "Учасників поіменно", "Без ПІБ (немає в системі)", "Тривалість, годин", "Людино-годин поіменних"]);
+        var row = Header(ws, 1, ["Дата", "Вид навчання", "Підприємство", "Кластер", "Підрозділ", "Учасників поіменно", "Без ПІБ (немає в системі)", "Тривалість, годин", "Людино-годин поіменних"]);
         foreach (var b in p.Briefings)
-            Write(ws, row++, b.On, b.Topic, b.CourseId is { } c ? names.Course(c) : "", names.Enterprise(b.EnterpriseId), names.Cluster(b.EnterpriseId), names.Department(b.DepartmentId), b.Named, b.Outside, b.Hours,
+            Write(ws, row++, b.On, b.CourseId is { } c ? names.Course(c) : "довільна тема", names.Enterprise(b.EnterpriseId), names.Cluster(b.EnterpriseId), names.Department(b.DepartmentId), b.Named, b.Outside, b.Hours,
                 b.Named * b.Hours);
-        Finish(ws, 1, [12, 44, 36, 36, 20, 36]);
+        Finish(ws, 1, [12, 44, 36, 20, 36]);
     }
 
     private static string Status(string status) => status switch

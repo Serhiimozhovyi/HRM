@@ -10,9 +10,10 @@ namespace Hrm.Modules.Development.Application;
 
 /// <summary>
 /// Дашборд обов'язкового навчання (БВ-20) в області <c>development.events.report</c>: лише кількості. Потреба — з останнього завершеного розрахунку року; виконаною
-/// вважаємо пару «людина × вид», для якої після розрахованого строку є нове проходження.
+/// вважаємо пару «людина × вид», яку пройдено в цьому році або строк якої вже пізніший за його кінець. Пройдене до розрахунку теж рахуємо, тож повторний розрахунок
+/// серед року відсотка не міняє.
 /// </summary>
-internal sealed class TrainingDashboard(DevelopmentDbContext db, LearningAccess access, TrainingStats stats, IMetricFacts org, TimeProvider time)
+internal sealed class TrainingDashboard(DevelopmentDbContext db, LearningAccess access, LearningPeople people, TrainingStats stats, IMetricFacts org, TimeProvider time)
 {
     public async Task<LearningDashboardDto> Get(LearningDashboardFilter f, CancellationToken ct)
     {
@@ -24,7 +25,7 @@ internal sealed class TrainingDashboard(DevelopmentDbContext db, LearningAccess 
 
         var enterprises = await org.ListEnterprises(ct);
         var enterpriseById = enterprises.ToDictionary(e => e.Id);
-        var courses = await db.Courses.AsNoTracking().Where(c => c.IsMandatory).Select(c => new { c.Id, c.Title }).ToListAsync(ct);
+        var courses = await db.Courses.AsNoTracking().Where(c => c.IsMandatory || db.TrainingEvents.Any(e => e.CourseId == c.Id)).Select(c => new { c.Id, c.Title }).ToListAsync(ct);
         var rows = period.Participations;
         var outside = period.Briefings.ToLookup(b => b.EnterpriseId, b => b.Outside);
 
@@ -85,6 +86,8 @@ internal sealed class TrainingDashboard(DevelopmentDbContext db, LearningAccess 
             var match = positions.Where(x => TrainingStats.Matches(f, x.Value?.Function, x.Value?.Category)).Select(x => x.Key).ToList();
             q = q.Where(p => match.Contains(p.PersonId));
         }
+        var yearStart = new DateOnly(year, 1, 1);
+        var yearEnd = NeedRules.YearEnd(year);
         var rows = await (
                 from p in q
                 join c in db.Courses on p.CourseId equals c.Id
@@ -92,10 +95,53 @@ internal sealed class TrainingDashboard(DevelopmentDbContext db, LearningAccess 
                 {
                     p.CourseId, p.EnterpriseId,
                     Done = db.Completions.Any(x => x.CourseId == p.CourseId && x.PersonId == p.PersonId && x.CompletedOn <= to
-                                                   && (p.ValidUntil == null || x.CompletedOn.AddMonths(c.PeriodicityMonths ?? 0) > p.ValidUntil))
+                                                   && (c.PeriodicityMonths == null || x.CompletedOn >= yearStart || x.CompletedOn.AddMonths(c.PeriodicityMonths.Value) > yearEnd))
                 })
             .GroupBy(x => new { x.CourseId, x.EnterpriseId }).Select(g => new { g.Key.CourseId, g.Key.EnterpriseId, Need = g.Count(), Done = g.Count(x => x.Done) }).ToListAsync(ct);
-        return new NeedTotals(calc.CalculatedAt, await q.Select(p => p.PersonId).Distinct().CountAsync(ct), rows.Select(r => new NeedCount(r.CourseId, r.EnterpriseId, r.Need, r.Done)).ToList());
+        var needPeople = (await q.Select(p => p.PersonId).Distinct().ToListAsync(ct)).ToHashSet();
+        var earlier = await DoneBefore(calc, year, to, f, scope, ct);
+        needPeople.UnionWith(earlier.Select(x => x.PersonId));
+        var counts = rows.Select(r => new NeedCount(r.CourseId, r.EnterpriseId, r.Need, r.Done))
+            .Concat(earlier.GroupBy(x => (x.CourseId, x.EnterpriseId)).Select(g => new NeedCount(g.Key.CourseId, g.Key.EnterpriseId, g.Count(), g.Count(x => x.Done)))).ToList();
+        return new NeedTotals(calc.CalculatedAt, needPeople.Count, counts);
+    }
+
+    private sealed record EarlierDone(Guid PersonId, Guid CourseId, Guid EnterpriseId, bool Done);
+
+    /// <summary>
+    /// Хто потребував навчання на початок року й пройшов його ще до розрахунку: у розрахунку їх уже немає. Правило те саме (<see cref="NeedRules"/>), місце роботи —
+    /// поточне, звільнених, як і розрахунок, не беремо.
+    /// </summary>
+    private async Task<List<EarlierDone>> DoneBefore(NeedCalc calc, int year, DateOnly to, TrainingStatFilter f, DepartmentScope scope, CancellationToken ct)
+    {
+        var yearStart = new DateOnly(year, 1, 1);
+        var courses = await db.Courses.AsNoTracking()
+            .Where(c => c.IsMandatory && c.Status == CourseStatuses.Active && (calc.CourseId == null || c.Id == calc.CourseId) && (f.CourseId == null || c.Id == f.CourseId)).ToDictionaryAsync(c => c.Id, ct);
+        var courseIds = courses.Keys.ToList();
+        var yearEnd = NeedRules.YearEnd(year);
+        var pairs = await db.Completions.AsNoTracking()
+            .Where(c => courseIds.Contains(c.CourseId) && c.CompletedOn >= yearStart && c.CompletedOn <= yearEnd && !db.NeedPeople.Any(p => p.CalcId == calc.Id && p.CourseId == c.CourseId && p.PersonId == c.PersonId))
+            .GroupBy(c => new { c.CourseId, c.PersonId })
+            .Select(g => new
+            {
+                g.Key.CourseId, g.Key.PersonId, First = g.Min(c => c.CompletedOn),
+                Before = db.Completions.Where(x => x.CourseId == g.Key.CourseId && x.PersonId == g.Key.PersonId && x.CompletedOn < yearStart).Max(x => (DateOnly?)x.CompletedOn)
+            }).ToListAsync(ct);
+        var needed = pairs.Where(x => NeedRules.Verdict(courses[x.CourseId].PeriodicityMonths, x.Before, year).Needs).ToList();
+        if (needed.Count == 0) return [];
+        var placements = await people.Placements(needed.Select(x => x.PersonId), ct);
+        var positions = (await org.ListPositions(ct)).ToDictionary(p => p.Id);
+        var enterpriseOf = (await org.ListDepartments(ct)).ToDictionary(d => d.Id, d => d.EnterpriseId);
+        var result = new List<EarlierDone>();
+        foreach (var x in needed)
+        {
+            if (placements.GetValueOrDefault(x.PersonId) is not { Active: true, DepartmentId: { } department, PositionId: { } position } || !scope.Allows(department)
+                || !enterpriseOf.TryGetValue(department, out var enterprise) || (f.EnterpriseId is { } only && only != enterprise)) continue;
+            var p = positions.GetValueOrDefault(position);
+            if (!TrainingStats.Matches(f, p?.Function, p?.Category) || !NeedRules.Covered(courses[x.CourseId], position, p?.Category, p?.Function, enterprise)) continue;
+            result.Add(new EarlierDone(x.PersonId, x.CourseId, enterprise, x.First <= to));
+        }
+        return result;
     }
 
     private static LearningDashboardRowDto Row(string? name, IEnumerable<TrainingParticipation> rows, int outside, IEnumerable<NeedCount>? need)

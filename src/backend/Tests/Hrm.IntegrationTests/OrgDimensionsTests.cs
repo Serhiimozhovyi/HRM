@@ -41,7 +41,7 @@ public class OrgDimensionsTests(HrmFixture fx)
         await Expect(hr.Put($"{Url}/categories", new { ids = new[] { position }, value = (string?)null }), HttpStatusCode.Conflict);
 
         // 1С перестала передавати — значення зникає, поле знову веде HR.
-        await Import(hr, source, tag, cluster: "", category: "");
+        await Import(hr, source, tag, cluster: null, category: "");
         row = await Row(hr, tag, "enterprises", enterprise);
         row["cluster"].ShouldBeNull();
         row["editable"]!.GetValue<bool>().ShouldBeTrue();

@@ -15,7 +15,7 @@ internal sealed record TrainingParticipation(
 internal sealed record TrainingPeriodEvent(Guid Id, Guid CourseId, string Status, DateOnly On, Guid? EnterpriseId, bool Rescheduled, decimal Hours);
 
 /// <summary><c>Outside</c> — люди, яких немає в системі (Q-294): лише кількістю.</summary>
-internal sealed record TrainingPeriodBriefing(Guid Id, Guid? CourseId, string Topic, DateOnly On, Guid DepartmentId, Guid EnterpriseId, int Named, int Outside, decimal Hours);
+internal sealed record TrainingPeriodBriefing(Guid Id, Guid? CourseId, DateOnly On, Guid DepartmentId, Guid EnterpriseId, int Named, int Outside, decimal Hours);
 
 internal sealed record TrainingPeriod(IReadOnlyList<TrainingPeriodEvent> Events, IReadOnlyList<TrainingPeriodBriefing> Briefings, IReadOnlyList<TrainingParticipation> Participations);
 
@@ -51,7 +51,7 @@ internal sealed class TrainingStats(DevelopmentDbContext db, LearningPeople peop
         var enterpriseOf = (await org.ListDepartments(ct)).ToDictionary(d => d.Id, d => d.EnterpriseId);
         var briefings = (await db.Briefings.AsNoTracking()
                 .Where(b => b.HeldOn >= from && b.HeldOn <= to && (!limited || allowed.Contains(b.DepartmentId)) && (f.CourseId == null || b.CourseId == f.CourseId))
-                .Select(b => new { b.Id, b.CourseId, b.Topic, b.HeldOn, b.DepartmentId, b.ParticipantsCount, b.DurationHours }).ToListAsync(ct))
+                .Select(b => new { b.Id, b.CourseId, b.HeldOn, b.DepartmentId, b.ParticipantsCount, b.DurationHours }).ToListAsync(ct))
             .Where(b => f.EnterpriseId is null || enterpriseOf.GetValueOrDefault(b.DepartmentId) == f.EnterpriseId).ToDictionary(b => b.Id);
         var briefingIds = briefings.Keys.ToList();
         var briefed = await db.BriefingParticipants.AsNoTracking().Where(p => briefingIds.Contains(p.BriefingId)).ToListAsync(ct);
@@ -79,7 +79,7 @@ internal sealed class TrainingStats(DevelopmentDbContext db, LearningPeople peop
         var named = rows.Where(r => r.Briefing).GroupBy(r => r.SourceId).ToDictionary(g => g.Key, g => g.Count());
         var listed = briefed.GroupBy(p => p.BriefingId).ToDictionary(g => g.Key, g => g.Count());
         var shownBriefings = briefings.Values.Where(b => !f.ByPosition || named.ContainsKey(b.Id)).OrderBy(b => b.HeldOn).ThenBy(b => b.Id)
-            .Select(b => new TrainingPeriodBriefing(b.Id, b.CourseId, b.Topic, b.HeldOn, b.DepartmentId, enterpriseOf.GetValueOrDefault(b.DepartmentId), named.GetValueOrDefault(b.Id),
+            .Select(b => new TrainingPeriodBriefing(b.Id, b.CourseId, b.HeldOn, b.DepartmentId, enterpriseOf.GetValueOrDefault(b.DepartmentId), named.GetValueOrDefault(b.Id),
                 f.ByPosition ? 0 : Math.Max(0, b.ParticipantsCount - listed.GetValueOrDefault(b.Id)), b.DurationHours)).ToList();
         return new TrainingPeriod(shown, shownBriefings, rows);
     }

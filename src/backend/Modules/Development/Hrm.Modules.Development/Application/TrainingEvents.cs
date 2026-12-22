@@ -128,6 +128,7 @@ internal sealed class TrainingEvents(
         // Тривалість у годинах: задана явно; інакше та сама, якщо захід не став довшим чи коротшим; інакше — з нових дат.
         var duration = body.DurationHours ?? (body.EndsAt - body.StartsAt == e.EndsAt - e.StartsAt ? e.DurationHours : (decimal)Math.Round((body.EndsAt - body.StartsAt).TotalHours, 2));
         ValidateDuration(duration);
+        await MonthlyReports.Changed(db, [Kyiv.DateOf(e.StartsAt)], time, ct);
         db.TrainingEventReschedules.Add(e.Reschedule(body.StartsAt, body.EndsAt, Math.Round(duration, 2), reason, access.Me, time.GetUtcNow())!);
         await worker.Announce(e, EventReminderSteps.Rescheduled, EventReminderRules.Parse(await settings.Get(TrainingEventWorker.ReminderSteps, EventReminderRules.DefaultSteps, ct)), ct);
         db.Publish(new TrainingEventRescheduled(e.Id, e.RescheduleCount), time);
@@ -331,13 +332,15 @@ internal sealed class TrainingEvents(
         var now = time.GetUtcNow();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Блокування рядка заходу: паралельні записи не перевищать місткість.
-        var capacity = (await LockOpen(e.Id, ct)).Capacity;
+        var locked = await LockOpen(e.Id, ct);
+        var capacity = locked.Capacity;
         var existing = (await db.TrainingParticipants.Where(p => p.EventId == e.Id).Select(p => p.PersonId).ToListAsync(ct)).ToHashSet();
         var fresh = eligible.Where(p => !existing.Contains(p.PersonId)).ToList();
         var free = Math.Max(0, capacity - existing.Count);
         if (fresh.Count > free)
             throw new AppException("capacity_exceeded", $"Вільних місць {free}, а нових учасників {fresh.Count}. Зменште вибір або збільште кількість місць.", 409,
                 new Dictionary<string, object?> { ["free"] = free, ["requested"] = fresh.Count });
+        if (fresh.Count > 0) await MonthlyReports.Changed(db, [Kyiv.DateOf(locked.StartsAt)], time, ct);
         foreach (var p in fresh)
             db.TrainingParticipants.Add(new TrainingParticipant(e.Id, p.PersonId, p.DepartmentId!.Value, enterpriseOf.GetValueOrDefault(p.DepartmentId!.Value),
                 users.TryGetValue(p.PersonId, out var u) ? u : null, access.Me, now));
@@ -353,9 +356,10 @@ internal sealed class TrainingEvents(
         var (e, _) = await Visible(id, await ReadScope(ct), ct);
         if (!e.Open) throw Closed(e);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockOpen(e.Id, ct);
+        var locked = await LockOpen(e.Id, ct);
         var p = await db.TrainingParticipants.FirstOrDefaultAsync(x => x.EventId == e.Id && x.PersonId == personId, ct);
         if (p is null || !scope.Allows(p.DepartmentId)) throw new NotFoundException("participant_not_found", "Учасника не знайдено.");
+        await MonthlyReports.Changed(db, [Kyiv.DateOf(locked.StartsAt)], time, ct);
         db.TrainingParticipants.Remove(p);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
