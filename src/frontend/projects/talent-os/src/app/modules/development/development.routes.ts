@@ -15,6 +15,8 @@ const queuesGuard = () => {
   return inject(Router).parseUrl(auth.hasPermission(PERMISSIONS.learningEventsRead) ? '/development/events' : '/forbidden');
 };
 
+const reserveGuard = anyPermissionGuard(PERMISSIONS.learningReserveRead, PERMISSIONS.learningReserveManage);
+
 export const DEVELOPMENT_ROUTES: Routes = [
   // Робочі черги — лише ролям навчання; з самим «читанням заходів» (hradmin, рішення 2026-12-14) — одразу на «Заходи».
   { path: '', pathMatch: 'full', canActivate: [queuesGuard], loadComponent: () => import('./development-work').then((m) => m.DevelopmentWork) },
@@ -26,5 +28,9 @@ export const DEVELOPMENT_ROUTES: Routes = [
   { path: 'reports', canActivate: [permissionGuard(PERMISSIONS.learningEventsReport)], loadComponent: () => import('./monthly-reports').then((m) => m.MonthlyReports) },
   { path: 'requests/:id', redirectTo: peek('learningRequests') },
   { path: 'trigger-runs/:id', redirectTo: peek('learningRuns') },
-  { path: 'idps/:id', redirectTo: peek('learningPlans') },
+  { path: 'team', canActivate: [permissionGuard(PERMISSIONS.learningTeamRead)], loadComponent: () => import('./team/team-page').then((m) => m.TeamPage) },
+  { path: 'reserve', canActivate: [reserveGuard], loadComponent: () => import('./reserve/reserve-page').then((m) => m.ReservePage) },
+  { path: 'reserve/key-positions/:id', canActivate: [reserveGuard], loadComponent: () => import('./reserve/key-position-page').then((m) => m.KeyPositionPage) },
+  { path: 'idps', canActivate: [permissionGuard(PERMISSIONS.learningIdpManage)], loadComponent: () => import('./idp/plans-page').then((m) => m.PlansPage) },
+  { path: 'idps/:id', canActivate: [permissionGuard(PERMISSIONS.learningIdpManage)], loadComponent: () => import('./idp/plan-page').then((m) => m.PlanPage) },
 ];

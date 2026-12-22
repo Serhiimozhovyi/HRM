@@ -148,8 +148,14 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/development/my-learning').then((m) => m.MyLearning),
       },
       {
+        // Свій план розвитку — кожному, хто ввійшов: сервер віддає лише власний.
+        path: 'me/idp',
+        loadComponent: () => import('./modules/development/idp/my-plan').then((m) => m.MyPlan),
+      },
+      {
         path: 'development',
-        canActivate: [anyPermissionGuard(PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead)],
+        canActivate: [anyPermissionGuard(PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead,
+          PERMISSIONS.learningTeamRead, PERMISSIONS.learningReserveRead, PERMISSIONS.learningReserveManage)],
         loadChildren: () => import('./modules/development/development.routes').then((m) => m.DEVELOPMENT_ROUTES),
       },
       {

@@ -33,7 +33,7 @@ const KINDS: readonly RecordKind[] = [
 ];
 
 /** Розділи, з яких заголовок сторінки не потрапляє навіть у назву вкладки браузера (може містити ім'я). */
-const PRIVATE = ['/psych', '/care', '/military', '/veterans'];
+const PRIVATE = ['/psych', '/care', '/military', '/veterans', '/development/reserve'];
 
 const MAX_TABS = 8;
 const MAX_RECENT = 12;
