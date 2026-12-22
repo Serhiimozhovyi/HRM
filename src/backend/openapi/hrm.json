@@ -646,6 +646,131 @@
         }
       }
     },
+    "/api/v1/org/overtime/import": {
+      "post": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Аркуш overtime: employee_ext_ref, month (РРРР-ММ), hours понад норму. Замінює свої місяці в межах області org.import; помилки рядків — applied=false, нічого не змінено. Коди: org_import_bad_file (400), confirmation_required (409).",
+        "operationId": "importOvertime",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "confirmDeletes",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OvertimeImportReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/org/overtime/imports": {
+      "get": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Останні 20 завантажень табеля: місяці, лічильники й помилки рядків без годин. З обмеженою областю — лише власні.",
+        "operationId": "listOvertimeImports",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OvertimeImportRunDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/org/overtime/template": {
+      "get": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Порожній шаблон .xlsx: аркуш overtime і «довідка».",
+        "operationId": "getOvertimeTemplate",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/files/{id}": {
       "get": {
         "tags": [
@@ -37129,6 +37254,15 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/SuppressedValueDto"
             }
+          },
+          "overtime": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SuppressedValueDto"
+            }
           }
         }
       },
@@ -48004,6 +48138,175 @@
           }
         }
       },
+      "OvertimeImportReportDto": {
+        "required": [
+          "importId",
+          "dryRun",
+          "applied",
+          "periods",
+          "rows",
+          "people",
+          "existing",
+          "lost",
+          "rejected",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "existing": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lost": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OvertimeRowErrorDto"
+            }
+          }
+        }
+      },
+      "OvertimeImportRunDto": {
+        "required": [
+          "id",
+          "startedAt",
+          "dryRun",
+          "applied",
+          "periods",
+          "rows",
+          "people",
+          "rejected",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OvertimeRowErrorDto"
+            }
+          }
+        }
+      },
+      "OvertimeRowErrorDto": {
+        "required": [
+          "row",
+          "extRef",
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "row": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "extRef": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        }
+      },
       "PageOfCandidateListItemDto": {
         "required": [
           "items",
@@ -53959,7 +54262,9 @@
           "sickPercent",
           "vacantPercent",
           "burnoutMinSignals",
-          "minGroup"
+          "minGroup",
+          "overtimeHours",
+          "overtimePercent"
         ],
         "type": "object",
         "properties": {
@@ -54060,6 +54365,22 @@
             "format": "int32"
           },
           "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overtimeHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overtimePercent": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",

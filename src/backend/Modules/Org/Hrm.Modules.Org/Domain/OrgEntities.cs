@@ -105,6 +105,12 @@ public sealed class Position : ExternalEntity
     /// <summary><see cref="DimensionSources"/> категорії; null — категорії немає.</summary>
     public string? CategorySource { get; private set; }
 
+    /// <summary>Назва функції з файлу оргструктури для показу; розріз рахується за кодом <see cref="Function"/>.</summary>
+    public string? FunctionName { get; private set; }
+
+    /// <summary>Грейд посади з файлу оргструктури; порожньо — грейда немає.</summary>
+    public string? Grade { get; private set; }
+
     private Position() { }
 
     public Position(string source, string extRef, string name, string? category)

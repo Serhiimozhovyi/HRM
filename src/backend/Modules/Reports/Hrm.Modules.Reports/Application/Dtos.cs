@@ -54,6 +54,9 @@ public sealed record HrMetricSummaryDto(
 {
     /// <summary>Ставки у тривалій відсутності (<c>reports.metrics.absence</c>); без дозволу — null.</summary>
     public IReadOnlyDictionary<string, SuppressedValueDto>? AbsentRates { get; init; }
+
+    /// <summary>Понаднормові з табеля (<c>reports.metrics.absence</c>, тогл <c>org.overtime</c>); інакше — null.</summary>
+    public IReadOnlyDictionary<string, SuppressedValueDto>? Overtime { get; init; }
 }
 
 /// <summary>Значення виміру для фільтрів: підрозділ (з батьком і глибиною), підприємство, посада чи код виміру.</summary>

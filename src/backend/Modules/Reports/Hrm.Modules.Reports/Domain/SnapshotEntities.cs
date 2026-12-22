@@ -189,6 +189,9 @@ public sealed class EmploymentMonth
     /// <summary>На кінець місяця триває довга відсутність (не коротша за поріг) або декрет.</summary>
     public bool LongAbsenceEnd { get; init; }
 
+    /// <summary>Години понад норму з табеля; null — працівника в табелі місяця немає. Показуються лише агрегатами з порогом (Q-325).</summary>
+    [Sensitive] public decimal? OvertimeHours { get; init; }
+
     /// <summary>Пізній прийом у закритому місяці, штатної одиниці якого немає в знімку місяця: прив'язка — з поточного Org.</summary>
     public bool LateMapped { get; init; }
 }
@@ -217,4 +220,20 @@ public sealed class MilitaryMonth
     public int ReservedEnding60 { get; init; }
     public int Mobilized { get; init; }
     public int DemobilizedActive { get; init; }
+
+    /// <summary>З чинною відстрочкою (Q-324); null — місяць побудовано до появи цих даних.</summary>
+    public int? Deferred { get; init; }
+}
+
+/// <summary>Своя квота бронювання підприємства, % військовозобов'язаних (Q-323); рядка немає — діє спільна <c>reports.military-quota-pct</c>.</summary>
+public sealed class MilitaryQuota : Entity
+{
+    public Guid EnterpriseId { get; private set; }
+    public int Percent { get; private set; }
+
+    private MilitaryQuota() { }
+
+    public MilitaryQuota(Guid enterpriseId, int percent) => (Id, EnterpriseId, Percent) = (Guid.CreateVersion7(), enterpriseId, percent);
+
+    public void Set(int percent) => Percent = percent;
 }

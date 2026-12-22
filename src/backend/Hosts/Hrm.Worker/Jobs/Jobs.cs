@@ -370,6 +370,19 @@ public sealed class AbsenceRetentionJob(IFeatureToggles toggles, IAbsenceJobs jo
     }
 }
 
+/// <summary>Щодня о 01:20: табель понаднормових через порт (лише заглушка Local і CI; в інших середовищах табель завантажують файлом) і видалення старих годин. Тогл <c>org.overtime</c>.</summary>
+public sealed class OvertimeJob(IFeatureToggles toggles, IOvertimeJobs jobs, ILogger<OvertimeJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 600)]
+    public async Task Run(CancellationToken ct)
+    {
+        if (!await toggles.IsEnabled(OrgModule.OvertimeFeature.Key, ct)) return;
+        if (await jobs.Sync(ct)) log.LogInformation("Табель понаднормових синхронізовано");
+        var count = await jobs.PurgeExpired(ct);
+        if (count > 0) log.LogInformation("Видалено рядків табеля за строком зберігання: {Count}", count);
+    }
+}
+
 /// <summary>Кожні 5 хвилин: довершує збої між Processes і HR Admin (запуск без процесу, скасування запуску, втрачений результат). Ідемпотентно.</summary>
 public sealed class HrRequestSyncJob(IFeatureToggles toggles, IHrRequestJobs jobs, ILogger<HrRequestSyncJob> log)
 {

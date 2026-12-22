@@ -162,6 +162,7 @@ export class HrMetricsPage implements OnInit {
     for (const [k, v] of Object.entries(s.exits ?? {})) totals[k] = { ...(totals[k] ?? {}), ...v };
     if (s.absence) totals['absence'] = s.absence;
     if (s.absentRates) totals['absent_rates'] = s.absentRates;
+    if (s.overtime) totals['overtime'] = s.overtime;
     if (s.military) totals['military'] = s.military;
     return { totals, head: { monthStatus: s.monthStatus, builtAt: s.builtAt, approximate: s.approximate, orgImportedAt: s.sources?.orgImportedAt ?? null, absencesImportedAt: s.sources?.absencesImportedAt ?? null } };
   }

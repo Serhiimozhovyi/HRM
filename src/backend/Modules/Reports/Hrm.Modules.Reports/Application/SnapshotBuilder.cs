@@ -32,7 +32,7 @@ internal sealed record MonthState(DateOnly Month, string Status, string? FactsHa
 /// </summary>
 internal sealed class SnapshotBuilder(
     ReportsDbContext db, SnapshotWriter writer, ReportsSettings settings, IFeatureToggles toggles, TimeProvider time,
-    IMetricFacts metricFacts, IAbsenceFacts absenceFacts, IExitFacts exitFacts, IVacancyFacts vacancyFacts, IMilitaryAggregates military,
+    IMetricFacts metricFacts, IAbsenceFacts absenceFacts, IOvertimeFacts overtimeFacts, IExitFacts exitFacts, IVacancyFacts vacancyFacts, IMilitaryAggregates military,
     IOrgOverview orgOverview, ICorrelation correlation, ILogger<SnapshotBuilder> log)
 {
     public const string LockKey = "reports.snapshot";
@@ -224,7 +224,8 @@ internal sealed class SnapshotBuilder(
                 var personSpans = spans.Where(s => persons.Contains(s.PersonId)).ToList();
                 // Відсутності — лише за місяць плану (Org агрегує дні в SQL): у пам'яті не тримається все вікно відсутностей.
                 var absences = await LoadAbsences(plan.Month, plan.Month, today, config.LongAbsenceDays, ct);
-                var facts = SnapshotCalculator.Compute(plan.Month, today, personSpans, frozen, dictionaries, currentOrg.Dictionaries, separations, absences, vacancies, config.Maps);
+                var overtime = (await overtimeFacts.ListMonth(plan.Month, ct)).ToDictionary(o => o.EmploymentId, o => o.Hours);
+                var facts = SnapshotCalculator.Compute(plan.Month, today, personSpans, frozen, dictionaries, currentOrg.Dictionaries, separations, absences, vacancies, config.Maps, overtime);
                 if (plan.Mode == Mode.FactsOnly && plan.StoredHash == facts.FactsHash)
                 {
                     skipped.Add(plan.Month);
@@ -343,8 +344,8 @@ internal sealed class SnapshotBuilder(
 
     private async Task<Dictionary<Guid, FrozenEmployment>> FrozenEmployments(DateOnly month, CancellationToken ct) =>
         await db.EmploymentMonths.AsNoTracking().Where(e => e.Month == month)
-            .Select(e => new { e.EmploymentId, e.StaffingUnitId, e.Fte, e.EmploymentType })
-            .ToDictionaryAsync(e => e.EmploymentId, e => new FrozenEmployment(e.StaffingUnitId, e.Fte, e.EmploymentType), ct);
+            .Select(e => new { e.EmploymentId, e.StaffingUnitId, e.Fte, e.EmploymentType, e.OvertimeHours })
+            .ToDictionaryAsync(e => e.EmploymentId, e => new FrozenEmployment(e.StaffingUnitId, e.Fte, e.EmploymentType, e.OvertimeHours), ct);
 
     /// <summary>Лічильники на кінець місяця; null — шлюз військового обліку HR Admin вимкнено.</summary>
     private async Task<IReadOnlyList<MilitaryMonth>?> MilitaryRows(DateOnly month, DateOnly today, CancellationToken ct)

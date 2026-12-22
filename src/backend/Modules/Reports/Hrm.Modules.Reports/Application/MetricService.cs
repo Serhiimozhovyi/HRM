@@ -50,9 +50,10 @@ internal sealed class MetricService(
     {
         var config = await settings.Read(ct);
         var military = await toggles.IsEnabled(ReportsFeatureKeys.Military, ct);
+        var overtime = await toggles.IsEnabled(OrgFeatureKeys.Overtime, ct);
         return new HrMetricCatalogDto(
             MetricCatalog.All.Select(m => new HrMetricDefinitionDto(m.Code, m.Title, m.Formula, m.Components, m.Cuts, m.Filters, MetricCatalog.Periods, m.Sensitive,
-                user.Has(m.Permission) && (m.Code != "military" || military))).ToList(),
+                user.Has(m.Permission) && (m.Code != "military" || military) && (m.Code != "overtime" || overtime))).ToList(),
             config.MinGroup, config.EarlyLeaveDays, config.SensitiveDepths, config.EarlyLeaveDaysLong, config.StaffingMinPct, config.MilitaryQuotaPct);
     }
 
@@ -157,6 +158,9 @@ internal sealed class MetricService(
 
         var absentRates = user.Has(ReportsPermissionCodes.MetricsAbsence) ? await SensitiveTotal(MetricCatalog.Find("absent_rates")!, p, f, ctx, ct) : null;
 
+        var overtime = user.Has(ReportsPermissionCodes.MetricsAbsence) && await toggles.IsEnabled(OrgFeatureKeys.Overtime, ct)
+            ? await SensitiveTotal(MetricCatalog.Find("overtime")!, p, f, ctx, ct) : null;
+
         IReadOnlyDictionary<string, SuppressedValueDto>? military = null;
         if (user.Has(ReportsPermissionCodes.MetricsMilitary) && await toggles.IsEnabled(ReportsFeatureKeys.Military, ct) && departmentId is null)
         {
@@ -167,7 +171,7 @@ internal sealed class MetricService(
 
         var (status, builtAt, approximate) = Status(p, ctx);
         return new HrMetricSummaryDto(p.Name, p.Start.ToString("yyyy-MM", CultureInfo.InvariantCulture), status, builtAt, approximate, await Sources(p.Last, ct),
-            workforce, exits, absence, military) { AbsentRates = absentRates };
+            workforce, exits, absence, military) { AbsentRates = absentRates, Overtime = overtime };
     }
 
     /// <summary>
@@ -200,7 +204,7 @@ internal sealed class MetricService(
     {
         var def = MetricCatalog.Find(metric) ?? throw new AppException(HrMetricErrors.Unknown, "Невідома метрика.", StatusCodes.Status400BadRequest);
         if (!user.Has(def.Permission)) throw new AppException(HrMetricErrors.Forbidden, "Немає дозволу на цю метрику.", StatusCodes.Status403Forbidden);
-        if (def.Code == "military" && !await toggles.IsEnabled(ReportsFeatureKeys.Military, ct))
+        if ((def.Code == "military" && !await toggles.IsEnabled(ReportsFeatureKeys.Military, ct)) || (def.Code == "overtime" && !await toggles.IsEnabled(OrgFeatureKeys.Overtime, ct)))
             throw new NotFoundException("feature_disabled", "Функцію вимкнено.");
         return def;
     }
@@ -465,6 +469,22 @@ internal sealed class MetricService(
                 {
                     Put(cell, "rate", hidden.Contains((cell, "rate")) ? SuppressedValueDto.Hidden : V(MetricFormulas.Percent(days, active)));
                     Put(cell, "long", hidden.Contains((cell, "long")) ? SuppressedValueDto.Hidden : V(longCount));
+                }
+                break;
+            }
+            case "overtime":
+            {
+                // Поріг — за обома групами: тими, хто в табелі, і тими, хто має понаднормові; прихована одна — приховано й суму, і середнє.
+                async Task<List<CountRow>> People(RowSet set) => [.. await sql.SubjectCounts(set, "overtime", ct), .. await sql.SubjectCounts(set, "overtime_known", ct)];
+                var complement = f.Any
+                    ? Counts(await People(Set(MetricBase.Employment, p.Months, "none", complement: true)), null).GetValueOrDefault(GridSuppression.Total) ?? new Dictionary<string, SubjectCounts>(StringComparer.Ordinal)
+                    : null;
+                var hidden = HideGrid(p, min, Counts(await Both(c => People(Set(MetricBase.Employment, p.Months, c))), null), complement);
+                foreach (var (cell, hours, people) in await Both(c => sql.Overtime(Set(MetricBase.Employment, p.Months, c), ct)))
+                {
+                    var hide = hidden.Contains((cell, "with")) || hidden.Contains((cell, "known"));
+                    Put(cell, "avg", hide ? SuppressedValueDto.Hidden : V(Math.Round(hours / people, 1, MidpointRounding.AwayFromZero)));
+                    Put(cell, "sum", hide ? SuppressedValueDto.Hidden : V(hours));
                 }
                 break;
             }

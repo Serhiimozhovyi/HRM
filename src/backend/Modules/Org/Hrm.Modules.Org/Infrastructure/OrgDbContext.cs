@@ -18,6 +18,8 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
     public DbSet<VacationBalance> VacationBalances => Set<VacationBalance>();
     public DbSet<EmploymentTerm> EmploymentTerms => Set<EmploymentTerm>();
     public DbSet<ImportRejection> ImportRejections => Set<ImportRejection>();
+    public DbSet<OvertimeMonth> OvertimeMonths => Set<OvertimeMonth>();
+    public DbSet<OvertimeImport> OvertimeImports => Set<OvertimeImport>();
 
     /// <summary>
     /// Відсутності й залишки замінюються пакетами (до 100 тис. рядків) і стосуються здоров'я (лікарняні): рядкового журналу змін
@@ -25,7 +27,7 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
     /// значень полів) теж оновлюються пакетом файлу оргструктури: їхній підсумок — у звіті й журналі імпорту, а не в <c>change_log</c>.
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
-        entry.Entity is not (Absence or VacationBalance or EmploymentTerm or ImportRejection);
+        entry.Entity is not (Absence or VacationBalance or EmploymentTerm or ImportRejection or OvertimeMonth);
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {
@@ -55,6 +57,8 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
             b.Property(x => x.Category).HasMaxLength(100);
             b.Property(x => x.Function).HasMaxLength(64);
             b.Property(x => x.CategorySource).HasMaxLength(8);
+            b.Property(x => x.FunctionName).HasMaxLength(200);
+            b.Property(x => x.Grade).HasMaxLength(32);
         });
         modelBuilder.Entity<StaffingUnit>(b =>
         {
@@ -129,6 +133,24 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
             b.Property(x => x.StaffingUnitExtRef).HasMaxLength(100);
             b.Property(x => x.Code).HasMaxLength(32);
             b.HasIndex(x => new { x.Source, x.Dataset });
+        });
+
+        modelBuilder.Entity<OvertimeMonth>(b =>
+        {
+            b.ToTable("overtime_month");
+            b.Property(x => x.Source).HasMaxLength(200);
+            b.Property(x => x.Hours).HasPrecision(6, 2);
+            b.HasOne<Employment>().WithMany().HasForeignKey(x => x.EmploymentId);
+            b.HasOne<Person>().WithMany().HasForeignKey(x => x.PersonId);
+            b.HasIndex(x => new { x.EmploymentId, x.Month }).IsUnique();
+            b.HasIndex(x => x.Month);
+        });
+        modelBuilder.Entity<OvertimeImport>(b =>
+        {
+            b.ToTable("overtime_import");
+            b.Property(x => x.Source).HasMaxLength(200);
+            b.Property(x => x.Errors).HasColumnType("jsonb");
+            b.HasIndex(x => x.StartedAt);
         });
 
         modelBuilder.Entity<ImportRun>(b =>

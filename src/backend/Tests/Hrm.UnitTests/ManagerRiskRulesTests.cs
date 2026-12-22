@@ -7,7 +7,7 @@ namespace Hrm.UnitTests;
 /// <summary>Правила HR-ризиків (БВ-7): пороги, приховування малих груп, відсутні дані. Дані вигадані.</summary>
 public class ManagerRiskRulesTests
 {
-    private static readonly RiskThresholdsDto T = new(25, 10, 3, 3, 3, 85, 28, 30, 3, 20, 20, 2, 5);
+    private static readonly RiskThresholdsDto T = new(25, 10, 3, 3, 3, 85, 28, 30, 3, 20, 20, 2, 5, 20, 20);
 
     private static readonly RiskFacts Calm = new(20m, 1, 0, 12, 1, 0, 20m, 19m, 19, 0, 19, 0);
 
@@ -21,6 +21,31 @@ public class ManagerRiskRulesTests
         var overtime = Signal(Of(Calm, RiskKinds.Burnout), RiskSignals.Overtime);
         overtime.State.ShouldBe(RiskStates.NoData);
         overtime.Value.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Overtime_counts_as_a_burnout_signal_only_when_the_timesheet_is_loaded()
+    {
+        var tired = Calm with { FrequentSick = 5, OvertimePeople = 19, OvertimeAbove = 5 };          // 26 %
+        Of(tired, RiskKinds.Burnout).State.ShouldBe(RiskStates.Fired);
+        Of(tired with { OvertimePeople = null }, RiskKinds.Burnout).State.ShouldBe(RiskStates.Ok);
+        Of(tired with { OvertimeAbove = 0 }, RiskKinds.Burnout).State.ShouldBe(RiskStates.Ok);
+        // Прихована мала група: висновок теж прихований, бо сам відкрив би її.
+        Of(tired with { OvertimeAbove = 2 }, RiskKinds.Burnout).State.ShouldBe(RiskStates.Hidden);
+    }
+
+    [Fact]
+    public void Timesheet_rows_are_checked()
+    {
+        var current = new DateOnly(2026, 12, 1);
+        string? Error(string who, string month, string hours) => OvertimeRules.Parse(2, who, month, hours, current).Error;
+        OvertimeRules.Parse(2, " E1 ", "11.2026", "8,255", current).Row.ShouldBe(new OvertimeRow(2, "E1", new DateOnly(2026, 11, 1), 8.26m));
+        OvertimeRules.Parse(2, "E1", "2026-12-15", "0", current).Row!.Month.ShouldBe(current);
+        Error("", "2026-11", "1").ShouldBe(OvertimeErrorCodes.MissingPerson);
+        Error("E1", "2027-01", "1").ShouldBe(OvertimeErrorCodes.BadMonth);
+        Error("E1", "2026-11", "-1").ShouldBe(OvertimeErrorCodes.BadHours);
+        Error("E1", "2026-11", "600").ShouldBe(OvertimeErrorCodes.BadHours);
+        new OvertimeRow(2, "E1", current, 77m).ToString().ShouldNotContain("77");
     }
 
     [Fact]

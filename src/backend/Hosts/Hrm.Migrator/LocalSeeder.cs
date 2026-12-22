@@ -114,6 +114,7 @@ internal static class LocalSeeder
         await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), SampleSource, sp.GetRequiredService<TimeProvider>(), ct);
         await EnsureImportRun(sp.GetRequiredService<OrgDbContext>(), PoltavaSeed.Source, sp.GetRequiredService<TimeProvider>(), ct);
         await SeedAbsences(sp, ct);
+        if (!await sp.GetRequiredService<OrgDbContext>().OvertimeImports.AnyAsync(ct)) await sp.GetRequiredService<IOvertimeJobs>().Sync(ct);
         await SeedUsers(sp.GetRequiredService<AccessDbContext>(), sales, poltava, StandDemoSeed.Enabled(sp.GetRequiredService<IConfiguration>()), ct);
         await SeedPsychology(sp, ct);
         await SeedPoltavaWork(sp, ct);

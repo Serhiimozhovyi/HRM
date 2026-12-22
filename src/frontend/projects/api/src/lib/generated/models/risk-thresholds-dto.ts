@@ -6,6 +6,8 @@ export interface RiskThresholdsDto {
   balancePercent: (number | string);
   burnoutMinSignals: (number | string);
   minGroup: (number | string);
+  overtimeHours: (number | string);
+  overtimePercent: (number | string);
   sickLeaves: (number | string);
   sickPercent: (number | string);
   staffingMinPercent: (number | string);

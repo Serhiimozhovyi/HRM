@@ -196,7 +196,8 @@ internal sealed class MetricSql(ReportsDbContext db)
 
     /// <summary>
     /// Лічильники різних осіб за складовими з підперіодами. <paramref name="kind"/>: <c>exit_kind</c> (звільнення за видом), <c>exit_reason</c> (за причиною,
-    /// невідома — <c>undisclosed</c>), <c>leaver</c> (усі звільнені), <c>absent</c> (особи з днями відсутності). <see cref="CountRow.Extra"/> — різні пари (особа, день звільнення) для
+    /// невідома — <c>undisclosed</c>), <c>leaver</c> (усі звільнені), <c>absent</c> (особи з днями відсутності),
+    /// <c>overtime</c> (з понаднормовими), <c>overtime_known</c> (є в табелі). <see cref="CountRow.Extra"/> — різні пари (особа, день звільнення) для
     /// звільнень і Σ днів відсутності для <c>absent</c>.
     /// </summary>
     public Task<List<CountRow>> SubjectCounts(RowSet set, string kind, CancellationToken ct)
@@ -207,6 +208,8 @@ internal sealed class MetricSql(ReportsDbContext db)
             "exit_reason" => ("coalesce(exit_reason, 'undisclosed')", "left_on is not null", "count(distinct (person_id, left_on))"),
             "leaver" => ("'leavers_years'", "left_on is not null", "count(distinct (person_id, left_on))"),
             "absent" => ("'rate'", "absent_days > 0", "sum(absent_days)"),
+            "overtime" => ("'with'", "overtime_hours > 0", "count(*)"),
+            "overtime_known" => ("'known'", "overtime_hours is not null", "count(*)"),
             _ => throw new ArgumentException("kind")
         };
         return Query(set, $"""
@@ -226,6 +229,11 @@ internal sealed class MetricSql(ReportsDbContext db)
                    count(distinct person_id) filter (where month = @last and long_absence_end)::int
             from r group by cell
             """, [Date("last", last)], r => (r.GetString(0), r.GetInt64(1), r.GetInt64(2), r.GetInt32(3)), ct);
+
+    /// <summary>Σ годин понад норму й кількість пар (особа, місяць) у табелі; клітинка без табеля — жодного рядка.</summary>
+    public Task<List<(string Cell, decimal Hours, long People)>> Overtime(RowSet set, CancellationToken ct) =>
+        Query(set, "select cell, sum(overtime_hours)::numeric, count(distinct (person_id, month))::bigint from r where overtime_hours is not null group by cell", [],
+            r => (r.GetString(0), r.GetDecimal(1), r.GetInt64(2)), ct);
 
     /// <summary>
     /// Рання плинність: когорта — особи зі справжнім прийомом у [<paramref name="cohortFrom"/>, <paramref name="cohortTo"/>] (найраніший прийом, клітинка

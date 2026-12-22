@@ -17,6 +17,7 @@ import { UiButton, UiEmptyState, UiFormField, UiPageHeader, UiToastService } fro
     <nav class="tabs" [attr.aria-label]="'orgImport.tabs.label' | transloco">
       <a routerLink="/org/import" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">{{ 'orgImport.tabs.structure' | transloco }}</a>
       <a routerLink="/org/import/absences" routerLinkActive="on">{{ 'orgImport.tabs.absences' | transloco }}</a>
+      <a routerLink="/org/import/overtime" routerLinkActive="on">{{ 'orgImport.tabs.overtime' | transloco }}</a>
       <a routerLink="/org/import/dimensions" routerLinkActive="on">{{ 'orgImport.tabs.dimensions' | transloco }}</a>
     </nav>
     @if (failed(); as key) {
