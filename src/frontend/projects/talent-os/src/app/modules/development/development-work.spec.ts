@@ -41,7 +41,7 @@ const plan = (id: string) => ({
 
 describe('F-108: розвиток і навчання', () => {
   const api = {
-    listLearningRequests: vi.fn(), assignLearningRequest: vi.fn(), listLearningCourses: vi.fn(),
+    listLearningRequests: vi.fn(), assignLearningRequest: vi.fn(), returnLearningRequest: vi.fn(), discardLearningTriggerRun: vi.fn(), listLearningCourses: vi.fn(),
     listLearningTriggerRuns: vi.fn(), listLearningTriggerRunEvents: vi.fn(), confirmLearningTriggerRun: vi.fn(),
     listDevelopmentPlans: vi.fn(), reviewDevelopmentPlan: vi.fn(), getDevelopmentPlan: vi.fn(), getLearningRequest: vi.fn(),
   };
@@ -155,6 +155,37 @@ describe('F-108: розвиток і навчання', () => {
     await stable();
     expect(api.confirmLearningTriggerRun).toHaveBeenCalledTimes(1);
     expect(api.listLearningTriggerRuns.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(rows(el)).toEqual([]);
+  });
+
+  it('повернення запиту кадровику: після підтвердження, запит зникає з черги', async () => {
+    api.listLearningRequests.mockReturnValueOnce(of({ items: [request('r1'), request('r2')] })).mockReturnValue(of({ items: [request('r2')] }));
+    api.returnLearningRequest.mockReturnValue(of({}));
+    const { el, stable } = await mount(['development.request.handle'], (s) => s.learningRequests());
+    $(el, '[data-test="hq-row"][data-key="r1"]')!.click();
+    await stable();
+    $(el, '[data-test="learn-return"]')!.click();
+    await stable();
+    expect(api.returnLearningRequest).not.toHaveBeenCalled();
+    $(el, '[data-test="learn-return-confirm"]')!.click();
+    await stable();
+    expect(api.returnLearningRequest).toHaveBeenCalledWith({ id: 'r1' });
+    expect(rows(el)).toEqual(['r2']);
+  });
+
+  it('пропуск пакета: пояснює наслідки, надсилає версію, пакет не підтверджується', async () => {
+    api.listLearningTriggerRuns.mockReturnValueOnce(of({ items: [run('run1')], nextCursor: null })).mockReturnValue(of({ items: [], nextCursor: null }));
+    api.discardLearningTriggerRun.mockReturnValue(of({}));
+    const { el, stable } = await mount(['development.rule.manage'], (s) => s.learningRuns());
+    $(el, '[data-test="hq-row"]')!.click();
+    await stable();
+    $(el, '[data-test="learn-run-discard-start"]')!.click();
+    await stable();
+    expect($(el, '[data-test="learn-run-question"]')!.textContent).toContain('Новоприйнятих це не стосується');
+    $(el, '[data-test="learn-run-discard"]')!.click();
+    await stable();
+    expect(api.discardLearningTriggerRun).toHaveBeenCalledWith({ id: 'run1', body: { version: 4 } }, expect.anything());
+    expect(api.confirmLearningTriggerRun).not.toHaveBeenCalled();
     expect(rows(el)).toEqual([]);
   });
 
