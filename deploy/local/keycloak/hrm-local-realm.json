@@ -1,7 +1,11 @@
 {
   "realm": "hrm-local",
   "enabled": true,
-  "displayName": "Talent OS (локальний стенд)",
+  "displayName": "HRM AgriChain",
+  "displayNameHtml": "AgriChain <strong>HRM</strong>",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["uk"],
+  "defaultLocale": "uk",
   "sslRequired": "none",
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
@@ -10,7 +14,7 @@
   "clients": [
     {
       "clientId": "hrm-web",
-      "name": "Talent OS Web (BFF)",
+      "name": "HRM AgriChain",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
