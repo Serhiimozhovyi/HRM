@@ -36,8 +36,8 @@ public sealed record MetricDepartment(Guid Id, Guid EnterpriseId, Guid? ParentId
 /// <summary>Посада: назва, категорія й функція (розрізи метрик).</summary>
 public sealed record MetricPosition(Guid Id, string Name, string? Category, string? Function);
 
-/// <summary>Підприємство: назва й сегмент.</summary>
-public sealed record MetricEnterprise(Guid Id, string Name, string? Segment);
+/// <summary>Підприємство: назва, сегмент і кластер (Q-291; null — «не визначено»).</summary>
+public sealed record MetricEnterprise(Guid Id, string Name, string? Segment, string? Cluster = null);
 
 /// <summary>
 /// Факти Org для щомісячних знімків Reports. Відносини читаються сторінками за id особи, щоб звільнення (<c>IsLeaving</c>) і справжній прийом

@@ -27,8 +27,9 @@ Angular 22 workspace: standalone, signals, zoneless, SCSS, Vitest. UI text is Uk
 - Server calls only through generated services from `api`. No hand-written HttpClient except BFF `/bff/user|login|logout`.
 - `*hasPermission` and guards are UX only; the backend is the authority. Never rely on them for security.
 - All user-visible text via Transloco (`uk.json`); dates `DD.MM.YYYY`, Europe/Kyiv (`kyivDate` pipe).
-  Date fields: `<ui-date-input [inputId]="f.controlId">` (ISO value, `formControlName` or `[value]`/`(valueChange)`), never `<input type="date">`:
-  the browser renders that one in its own language (mm/dd/yyyy).
+  Date fields: `<ui-date-input [inputId]="f.controlId">` (ISO value, `formControlName` or `[value]`/`(valueChange)`), never `<input type="date">`;
+  time fields: `<ui-time-input>` (`HH:mm`), never `<input type="time">`:
+  the browser renders that one in its own language (mm/dd/yyyy, AM/PM).
 - Use `ui` components; no Angular Material. Desktop only, min width 1280 px.
 - Errors: the error interceptor shows a toast with the ProblemDetails `title`; do not duplicate it in components.
 - Licences: only MIT/Apache/BSD/ISC/OFL dependencies (the product is sold). Check before `npm i`.

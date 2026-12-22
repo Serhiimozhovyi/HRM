@@ -268,6 +268,7 @@ internal sealed class LearningAssignments(
                 crypto.ProtectCompletionNote(cid, body.Note));
             db.Completions.Add(completion);
         }
+        else completion.KeepAsManual(access.Me);
         a.Complete(body.CompletedOn, completion.Source, completion.Id);
         db.Touch(a);
         await db.SaveChangesAsync(ct);

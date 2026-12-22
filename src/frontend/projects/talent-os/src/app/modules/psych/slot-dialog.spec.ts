@@ -38,11 +38,11 @@ describe('SlotDialog', () => {
   it('разовий слот: час у Києві перетворюється на момент UTC; кінець раніше початку блокує збереження', async () => {
     const { fixture, el } = setup('slot');
     type(el, '[data-test="slot-date"] input', '2026-12-15');
-    type(el, '[data-test="slot-start"]', '10:00');
-    type(el, '[data-test="slot-end"]', '09:00');
+    type(el, '[data-test="slot-start"] input', '10:00');
+    type(el, '[data-test="slot-end"] input', '09:00');
     fixture.detectChanges();
     expect((el.querySelector('[data-test="slot-save"]') as HTMLButtonElement).disabled).toBe(true);
-    type(el, '[data-test="slot-end"]', '10:50');
+    type(el, '[data-test="slot-end"] input', '10:50');
     fixture.detectChanges();
     (el.querySelector('[data-test="slot-save"]') as HTMLElement).click();
     expect(slot).toHaveBeenCalledWith({ body: { startsAt: '2026-12-15T08:00:00.000Z', endsAt: '2026-12-15T08:50:00.000Z', formats: ['in_person', 'online'], staffId: null } });

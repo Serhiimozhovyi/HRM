@@ -200,7 +200,7 @@ internal sealed class LmsBatchApplier(
             var key = (course.Id, personId, row.CompletedOn);
             if (existing.TryGetValue(key, out var found))
             {
-                if (found.Source == CompletionSources.Manual && found.LmsConfirmedAt is null)
+                if (found.Source is CompletionSources.Manual or CompletionSources.Event && found.LmsConfirmedAt is null)
                 {
                     found.ConfirmByLms(now, row.Score, row.Hours);
                     updated++;

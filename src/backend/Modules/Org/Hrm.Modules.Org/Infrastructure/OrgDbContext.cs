@@ -35,6 +35,8 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
             b.Property(x => x.Name).HasMaxLength(300);
             b.Property(x => x.Edrpou).HasMaxLength(10);
             b.Property(x => x.Segment).HasMaxLength(64);
+            b.Property(x => x.Cluster).HasMaxLength(100);
+            b.Property(x => x.ClusterSource).HasMaxLength(8);
         });
         modelBuilder.Entity<Department>(b =>
         {
@@ -52,6 +54,7 @@ public sealed class OrgDbContext(DbContextOptions<OrgDbContext> options) : HrmDb
             b.Property(x => x.Name).HasMaxLength(300);
             b.Property(x => x.Category).HasMaxLength(100);
             b.Property(x => x.Function).HasMaxLength(64);
+            b.Property(x => x.CategorySource).HasMaxLength(8);
         });
         modelBuilder.Entity<StaffingUnit>(b =>
         {

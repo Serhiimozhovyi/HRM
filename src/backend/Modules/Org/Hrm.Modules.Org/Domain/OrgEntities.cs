@@ -9,6 +9,13 @@ public abstract class ExternalEntity : Entity
     public string ExtRef { get; protected set; } = "";
 }
 
+/// <summary>Хто задав кластер підприємства чи категорію посади (Q-291): значення з 1С перезаписує ручне, порожнє з 1С ручного не стирає.</summary>
+public static class DimensionSources
+{
+    public const string Hrm = "hrm";
+    public const string OneC = "1c";
+}
+
 public sealed class Enterprise : ExternalEntity
 {
     public string Name { get; private set; } = "";
@@ -27,6 +34,30 @@ public sealed class Enterprise : ExternalEntity
     }
 
     public void SetSegment(string? segment) => Segment = segment;
+
+    /// <summary>Кластер підприємств (розріз звіту обов'язкового навчання); порожньо — «не визначено».</summary>
+    public string? Cluster { get; private set; }
+
+    /// <summary><see cref="DimensionSources"/>; null — значення немає.</summary>
+    public string? ClusterSource { get; private set; }
+
+    /// <summary>Значення з імпорту (1С або її файл).</summary>
+    public void ImportCluster(string? cluster) => (Cluster, ClusterSource) = OrgDimension.Imported(cluster, Cluster, ClusterSource);
+
+    /// <summary>Ручне значення HR; null — прибрати. False — значення веде 1С.</summary>
+    public bool SetCluster(string? cluster)
+    {
+        if (ClusterSource == DimensionSources.OneC) return false;
+        (Cluster, ClusterSource) = (cluster, cluster is null ? null : DimensionSources.Hrm);
+        return true;
+    }
+}
+
+internal static class OrgDimension
+{
+    /// <summary>1С дала значення — воно; не дала — ручне лишається, а колишнє значення 1С зникає.</summary>
+    public static (string? Value, string? Source) Imported(string? incoming, string? current, string? source) =>
+        incoming is not null ? (incoming, DimensionSources.OneC) : source == DimensionSources.Hrm ? (current, source) : (null, null);
 }
 
 public sealed class Department : ExternalEntity
@@ -71,6 +102,9 @@ public sealed class Position : ExternalEntity
     /// <summary>Функція посади з 1С (розріз HR-метрик, критичні функції алертів); порожньо — група <c>unknown</c>.</summary>
     public string? Function { get; private set; }
 
+    /// <summary><see cref="DimensionSources"/> категорії; null — категорії немає.</summary>
+    public string? CategorySource { get; private set; }
+
     private Position() { }
 
     public Position(string source, string extRef, string name, string? category)
@@ -83,7 +117,15 @@ public sealed class Position : ExternalEntity
     public void Update(string name, string? category)
     {
         Name = name;
-        Category = category;
+        (Category, CategorySource) = OrgDimension.Imported(category, Category, CategorySource);
+    }
+
+    /// <summary>Ручна категорія HR; null — прибрати. False — категорію веде 1С.</summary>
+    public bool SetCategory(string? category)
+    {
+        if (CategorySource == DimensionSources.OneC) return false;
+        (Category, CategorySource) = (category, category is null ? null : DimensionSources.Hrm);
+        return true;
     }
 
     public void SetFunction(string? function) => Function = function;
