@@ -3,6 +3,7 @@ using Hrm.Modules.Onboarding.Application;
 using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Onboarding.Endpoints;
 using Hrm.Modules.Onboarding.Infrastructure;
+using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Modules;
 using Hrm.Platform.Persistence;
@@ -184,6 +185,8 @@ public sealed class OnboardingModule : ModuleBase
         services.AddScoped<IOnboardingOverview, OnboardingOverview>();
         // Звільнення для знімків HR-метрик (Reports): категорія й коди без ПІБ.
         services.AddScoped<IExitFacts, ExitFacts>();
+        // Порт Recruiting (Q-72): посилання на справу звільнення колишнього працівника; Recruiting про Onboarding не знає.
+        services.AddScoped<IExitCaseLinks, ExitCaseLinks>();
         services.AddScoped<IAutomationExclusions, AutomationExclusions>();
         services.AddScoped<IPendingActionSource, OnboardingActionSource>();
         // Порт HR Admin: hr-requests-sync перевіряє, чи стало погоджене звільнення справою (HR Admin про Onboarding не знає).

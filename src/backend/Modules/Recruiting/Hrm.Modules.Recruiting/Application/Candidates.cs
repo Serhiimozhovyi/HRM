@@ -1,4 +1,5 @@
 using FluentValidation;
+using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.Recruiting.Domain;
 using Hrm.Modules.Recruiting.Infrastructure;
@@ -20,7 +21,7 @@ public static class RecruitingSettings
 }
 
 /// <summary>Збирає картку кандидата: файли (метадані з Files) і заявки в області видимості користувача.</summary>
-internal sealed class CandidateViews(RecruitingDbContext db, IFileStore files, IDataScope scope, ICurrentUser user, TimeProvider time)
+internal sealed class CandidateViews(RecruitingDbContext db, IFileStore files, IDataScope scope, IAccessDirectory access, ICurrentUser user, TimeProvider time)
 {
     public async Task<CandidateDto> Build(Candidate c, CancellationToken ct)
     {
@@ -50,7 +51,19 @@ internal sealed class CandidateViews(RecruitingDbContext db, IFileStore files, I
             r.Application.Status == ApplicationStatus.Active && SlaCalculator.IsOverdue(r.Application.SlaDueAt, now))).ToList();
 
         return new CandidateDto(c.Id, c.FullName, c.Email, c.Phones, c.City, source.Code, source.Name, c.ConsentGivenOn,
-            c.MergedIntoId, c.CreatedAt, c.CreatedBy, fileDtos, applicationDtos, c.Number, c.ReserveSince);
+            c.MergedIntoId, c.CreatedAt, c.CreatedBy, fileDtos, applicationDtos, c.Number,
+            await Reserve(c.Id, ct), c.ReserveSince, ReserveRules.Days(c.ReserveSince, now));
+    }
+
+    /// <summary>Історія резерву без кількості завершених наймів: серед них можуть бути найми поза областю читача.</summary>
+    private async Task<IReadOnlyList<ReserveEventDto>> Reserve(Guid candidateId, CancellationToken ct)
+    {
+        var entries = await db.ReserveEntries.AsNoTracking().Where(e => e.CandidateId == candidateId)
+            .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id).Take(50).ToListAsync(ct);
+        if (entries.Count == 0) return [];
+        var names = (await access.GetUsers(entries.Where(e => e.CreatedBy is not null).Select(e => e.CreatedBy!.Value).Distinct().ToList(), ct))
+            .ToDictionary(u => u.UserId, u => u.Name);
+        return entries.Select(e => new ReserveEventDto(e.Action, e.CreatedAt, e.CreatedBy is { } by ? names.GetValueOrDefault(by) : null, e.Reason)).ToList();
     }
 }
 

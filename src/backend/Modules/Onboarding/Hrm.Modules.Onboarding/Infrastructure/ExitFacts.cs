@@ -1,5 +1,9 @@
+using Hrm.Modules.Onboarding.Application;
 using Hrm.Modules.Onboarding.Contracts;
 using Hrm.Modules.Onboarding.Domain;
+using Hrm.Modules.Recruiting.Contracts;
+using Hrm.Platform.Features;
+using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Onboarding.Infrastructure;
@@ -16,4 +20,19 @@ internal sealed class ExitFacts(OnboardingDbContext db) : IExitFacts
 
     public async Task<IReadOnlyDictionary<string, string>> ListReasonLabels(CancellationToken ct = default) =>
         await db.Set<ReasonDefinition>().AsNoTracking().ToDictionaryAsync(r => r.Code, r => r.Title, ct);
+}
+
+/// <summary>Ті самі права й область, що й у картки справи (<see cref="ExitAccess"/>).</summary>
+internal sealed class ExitCaseLinks(ExitAccess access, ICurrentUser user, IFeatureToggles toggles) : IExitCaseLinks
+{
+    public string ReaderPermission => OffboardingPermissions.ReasonRead;
+
+    public async Task<Guid?> FindReadable(IReadOnlyCollection<Guid> personIds, CancellationToken ct = default)
+    {
+        if (personIds.Count == 0 || !user.Has(OffboardingPermissions.CaseRead) || !await toggles.IsEnabled(OnboardingFeatureKeys.Module, ct)
+            || !await toggles.IsEnabled(OnboardingFeatureKeys.Offboarding, ct)) return null;
+        return await (await access.Visible(ct)).AsNoTracking()
+            .Where(c => c.PersonId != null && personIds.Contains(c.PersonId.Value) && c.Status != ExitStatuses.Cancelled)
+            .OrderByDescending(c => c.LastDay).ThenByDescending(c => c.Id).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct);
+    }
 }

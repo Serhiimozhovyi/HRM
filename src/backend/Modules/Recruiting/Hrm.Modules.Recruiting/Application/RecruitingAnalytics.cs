@@ -72,22 +72,31 @@ public static class AnalyticsMath
         values.Count == 0 ? null : Math.Round(values.Average(), 1, MidpointRounding.AwayFromZero);
 }
 
-internal sealed class RecruitingAnalyticsHandler(RecruitingDbContext db, Visibility visibility, IAccessDirectory access, TimeProvider time)
-    : IQueryHandler<RecruitingAnalyticsQuery, RecruitingAnalyticsDto>
+/// <summary>Період звітів підбору за Києвом, включно; без дат — останні 90 днів, не довший за два роки.</summary>
+internal static class AnalyticsPeriod
 {
     private const int MaxDays = 366 * 2;
 
+    public static (DateOnly From, DateOnly To) Resolve(DateOnly? fromInput, DateOnly? toInput, TimeProvider time)
+    {
+        var to = toInput ?? KyivCalendar.DateOf(time.GetUtcNow());
+        var from = fromInput ?? to.AddDays(-89);
+        if (from > to) throw new AppException("validation", "Початок періоду пізніше за кінець.");
+        if (to.DayNumber - from.DayNumber > MaxDays) throw new AppException("validation", "Період не довший за два роки.");
+        return (from, to);
+    }
+}
+
+internal sealed class RecruitingAnalyticsHandler(RecruitingDbContext db, Visibility visibility, IAccessDirectory access, TimeProvider time)
+    : IQueryHandler<RecruitingAnalyticsQuery, RecruitingAnalyticsDto>
+{
     /// <summary>Від цього етапу кандидат вважається релевантним: пройшов скринінг. Short list теж робить релевантним.</summary>
     private const string RelevantFrom = StageCodes.HrInterview;
 
     public async Task<RecruitingAnalyticsDto> Handle(RecruitingAnalyticsQuery query, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var today = KyivCalendar.DateOf(now);
-        var to = query.To ?? today;
-        var from = query.From ?? to.AddDays(-89);
-        if (from > to) throw new AppException("validation", "Початок періоду пізніше за кінець.");
-        if (to.DayNumber - from.DayNumber > MaxDays) throw new AppException("validation", "Період не довший за два роки.");
+        var (from, to) = AnalyticsPeriod.Resolve(query.From, query.To, time);
         var start = KyivCalendar.StartOf(from);
         var end = KyivCalendar.StartOf(to.AddDays(1));
 

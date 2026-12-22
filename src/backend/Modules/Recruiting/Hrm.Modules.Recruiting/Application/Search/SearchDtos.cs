@@ -32,7 +32,8 @@ public sealed record DateRangeFilter(DateOnly? From, DateOnly? To, string? Relat
 public sealed record CandidateFilter(
     IReadOnlyList<Guid>? VacancyIds = null, IReadOnlyList<string>? Stages = null, IReadOnlyList<string>? ApplicationStatuses = null,
     IReadOnlyList<string>? Sources = null, IReadOnlyList<string>? RecruiterIds = null, bool? Overdue = null,
-    bool? HasActiveApplication = null, bool? Shortlisted = null, IReadOnlyList<string>? Cities = null, DateRangeFilter? Created = null);
+    bool? HasActiveApplication = null, bool? Shortlisted = null, IReadOnlyList<string>? Cities = null, DateRangeFilter? Created = null,
+    bool? InReserve = null);
 
 /// <summary>
 /// Запит пошуку кандидатів. Рядок пошуку <c>q</c> — це ПІБ, email чи телефон: він ходить лише в тілі POST, не пишеться в журнали,
@@ -57,7 +58,7 @@ public sealed record PrimaryApplicationDto(
 public sealed record CandidateRowDto(
     Guid Id, long Number, string FullName, string? Email, IReadOnlyList<string> Phones, string? City, string Source,
     DateTimeOffset CreatedAt, int ActiveApplications, DateTimeOffset? NextDueAt, PrimaryApplicationDto? PrimaryApplication,
-    DateTimeOffset? ReserveSince = null);
+    DateTimeOffset? ReserveSince = null, int? ReserveDays = null);
 
 public sealed record FacetOptionDto(string Value, string Label, int Count, bool Selected);
 

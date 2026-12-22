@@ -37,6 +37,9 @@ public static class RecruitingPermissions
     public const string OfferApproveSalary = "recruiting.offer.approve_salary";
     public const string OfferApproveHrbp = "recruiting.offer.approve_hrbp";
 
+    /// <summary>Внести в чернетку оферу лише оклад (Q-340): C&amp;B, разом із <c>org.salary.read</c> на підрозділ.</summary>
+    public const string OfferSalary = "recruiting.offer.salary";
+
     /// <summary>
     /// Висновок психолога в карті найму, перехід на офер чи найм заявки з переданою карткою, прийняття відповідальності (разом із
     /// <see cref="DecisionWrite"/>). Ізольований (ADR-0024): ролі отримують його лише міграцією, не в редакторі матриці.
@@ -79,6 +82,10 @@ public sealed class RecruitingModule : ModuleBase
         RecruitingFeatureKeys.Offer, "—", "Офер кандидату",
         "Вмикає офер як окремий документ за заявкою кандидата: умови з версіями (посада, дата виходу, оклад, випробувальний строк, умови), погодження, лист кандидату й відповідь. Перевести на «Прийнятий» можна лише з прийнятим офером (вимикається для вакансії), а лист етапу «Офер» замінює лист погодженого оферу. Вимкнено — ендпоінти оферу 404, етапи працюють як раніше.");
 
+    public static readonly FeatureDefinition FormerEmployeeFeature = new(
+        RecruitingFeatureKeys.FormerEmployee, "Q-72", "Колишній працівник серед кандидатів",
+        "Показує в картці кандидата, що він раніше працював у компанії (точний збіг email з копією 1С), без причини звільнення й рекомендації: рекрутер звертається до HRBP, а HRBP бачить посилання на справу звільнення. Кожен показ — у журналі доступу. Вимкнено до відповіді HR і юриста — ендпоінт 404.");
+
     public static readonly FeatureDefinition InterviewsFeature = new(
         RecruitingFeatureKeys.Interviews, "—", "Співбесіди",
         "Вмикає планування співбесід: вільні слоти за зайнятістю учасників і відсутностями, перенесення, скасування, файл календаря, запрошення й нагадування (джоба recruiting-interviews). Листи кандидату — лише разом із recruiting.letters. Вимкнено — ендпоінти 404, нагадувань немає.");
@@ -95,7 +102,7 @@ public sealed class RecruitingModule : ModuleBase
     public override string Schema => "recruit";
     public override Type DbContextType => typeof(RecruitingDbContext);
     public override IReadOnlyList<FeatureDefinition> Features =>
-        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, InterviewsFeature, OutlookFeature, StageSettingsFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature, OfferFeature];
+        [RequisitionsFeature, CandidatesFeature, BulkFeature, LettersFeature, InterviewsFeature, OutlookFeature, StageSettingsFeature, AiResumeParseFeature, AiShortlistFeature, AiInterviewQuestionsFeature, OfferFeature, FormerEmployeeFeature];
 
     /// <summary>Налаштування, які адміністратор змінює через <c>POST /settings/batch</c>; <c>recruiting.bulk-max</c> не більше 500 (верхня межа масових дій).</summary>
     public override IReadOnlyList<SettingDefinition> Settings =>
@@ -131,6 +138,7 @@ public sealed class RecruitingModule : ModuleBase
         new(RecruitingPermissions.OfferApprove, "Погодження оферу керівником найму (лише його вакансії)"),
         new(RecruitingPermissions.OfferApproveSalary, "Погодження окладу в офері (C&B)"),
         new(RecruitingPermissions.OfferApproveHrbp, "Погодження оферу HRBP (якщо ввімкнено для підрозділу)"),
+        new(RecruitingPermissions.OfferSalary, "Внесення окладу в чернетку оферу (лише оклад, з org.salary.read)"),
         new(RecruitingPermissions.PsychConclusionRead, "Висновок психолога про кандидата в карті найму й прийняття відповідальності за «умовно рекомендовано»",
             Isolated: true, GrantedWithRole: true)
     ];
@@ -151,6 +159,7 @@ public sealed class RecruitingModule : ModuleBase
         services.AddScoped<Application.ApplicationStarter>();
         services.AddScoped<Application.ApplicationMover>();
         services.AddScoped<Application.BulkRunner>();
+        services.AddScoped<Application.CandidateReserve>();
         services.AddScoped<IFileAccessPolicy, CandidateFileAccessPolicy>();
         services.AddScoped<ICandidateContactDirectory, CandidateContactDirectory>();
         services.AddScoped<IApplicationDirectory, ApplicationDirectory>();

@@ -8,7 +8,9 @@ public static class BulkActions
     public const string MoveStage = "move_stage";
     public const string MoveToReserve = "move_to_reserve";
 
-    public static readonly IReadOnlyList<string> All = [AddToVacancy, MoveStage, MoveToReserve];
+    public const string LeaveReserve = "leave_reserve";
+
+    public static readonly IReadOnlyList<string> All = [AddToVacancy, MoveStage, MoveToReserve, LeaveReserve];
 }
 
 public static class BulkStatuses

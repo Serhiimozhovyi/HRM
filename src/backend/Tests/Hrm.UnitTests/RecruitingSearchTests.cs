@@ -335,9 +335,9 @@ public class CandidateFilterRulesTests
     [Fact]
     public void System_view_ids_are_stable_and_distinct()
     {
-        var ids = new[] { "all", "mine", "overdue", "new_week", "no_application" }.Select(SystemViews.IdOf).ToList();
+        var ids = new[] { "all", "mine", "overdue", "new_week", "no_application", "reserve" }.Select(SystemViews.IdOf).ToList();
 
-        ids.Distinct().Count().ShouldBe(5);
+        ids.Distinct().Count().ShouldBe(6);
         SystemViews.IdOf("all").ShouldBe(SystemViews.IdOf("all"));
     }
 }

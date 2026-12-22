@@ -3,6 +3,7 @@
 
 import { CandidateApplicationDto } from '../models/candidate-application-dto';
 import { CandidateFileDto } from '../models/candidate-file-dto';
+import { ReserveEventDto } from '../models/reserve-event-dto';
 export interface CandidateDto {
   applications: Array<CandidateApplicationDto>;
   city: (string | null);
@@ -16,6 +17,8 @@ export interface CandidateDto {
   mergedIntoId: (string | null);
   number: (number | string);
   phones: Array<string>;
+  reserveDays?: (number | string | null);
+  reserveHistory: Array<ReserveEventDto>;
   reserveSince?: (string | null);
   sourceCode: string;
   sourceName: string;

@@ -45,11 +45,12 @@ public static class SystemViews
         Define("mine", "Мої", new CandidateFilter(RecruiterIds: [CandidateFilterRules.Me]), 1),
         Define("overdue", "Прострочені", new CandidateFilter(Overdue: true), 2),
         Define("new_week", "Нові за тиждень", new CandidateFilter(Created: new DateRangeFilter(null, null, "this_week")), 3),
-        Define("no_application", "Без найму", new CandidateFilter(HasActiveApplication: false), 4)
+        Define("no_application", "Без найму", new CandidateFilter(HasActiveApplication: false), 4),
+        Define("reserve", "Резерв", new CandidateFilter(InReserve: true), 5)
     ];
 
     private static ViewState Define(string code, string name, CandidateFilter filter, int order) =>
-        new(IdOf(code), name, true, filter, DefaultSort, ViewColumns.Default, code == "all", order, null);
+        new(IdOf(code), name, true, filter, DefaultSort, code == "reserve" ? [.. ViewColumns.Default, "reserve"] : ViewColumns.Default, code == "all", order, null);
 }
 
 /// <summary>Доступ до видів користувача: системні з коду, особисті з <c>recruit.saved_view</c>; чужий вид — 404.</summary>

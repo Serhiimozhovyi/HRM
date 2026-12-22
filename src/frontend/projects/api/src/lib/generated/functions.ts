@@ -197,6 +197,8 @@ export type { SwitchStage$Params as SwitchStage$Params } from './fn/recruiting/s
 export { switchStage as switchStage } from './fn/recruiting/switch-stage';
 export type { GetRecruitingAnalytics$Params as GetRecruitingAnalytics$Params } from './fn/recruiting/get-recruiting-analytics';
 export { getRecruitingAnalytics as getRecruitingAnalytics } from './fn/recruiting/get-recruiting-analytics';
+export type { GetOffersReport$Params as GetOffersReport$Params } from './fn/recruiting/get-offers-report';
+export { getOffersReport as getOffersReport } from './fn/recruiting/get-offers-report';
 export type { ListSources$Params as ListSources$Params } from './fn/recruiting/list-sources';
 export { listSources as listSources } from './fn/recruiting/list-sources';
 export type { ListCandidates$Params as ListCandidates$Params } from './fn/recruiting/list-candidates';
@@ -223,6 +225,12 @@ export type { GetCandidate$Params as GetCandidate$Params } from './fn/recruiting
 export { getCandidate as getCandidate } from './fn/recruiting/get-candidate';
 export type { UpdateCandidate$Params as UpdateCandidate$Params } from './fn/recruiting/update-candidate';
 export { updateCandidate as updateCandidate } from './fn/recruiting/update-candidate';
+export type { EnterReserve$Params as EnterReserve$Params } from './fn/recruiting/enter-reserve';
+export { enterReserve as enterReserve } from './fn/recruiting/enter-reserve';
+export type { LeaveReserve$Params as LeaveReserve$Params } from './fn/recruiting/leave-reserve';
+export { leaveReserve as leaveReserve } from './fn/recruiting/leave-reserve';
+export type { GetFormerEmployee$Params as GetFormerEmployee$Params } from './fn/recruiting/get-former-employee';
+export { getFormerEmployee as getFormerEmployee } from './fn/recruiting/get-former-employee';
 export type { MatchCandidates$Params as MatchCandidates$Params } from './fn/recruiting/match-candidates';
 export { matchCandidates as matchCandidates } from './fn/recruiting/match-candidates';
 export type { MergeCandidates$Params as MergeCandidates$Params } from './fn/recruiting/merge-candidates';
@@ -263,6 +271,8 @@ export type { GetOffer$Params as GetOffer$Params } from './fn/recruiting/get-off
 export { getOffer as getOffer } from './fn/recruiting/get-offer';
 export type { SaveOffer$Params as SaveOffer$Params } from './fn/recruiting/save-offer';
 export { saveOffer as saveOffer } from './fn/recruiting/save-offer';
+export type { SetOfferSalary$Params as SetOfferSalary$Params } from './fn/recruiting/set-offer-salary';
+export { setOfferSalary as setOfferSalary } from './fn/recruiting/set-offer-salary';
 export type { CancelOffer$Params as CancelOffer$Params } from './fn/recruiting/cancel-offer';
 export { cancelOffer as cancelOffer } from './fn/recruiting/cancel-offer';
 export type { SubmitOffer$Params as SubmitOffer$Params } from './fn/recruiting/submit-offer';

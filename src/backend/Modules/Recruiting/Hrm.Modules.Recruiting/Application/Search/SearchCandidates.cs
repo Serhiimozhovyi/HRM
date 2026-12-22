@@ -139,7 +139,7 @@ internal sealed class SearchCandidatesHandler(
                 primary is null ? null : new PrimaryApplicationDto(primary.Id, primary.Number, primary.VacancyId, primary.VacancyTitle, primary.StageCode,
                     stages.GetValueOrDefault(primary.StageCode, primary.StageCode), primary.StageEnteredAt, primary.SlaDueAt,
                     SlaCalculator.IsOverdue(primary.SlaDueAt, plan.Now), primary.Version, primary.AiScore),
-                r.ReserveSince);
+                r.ReserveSince, ReserveRules.Days(r.ReserveSince, plan.Now));
         }).ToList();
     }
 }
