@@ -41,7 +41,7 @@ public sealed class Material : Entity
     public string? Body { get; private set; }
     public string? Link { get; private set; }
 
-    /// <summary>Файл у модулі Files (ADR-0033): лише ідентифікатор і копія назви для списків.</summary>
+    /// <summary>Файл у модулі Files (ADR-0035): лише ідентифікатор і копія назви для списків.</summary>
     public Guid? FileId { get; private set; }
     public string? FileName { get; private set; }
     public string Status { get; private set; } = MaterialStatuses.Draft;

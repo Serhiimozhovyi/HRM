@@ -547,7 +547,7 @@ Settings: `psych.booking.horizon-days` 30, `psych.booking.min-lead-hours` 2, `ps
   психолог, зміни пишуться в `psych.access_log`.
 - Працівник: сторінка `/care/materials`, `GET /psych/my/materials` і `POST /psych/my/materials/file` з наявним дозволом `psych.booking.self`; лише
   опубліковане. Хто що читав, не фіксується ніде, і сторінка про це каже. Тому тема й відкритий матеріал не потрапляють і в адресу.
-- Файли (pdf, docx, jpg, png, з антивірусом) зберігає модуль Files: [ADR-0033](../../../adr/0033-psych-materials-files.md), proposed. Відео й аудіо
+- Файли (pdf, docx, jpg, png, з антивірусом) зберігає модуль Files: [ADR-0035](../../../adr/0035-psych-materials-files.md), proposed. Відео й аудіо
   додають посиланням. Тогл `psych.materials` вимкнено міграцією до рішення за Q-369.
 
 ## Ризики й відкриті питання

@@ -25,7 +25,7 @@ public class PsychologyRules
         var psychology = Modules.All.Single(m => m.Name == "Psychology").Implementation;
         var modules = ReferencedHrm(psychology).Where(n => n.StartsWith("Hrm.Modules.", StringComparison.Ordinal)).Where(n => n != psychology.GetName().Name).ToList();
         // Psychology не бачить AiTasks, Audit, реалізацію Recruiting і чужих реалізацій. Recruiting.Contracts — лише черга
-        // кандидатів psych_check (ADR-0024, зріз 2); Files.Contracts — лише файли бібліотеки матеріалів (ADR-0033).
+        // кандидатів psych_check (ADR-0024, зріз 2); Files.Contracts — лише файли бібліотеки матеріалів (ADR-0035).
         modules.Order().ToList().ShouldBe(
             ["Hrm.Modules.Access.Contracts", "Hrm.Modules.Files.Contracts", "Hrm.Modules.Notifications.Contracts", "Hrm.Modules.Org.Contracts", "Hrm.Modules.Recruiting.Contracts"]);
     }
@@ -50,7 +50,7 @@ public class PsychologyRules
     [Fact]
     public void Psychology_uses_files_only_for_the_materials_library()
     {
-        // ADR-0033: сховище файлів бачить лише MaterialService; дані консультацій, карток і заходів у Files не потрапляють.
+        // ADR-0035: сховище файлів бачить лише MaterialService; дані консультацій, карток і заходів у Files не потрапляють.
         var psychology = typeof(PsychologyModule).Assembly;
         const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
         psychology.GetTypes()

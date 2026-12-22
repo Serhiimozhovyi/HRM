@@ -30,7 +30,7 @@ public static class MaterialFileOwner
 /// <summary>
 /// Бібліотека матеріалів (БВ-16). Веде будь-який психолог служби; зміни пишуться в <c>psych.access_log</c>. Працівник бачить лише
 /// опубліковане, і його читання НЕ фіксується: ні в журналі доступу, ні в аудиті, ні лічильником (BRD: «не показує, хто що читав»).
-/// Тому файл віддається власним ендпоінтом, а не спільним <c>getFile</c>, який пише <c>audit.access_log</c> (ADR-0033).
+/// Тому файл віддається власним ендпоінтом, а не спільним <c>getFile</c>, який пише <c>audit.access_log</c> (ADR-0035).
 /// </summary>
 public sealed class MaterialService(PsychDbContext db, PsychGate gate, PsychAccessLogger log, IFileStore files, TimeProvider time)
 {

@@ -62,6 +62,9 @@ export const routes: Routes = [
         canActivate: [permissionGuard(PERMISSIONS.offerRead)],
         loadComponent: () => import('./modules/recruiting/applications/offer-page').then((m) => m.OfferPage),
       },
+      // Старі адреси зі вже надісланих повідомлень.
+      { path: 'onboarding/cases/:id', redirectTo: 'onboarding/:id' },
+      { path: 'onboarding/my', redirectTo: 'my' },
       {
         path: 'onboarding',
         canActivate: [anyPermissionGuard(PERMISSIONS.onboardingCaseRead, PERMISSIONS.onboardingTaskExecute, PERMISSIONS.onboardingTemplateRead)],

@@ -15664,6 +15664,139 @@
         }
       }
     },
+    "/api/v1/development/me/ratings": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Проведені заходи, де користувач був присутній і строк оцінювання ще не минув, з його власною оцінкою.",
+        "operationId": "listMyTrainingRatings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LearningMyRatingDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/me/ratings/{eventId}": {
+      "put": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Оцінити захід або змінити свою оцінку: 1…5 і коментар до 1000 символів. Коди: event_not_found (404) — не був присутній, захід не проведено чи користувач за нього відповідає; rating_closed (409); stars_invalid, comment_too_long (422).",
+        "operationId": "rateTrainingEvent",
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningRatingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningMyRatingDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/ratings": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Оцінки за рік проведення за видами навчання й заходами області. average = null — оцінок замало. Код: year_invalid (422).",
+        "operationId": "listTrainingRatings",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningRatingsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/events/{id}/rating": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Кількість оцінок заходу; від порога — середнє й коментарі без авторів і дат. Код: event_not_found (404).",
+        "operationId": "getTrainingEventRating",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventRatingDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/development/requests": {
       "get": {
         "tags": [
@@ -16193,7 +16326,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Нове правило в статусі draft. Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid (зокрема reserve, mentor), rule_target_invalid, rule_filter_invalid, due_days_invalid (422).",
+        "description": "Нове правило в статусі draft. Тригери reserve і mentor нічого не призначають: правило дає пропозицію координатору (listReserveProposals). Коди: department_not_found (404); rule_title_invalid, rule_trigger_invalid, rule_target_invalid, rule_filter_invalid, due_days_invalid (422).",
         "operationId": "createLearningRule",
         "requestBody": {
           "content": {
@@ -17083,6 +17216,89 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReserveNominationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/proposals": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Кому варто призначити навчання за правилами reserve і mentor: номінація у веденні користувача й людина в області development.assignment.manage; без цього права — порожньо. Без пропозицій про самого користувача. До 200 рядків, total — усі. Рядки — у журнал доступу (reserve_list). Коди: access_log_unavailable (503).",
+        "operationId": "listReserveProposals",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveProposalListDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/proposals/accept": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Звичайне ручне призначення курсу чи запис на програму зі звичайним повідомленням людині; ні правила, ні резерву в призначенні не видно. Коди: nomination_not_found (404), proposal_decided (409, вже вирішено або неактуально), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.",
+        "operationId": "acceptReserveProposal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveProposalBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveProposalDecisionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reserve/proposals/dismiss": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Прибрати пропозицію без призначення. Коди: nomination_not_found (404), proposal_decided (409), access_log_unavailable (503). Чужа область, власна номінація, посада, яку обіймає користувач (зокрема сумісництво чи майбутні відносини) або на яку він сам номінований, і відсутній об'єкт — однаковий 404, і для читання, і для змін.",
+        "operationId": "dismissReserveProposal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveProposalBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveProposalDecisionDto"
                 }
               }
             }
@@ -21297,6 +21513,66 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NewcomersDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/manager/risks": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerRisks",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RisksDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/manager/people": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerPeople",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerPeopleDto"
                 }
               }
             }
@@ -30602,6 +30878,84 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "DepartmentRisksDto": {
+        "required": [
+          "departmentId",
+          "name",
+          "parentName",
+          "plannedRate",
+          "filledFte",
+          "fillPercent",
+          "openVacancies",
+          "oldVacancies",
+          "risks"
+        ],
+        "type": "object",
+        "properties": {
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "plannedRate": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "filledFte": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "fillPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "openVacancies": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "oldVacancies": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "risks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RiskDto"
+            }
           }
         }
       },
@@ -40344,6 +40698,57 @@
           }
         }
       },
+      "LearningEventRatingDto": {
+        "required": [
+          "minCount",
+          "attended",
+          "count",
+          "average",
+          "comments"
+        ],
+        "type": "object",
+        "properties": {
+          "minCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "attended": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "average": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "LearningEventRescheduleBody": {
         "required": [
           "startsAt",
@@ -41094,6 +41499,56 @@
             ]
           },
           "responsibleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LearningMyRatingDto": {
+        "required": [
+          "eventId",
+          "courseTitle",
+          "title",
+          "heldOn",
+          "rateUntil",
+          "stars",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "rateUntil": {
+            "type": "string",
+            "format": "date"
+          },
+          "stars": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "comment": {
             "type": [
               "null",
               "string"
@@ -41899,6 +42354,113 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "LearningRatedEventDto": {
+        "required": [
+          "eventId",
+          "title",
+          "heldOn",
+          "attended",
+          "count",
+          "average"
+        ],
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "attended": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "average": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "LearningRatingBody": {
+        "required": [
+          "stars",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "stars": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LearningRatingsDto": {
+        "required": [
+          "year",
+          "minCount",
+          "types"
+        ],
+        "type": "object",
+        "properties": {
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "minCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningTypeRatingDto"
+            }
           }
         }
       },
@@ -43404,6 +43966,57 @@
           }
         }
       },
+      "LearningTypeRatingDto": {
+        "required": [
+          "courseId",
+          "courseTitle",
+          "attended",
+          "count",
+          "average",
+          "events"
+        ],
+        "type": "object",
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "attended": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "average": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningRatedEventDto"
+            }
+          }
+        }
+      },
       "LearningVersionBody": {
         "required": [
           "version"
@@ -43549,6 +44162,264 @@
           "userId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ManagerAdaptationDto": {
+        "required": [
+          "early",
+          "active",
+          "overdue",
+          "withoutMentor",
+          "decisionDue"
+        ],
+        "type": "object",
+        "properties": {
+          "early": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ManagerEarlyLeaveDto"
+            }
+          },
+          "active": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "withoutMentor": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "decisionDue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ManagerEarlyLeaveDto": {
+        "required": [
+          "days",
+          "state",
+          "percent",
+          "left",
+          "hired"
+        ],
+        "type": "object",
+        "properties": {
+          "days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "state": {
+            "type": "string"
+          },
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "left": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hired": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ManagerKeyPositionDto": {
+        "required": [
+          "keyPositionId",
+          "positionName",
+          "departmentName",
+          "successors",
+          "readyNow",
+          "inOneYear",
+          "later"
+        ],
+        "type": "object",
+        "properties": {
+          "keyPositionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "successors": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "readyNow": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "inOneYear": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "later": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ManagerPeopleDto": {
+        "required": [
+          "asOf",
+          "minGroup",
+          "adaptation",
+          "succession",
+          "learning"
+        ],
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date"
+          },
+          "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "adaptation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManagerAdaptationDto"
+              }
+            ]
+          },
+          "succession": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ManagerSuccessionDto"
+              }
+            ]
+          },
+          "learning": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LearningTileDto"
+              }
+            ]
+          }
+        }
+      },
+      "ManagerSuccessionDto": {
+        "required": [
+          "keyPositions",
+          "covered",
+          "readyNow",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "keyPositions": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "covered": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "readyNow": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManagerKeyPositionDto"
+            }
           }
         }
       },
@@ -51574,6 +52445,126 @@
           }
         }
       },
+      "ReserveProposalBody": {
+        "required": [
+          "ruleId",
+          "nominationId",
+          "personId"
+        ],
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nominationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ReserveProposalDecisionDto": {
+        "required": [
+          "decision"
+        ],
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string"
+          }
+        }
+      },
+      "ReserveProposalDto": {
+        "required": [
+          "ruleId",
+          "nominationId",
+          "trigger",
+          "person",
+          "ruleTitle",
+          "target",
+          "targetTitle",
+          "kind",
+          "dueDays",
+          "keyPositionName",
+          "keyPositionDepartmentName",
+          "since"
+        ],
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nominationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/ReservePersonDto"
+          },
+          "ruleTitle": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "targetTitle": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "dueDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "keyPositionName": {
+            "type": "string"
+          },
+          "keyPositionDepartmentName": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ReserveProposalListDto": {
+        "required": [
+          "items",
+          "total"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReserveProposalDto"
+            }
+          },
+          "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "ReserveReviewBody": {
         "required": [
           "readiness",
@@ -52180,6 +53171,298 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "RiskDto": {
+        "required": [
+          "kind",
+          "state",
+          "signals"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RiskSignalDto"
+            }
+          }
+        }
+      },
+      "RiskNoteDto": {
+        "required": [
+          "code",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "value": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RisksDto": {
+        "required": [
+          "asOf",
+          "metricsMonth",
+          "scopeConfigured",
+          "emptyStateMessage",
+          "thresholds",
+          "oldVacancyDays",
+          "notes",
+          "departments",
+          "departmentsTotal",
+          "truncated"
+        ],
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date"
+          },
+          "metricsMonth": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "scopeConfigured": {
+            "type": "boolean"
+          },
+          "emptyStateMessage": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/RiskThresholdsDto"
+          },
+          "oldVacancyDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RiskNoteDto"
+            }
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DepartmentRisksDto"
+            }
+          },
+          "departmentsTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RiskSignalDto": {
+        "required": [
+          "code",
+          "state",
+          "value",
+          "threshold",
+          "count",
+          "of"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "value": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "threshold": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "of": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "RiskThresholdsDto": {
+        "required": [
+          "turnoverPercent",
+          "turnoverRecentPercent",
+          "turnoverRecentMonths",
+          "turnoverMinExits",
+          "understaffedMonths",
+          "staffingMinPercent",
+          "balanceDays",
+          "balancePercent",
+          "sickLeaves",
+          "sickPercent",
+          "vacantPercent",
+          "burnoutMinSignals",
+          "minGroup"
+        ],
+        "type": "object",
+        "properties": {
+          "turnoverPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "turnoverRecentPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "turnoverRecentMonths": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "turnoverMinExits": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "understaffedMonths": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "staffingMinPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "balanceDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "balancePercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "sickLeaves": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "sickPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "vacantPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "burnoutMinSignals": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -52997,6 +54280,14 @@
             "type": "boolean"
           },
           "absences": {
+            "type": "boolean",
+            "default": false
+          },
+          "risks": {
+            "type": "boolean",
+            "default": false
+          },
+          "people": {
             "type": "boolean",
             "default": false
           }

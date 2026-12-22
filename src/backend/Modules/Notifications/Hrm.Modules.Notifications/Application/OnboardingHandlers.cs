@@ -104,8 +104,9 @@ internal sealed class OnboardingNotifier(
     public static string AssigneeLink(Guid caseId, string kind) => kind switch
     {
         AssigneeKinds.Role => "/onboarding/tasks",
-        AssigneeKinds.Manager => $"/onboarding/cases/{caseId}",
-        _ => "/onboarding/my"
+        AssigneeKinds.Manager => $"/onboarding/{caseId}",
+        AssigneeKinds.Mentor => "/my/mentees",
+        _ => "/my"
     };
 }
 
@@ -116,7 +117,7 @@ internal sealed class OnboardingCaseCreatedHandler(NotificationsDbContext db, On
     {
         if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
         {
-            var link = $"/onboarding/cases/{evt.CaseId}";
+            var link = $"/onboarding/{evt.CaseId}";
             await notifier.Send(await notifier.Role("hr_admin", evt.DepartmentId, ct), OnboardingNoticeCodes.CaseCreated,
                 OnboardingNotifier.Model(c, link), $"{OnboardingNoticeCodes.CaseCreated}:{evt.CaseId}", ct);
         }
@@ -192,7 +193,7 @@ internal sealed class OnboardingApprovalRequestedHandler(NotificationsDbContext 
                 : (await notifier.Role("hr_admin", evt.DepartmentId, ct)).ToList();
             var dedupe = $"{OnboardingNoticeCodes.ApprovalRequested}:{evt.TaskId}" + (evt.Reminder ? ":reminder" : "");
             await notifier.Send(recipients, OnboardingNoticeCodes.ApprovalRequested,
-                OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}", ("task", task.Title)), dedupe, ct);
+                OnboardingNotifier.Model(c, $"/onboarding/{evt.CaseId}", ("task", task.Title)), dedupe, ct);
         }
         await InboxSaver.Save(db, realtime, ct);
     }
@@ -206,7 +207,7 @@ internal sealed class CheckpointsBackfilledHandler(NotificationsDbContext db, On
     {
         if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
             await notifier.Send(await notifier.Role("hr_admin", evt.DepartmentId, ct), OnboardingNoticeCodes.CheckpointsBackfilled,
-                OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}", ("days", string.Join(", ", evt.Days))),
+                OnboardingNotifier.Model(c, $"/onboarding/{evt.CaseId}", ("days", string.Join(", ", evt.Days))),
                 $"{OnboardingNoticeCodes.CheckpointsBackfilled}:{evt.CaseId}:{string.Join('-', evt.Days)}", ct, email: false);
         await InboxSaver.Save(db, realtime, ct);
     }
@@ -253,7 +254,7 @@ internal sealed class OnboardingTaskOverdueHandler(NotificationsDbContext db, On
             var due = OnboardingNotifier.Date(evt.DueDate);
             if (evt.Escalate)
                 await notifier.Send(await notifier.Role("hrbp", evt.DepartmentId, ct), OnboardingNoticeCodes.TaskEscalated,
-                    OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}", ("task", task.Title), ("due_date", due)),
+                    OnboardingNotifier.Model(c, $"/onboarding/{evt.CaseId}", ("task", task.Title), ("due_date", due)),
                     $"{OnboardingNoticeCodes.TaskEscalated}:{evt.TaskId}:{evt.DueDate:yyyy-MM-dd}", ct, email: false);
             else
                 await notifier.SendToAssignee(c, evt.AssigneeKind, evt.AssigneeRole, evt.AssigneeUserId, OnboardingNoticeCodes.TaskOverdue,
@@ -271,7 +272,7 @@ internal sealed class NewcomerStartedHandler(NotificationsDbContext db, Onboardi
     {
         if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
             await notifier.Send(await notifier.Users([c.ManagerUserId, c.MentorUserId], ct), OnboardingNoticeCodes.NewcomerStarted,
-                OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}", ("start_date", OnboardingNotifier.Date(evt.StartDate))),
+                OnboardingNotifier.Model(c, $"/onboarding/{evt.CaseId}", ("start_date", OnboardingNotifier.Date(evt.StartDate))),
                 $"{OnboardingNoticeCodes.NewcomerStarted}:{evt.CaseId}", ct, email: false);
         await InboxSaver.Save(db, realtime, ct);
     }
@@ -288,11 +289,11 @@ internal sealed class CheckpointDueHandler(NotificationsDbContext db, Onboarding
             var dedupe = $"{OnboardingNoticeCodes.CheckpointDue}:{evt.CheckpointId}";
             var day = evt.Day.ToString();
             await notifier.Send(await notifier.Users([c.ManagerUserId], ct), OnboardingNoticeCodes.CheckpointDue,
-                OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}", ("day", day)), dedupe, ct);
+                OnboardingNotifier.Model(c, $"/onboarding/{evt.CaseId}", ("day", day)), dedupe, ct);
             await notifier.Send(await notifier.Users([c.MentorUserId], ct), OnboardingNoticeCodes.CheckpointDue,
-                OnboardingNotifier.Model(c, "/onboarding/my", ("day", day)), dedupe, ct);
+                OnboardingNotifier.Model(c, "/my/mentees", ("day", day)), dedupe, ct);
             if (!c.AutomationExcluded)
-                await notifier.SendToNewcomer(c, OnboardingNoticeCodes.CheckpointDue, OnboardingNotifier.Model(c, "/onboarding/my", ("day", day)), dedupe, ct);
+                await notifier.SendToNewcomer(c, OnboardingNoticeCodes.CheckpointDue, OnboardingNotifier.Model(c, "/my", ("day", day)), dedupe, ct);
         }
         await InboxSaver.Save(db, realtime, ct);
     }
@@ -305,7 +306,7 @@ internal sealed class CheckpointMissedHandler(NotificationsDbContext db, Onboard
     {
         if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
             await notifier.Send(await notifier.Role("hrbp", evt.DepartmentId, ct), OnboardingNoticeCodes.CheckpointMissed,
-                OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}", ("day", evt.Day.ToString())),
+                OnboardingNotifier.Model(c, $"/onboarding/{evt.CaseId}", ("day", evt.Day.ToString())),
                 $"{OnboardingNoticeCodes.CheckpointMissed}:{evt.CheckpointId}", ct, email: false);
         await InboxSaver.Save(db, realtime, ct);
     }
@@ -319,7 +320,7 @@ internal sealed class ProbationDecisionDueHandler(NotificationsDbContext db, Onb
     {
         if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
         {
-            var model = OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}", ("days_left", evt.DaysLeft.ToString()));
+            var model = OnboardingNotifier.Model(c, $"/onboarding/{evt.CaseId}", ("days_left", evt.DaysLeft.ToString()));
             var dedupe = $"{OnboardingNoticeCodes.DecisionDue}:{evt.CaseId}:{evt.DaysLeft}";
             var recipients = await notifier.Users([c.ManagerUserId], ct);
             if (evt.DaysLeft <= 3) recipients.AddRange(await notifier.Role("hrbp", evt.DepartmentId, ct));
@@ -356,7 +357,7 @@ internal sealed class ProbationDecidedHandler(NotificationsDbContext db, Onboard
         if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
         {
             var recipients = (await notifier.Role("hr_admin", evt.DepartmentId, ct)).Concat(await notifier.Role("hrbp", evt.DepartmentId, ct));
-            await notifier.Send(recipients, OnboardingNoticeCodes.Decided, OnboardingNotifier.Model(c, $"/onboarding/cases/{evt.CaseId}"),
+            await notifier.Send(recipients, OnboardingNoticeCodes.Decided, OnboardingNotifier.Model(c, $"/onboarding/{evt.CaseId}"),
                 $"{OnboardingNoticeCodes.Decided}:{evt.CaseId}:{evt.Decision}:{evt.NewEndDate:yyyy-MM-dd}", ct);
         }
         await InboxSaver.Save(db, realtime, ct);

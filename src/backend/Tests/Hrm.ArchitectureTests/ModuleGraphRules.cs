@@ -32,7 +32,7 @@ public class ModuleGraphRules
         // Psychology → Org (картка працівника, пошук), Access (видача ролей психологам), Notifications (сигнали без змісту).
         // Ні Audit, ні AiTasks, ні Calendar: власні журнали й жодних агентів (ADR-0014).
         // → Recruiting (ADR-0024, зріз 2): лише Contracts — черга кандидатів psych_check (IPsychCheckDirectory); на Psychology не посилається ніхто.
-        // → Files (ADR-0033, proposed): лише файли бібліотеки матеріалів (загальний зміст без персональних даних), тогл psych.materials.
+        // → Files (ADR-0035, proposed): лише файли бібліотеки матеріалів (загальний зміст без персональних даних), тогл psych.materials.
         ["Psychology"] = ["Org", "Access", "Notifications", "Recruiting", "Files"],
         // Onboarding → Recruiting (подія hired, довідник заявки), Org (посада, підрозділ), Access (ролі, власники), Files (документи задач),
         // CandidatePortal (порт IFutureEmployeeLookup, статус анкет), Audit (журнал доступу до відгуків).
@@ -64,7 +64,7 @@ public class ModuleGraphRules
         // → Compensation (PR 2): лише ICompensationSignals (лічильники окладів нижче діапазону й відсоток перевищення ФОП, без сум) — Compensation_is_seen_by_reports_only_through_signals.
         ["Reports"] = ["Org", "Access", "Audit", "Onboarding", "Recruiting", "HrAdmin", "Compensation"],
         // Compensation (ADR-0021) → Org (ISalaryFacts — лише тут, довідники, ПІБ для списку «нижче діапазону»), Audit (журнал доступу), AiTasks (аналіз місячного
-        // звіту ФОП: лише агреговані суми груп від порогу; оклади агентам не йдуть). Сповіщень немає; на нього посилаються Reports (сигнали) HR Admin (перевірка нового окладу, ADR-0033), Development (порт навчання) і Notifications (подія), ADR-0034.
+        // звіту ФОП: лише агреговані суми груп від порогу; оклади агентам не йдуть). Сповіщень немає; на нього посилаються Reports (сигнали) HR Admin (перевірка нового окладу, ADR-0035), Development (порт навчання) і Notifications (подія), ADR-0034.
         ["Compensation"] = ["Org", "Audit", "AiTasks"]
     };
 
