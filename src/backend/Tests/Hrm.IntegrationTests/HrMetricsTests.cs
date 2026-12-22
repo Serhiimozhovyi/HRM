@@ -422,7 +422,7 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
 
         // Розріз за функцією для нечутливої метрики — без видів плинності.
         var byFunction = await hrbp.GetJson($"{Api}/values?metric=turnover&cut=function");
-        byFunction["total"]!["values"]!.AsObject().Select(x => x.Key).ShouldBe(["total"]);
+        byFunction["total"]!["values"]!.AsObject().Select(x => x.Key).Order().ShouldBe(["avg_headcount", "exits", "total"]);
 
         (await (await hrbp.Get($"{Api}/values?metric=nope")).Code()).ShouldBe("hr_metric_unknown");
         (await (await hrbp.Get($"{Api}/values?metric=headcount&cut=colour")).Code()).ShouldBe("hr_metric_cut_invalid");
@@ -449,7 +449,7 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
 
         var manager = fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.Subtree, t.Root.Id));
         var turnover = await manager.GetJson($"{Api}/values?metric=turnover&cut=department&departmentId={t.Root.Id}");
-        Cell(turnover, t.A.Id)["values"]!.AsObject().Select(x => x.Key).ShouldBe(["total"], "без reports.metrics.exits видів плинності немає");
+        Cell(turnover, t.A.Id)["values"]!.AsObject().Select(x => x.Key).Order().AsEnumerable().ShouldBe(["avg_headcount", "exits", "total"], "без reports.metrics.exits видів плинності немає");
         var reasons = await manager.Get($"{Api}/values?metric=exit_reasons");
         reasons.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await reasons.Code()).ShouldBe("hr_metric_forbidden");
@@ -497,7 +497,7 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
         var lead = await fx.CreateUser("military_lead", ScopeKind.Enterprise, t.Root.Id);
         var client = fx.ClientFor(lead);
         var values = await client.GetJson($"{Api}/values?metric=military&cut=enterprise");
-        values["total"]!["values"]!.AsObject().Select(x => x.Key).Order().ShouldBe(["demobilized_active", "liable", "mobilized", "reserved", "reserved_ending_60"]);
+        values["total"]!["values"]!.AsObject().Select(x => x.Key).Order().ShouldBe(["demobilized_active", "liable", "mobilized", "quota_left", "quota_used", "reserved", "reserved_ending_60"]);
         (await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'reports_military' and user_id = '{lead.Id}' and entity_id = '{t.Root.EnterpriseId}'"))
             .ShouldBeGreaterThanOrEqualTo(1);
         (await client.Get($"{Api}/values?metric=military&departmentId={t.A.Id}")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
@@ -753,5 +753,129 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
         (await worker::Hrm.Worker.Jobs.ReportsSnapshotJob.RunWithRetry(always, 3, TimeSpan.Zero, CancellationToken.None)).ShouldBe(-1);
         always.Calls.ShouldBe(3);
         worker::Hrm.Worker.Jobs.ReportsSnapshotJob.Attempts.ShouldBeGreaterThan(1);
+    }
+
+    // ---------------- Доповнення каталогу (TDD hr-metrics-gaps) ----------------
+
+    private static decimal? Num(JsonNode node, string comp) => node["values"]![comp]!["value"]?.GetValue<decimal>();
+
+    /// <summary>
+    /// Підрозділ «Багато»: 10 ставок, 12 людей (6 у тривалій відсутності) і 2 ставки з 4 людьми; «Мало»: 5 ставок, 3 людини, з них 2 у тривалій відсутності.
+    /// «Третій» — 5 ставок і 5 тривало відсутніх, щоб додаткове приховування «Мало» не ховало «Багато».
+    /// </summary>
+    [Fact]
+    public async Task Rates_of_absent_people_follow_the_absence_suppression_and_net_out_replacements()
+    {
+        await using var org = await OrgData.Create(fx);
+        var root = await org.Dept("Ставки Корінь");
+        var many = await org.Dept("Ставки Багато", root);
+        var few = await org.Dept("Ставки Мало", root);
+        var third = await org.Dept("Ставки Третій", root);
+        var pos = await org.Position("Фахівець");
+        var since = new DateOnly(2024, 1, 1);
+        async Task Fill(Department d, decimal rate, int people, int absent)
+        {
+            var unit = await org.Unit(d, pos, rate);
+            for (var i = 0; i < people; i++)
+            {
+                var e = await org.Employ(await org.Person($"Ставка{i}", "Тест"), unit, since);
+                if (i < absent) await org.Absence(e, "sick_leave", Today().AddDays(-60), Today().AddDays(60));
+            }
+        }
+        await Fill(many, 10, 12, 6);
+        await Fill(many, 2, 4, 0);
+        await Fill(few, 5, 3, 2);
+        await Fill(third, 5, 5, 5);
+        await RunSnapshot(fx.Factory.Services);
+
+        var hrbp = fx.ClientFor(await fx.CreateUser("hrbp", ScopeKind.Subtree, root.Id));
+        var staffing = await hrbp.GetJson($"{Api}/values?metric=staffing_rate&cut=department&departmentId={root.Id}");
+        var cell = Cell(staffing, many.Id);
+        (Num(cell, "planned"), Num(cell, "filled"), Num(cell, "vacant"), Num(cell, "over_plan")).ShouldBe((12m, 12m, 0m, 4m));
+        (Num(Cell(staffing, few.Id), "vacant"), Num(Cell(staffing, few.Id), "vacant_share")).ShouldBe((2m, 40.0m));
+
+        var manyRates = (await hrbp.GetJson($"{Api}/values?metric=absent_rates&departmentId={many.Id}"))["total"]!;
+        var manyLong = (await hrbp.GetJson($"{Api}/values?metric=absence&departmentId={many.Id}"))["total"]!;
+        Hidden(manyRates, "held").ShouldBe(Hidden(manyLong, "long"));
+
+        var rates = await hrbp.GetJson($"{Api}/values?metric=absent_rates&cut=department");
+        var absence = await hrbp.GetJson($"{Api}/values?metric=absence&cut=department");
+        foreach (var d in new[] { many, few, third })
+            foreach (var comp in new[] { "held", "replaced", "uncovered", "over_net" })
+                Hidden(Cell(rates, d.Id), comp).ShouldBe(Hidden(Cell(absence, d.Id), "long"), $"{d.Name}: {comp} ховається разом з absence.long");
+        Hidden(Cell(rates, few.Id), "held").ShouldBeTrue("двоє — менше порога");
+        Num(Cell(rates, few.Id), "held").ShouldBeNull();
+        var total = rates["total"]!;
+        (Num(total, "held"), Num(total, "replaced"), Num(total, "uncovered"), Num(total, "over_net")).ShouldBe((13m, 2m, 11m, 2m));
+
+        var deficit = await hrbp.GetJson($"{Api}/values?metric=staffing_deficit&cut=department&departmentId={root.Id}");
+        Num(Cell(deficit, few.Id), "months_below").ShouldNotBeNull().ShouldBeGreaterThanOrEqualTo(1m);
+        Num(Cell(deficit, few.Id), "streak").ShouldNotBeNull().ShouldBeGreaterThanOrEqualTo(1m);
+        (Num(Cell(deficit, many.Id), "months_below"), Num(Cell(deficit, many.Id), "streak")).ShouldBe((0m, 0m));
+
+        var summary = await hrbp.GetJson($"{Api}/summary");
+        summary["absentRates"]!["held"]!["value"]!.GetValue<decimal>().ShouldBe(13m);
+        summary["workforce"]!["staffing_deficit"].ShouldNotBeNull();
+
+        var manager = fx.ClientFor(await fx.CreateUser("hiring_manager", ScopeKind.Subtree, root.Id));
+        foreach (var metric in new[] { "absent_rates", "exit_bases", "tenure" })
+            (await manager.Get($"{Api}/values?metric={metric}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden, metric);
+        (await manager.GetJson($"{Api}/summary"))["absentRates"].ShouldBeNull();
+    }
+
+    /// <summary>Підстави 1С є й без справи Onboarding: причин немає (known_share 0), а підстави — з назвами й тим самим порогом.</summary>
+    [Fact]
+    public async Task Exit_bases_come_from_1c_without_a_case_and_tenure_is_averaged()
+    {
+        var t = await BuildRest();
+        await using var _ = t.Org;
+        var hrbp = fx.ClientFor(await fx.CreateUser("hrbp", ScopeKind.Subtree, t.Root.Id));
+
+        var reasons = (await hrbp.GetJson($"{Api}/values?metric=exit_reasons"))["total"]!;
+        (Num(reasons, "exits"), Num(reasons, "known_share")).ShouldBe((32m, 0m));
+        var bases = await hrbp.GetJson($"{Api}/values?metric=exit_bases");
+        (Num(bases["total"]!, "exits"), Num(bases["total"]!, "known_share"), Num(bases["total"]!, "kzpp-38"), Num(bases["total"]!, "kzpp-40-1")).ShouldBe((32m, 100.0m, 18m, 14m));
+        bases["componentLabels"]!["kzpp-38"]!.GetValue<string>().ShouldContain("ініціативи працівника");
+        bases["componentLabels"]!.AsObject().ContainsKey("exits").ShouldBeFalse();
+        var small = (await hrbp.GetJson($"{Api}/values?metric=exit_bases&departmentId={t.A1.Id}"))["total"]!;
+        (Hidden(small, "kzpp-38"), Hidden(small, "known_share")).ShouldBe((true, true));
+
+        var tenure = await hrbp.GetJson($"{Api}/values?metric=tenure&cut=department");
+        var expected = Math.Round((MonthOf(Today()).DayNumber - new DateOnly(2024, 1, 1).DayNumber) / 365.25m, 1, MidpointRounding.AwayFromZero);
+        Num(tenure["total"]!, "leavers_years").ShouldBe(expected);
+        new[] { t.A, t.B }.Count(d => Hidden(Cell(tenure, d.Id), "leavers_years")).ShouldBeGreaterThanOrEqualTo(1, "двоє звільнених кореня — поза клітинками: разом − клітинки не повинне їх відкрити");
+        Num((await hrbp.GetJson($"{Api}/values?metric=tenure&departmentId={t.B.Id}"))["total"]!, "leavers_years").ShouldBe(expected);
+        Num(tenure["total"]!, "active_years").ShouldNotBeNull().ShouldBeGreaterThanOrEqualTo(expected);
+        Hidden((await hrbp.GetJson($"{Api}/values?metric=tenure&departmentId={t.A1.Id}"))["total"]!, "leavers_years").ShouldBeTrue("троє звільнених — менше порога");
+
+        var turnover = (await hrbp.GetJson($"{Api}/values?metric=turnover"))["total"]!;
+        Num(turnover, "exits").ShouldBe(32m);
+        Num(turnover, "total").ShouldNotBeNull().ShouldBeInRange(
+            100m * 32m / (Num(turnover, "avg_headcount")!.Value + 0.05m) - 0.1m, 100m * 32m / (Num(turnover, "avg_headcount")!.Value - 0.05m) + 0.1m);
+        var catalog = await hrbp.GetJson($"{Api}/catalog");
+        catalog["metrics"]!.AsArray().Single(m => m!["code"]!.GetValue<string>() == "early_turnover")!["components"]!.AsArray().Select(x => x!.GetValue<string>()).ShouldBe(["rate", "rate_long"]);
+        (catalog["earlyLeaveDaysLong"]!.GetValue<int>(), catalog["militaryQuotaPct"]!.GetValue<int>()).ShouldBe((183, 50));
+    }
+
+    /// <summary>Квота бронювання — з показаних лічильників: прихований лічильник ховає обидві складові.</summary>
+    [Fact]
+    public async Task Reserve_quota_is_hidden_together_with_its_counters()
+    {
+        var t = await Build();
+        await using var _ = t.Org;
+        var client = fx.ClientFor(await fx.CreateUser("military_lead", ScopeKind.Enterprise, t.Root.Id));
+        async Task<JsonNode> With(int liable, int reserved)
+        {
+            await fx.Exec("insert into reports.military_month (month, enterprise_id, liable, reserved, reserved_ending60, mobilized, demobilized_active) " +
+                          $"values ('{MonthOf(Today()):yyyy-MM-dd}', '{t.Root.EnterpriseId}', {liable}, {reserved}, 0, 0, 0) " +
+                          "on conflict (month, enterprise_id) do update set liable = excluded.liable, reserved = excluded.reserved");
+            return (await client.GetJson($"{Api}/values?metric=military&cut=enterprise"))["total"]!;
+        }
+        var shown = await With(41, 12);
+        (Num(shown, "quota_used"), Num(shown, "quota_left")).ShouldBe((29.3m, 8m));
+        var hidden = await With(41, 3);
+        Hidden(hidden, "reserved").ShouldBeTrue();
+        (Hidden(hidden, "quota_used"), Hidden(hidden, "quota_left")).ShouldBe((true, true));
+        (Num(hidden, "quota_used"), Num(hidden, "quota_left")).ShouldBe((null, null));
     }
 }

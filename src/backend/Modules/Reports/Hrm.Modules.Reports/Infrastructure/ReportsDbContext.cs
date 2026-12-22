@@ -91,6 +91,8 @@ public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options)
             b.HasKey(x => new { x.Month, x.StaffingUnitId });
             b.Property(x => x.Rate).HasPrecision(6, 2);
             b.Property(x => x.FilledFte).HasPrecision(8, 2);
+            b.Property(x => x.ActiveFte).HasPrecision(8, 2).HasDefaultValue(0m);
+            b.Property(x => x.HeldFte).HasPrecision(8, 2).HasDefaultValue(0m);
         });
         modelBuilder.Entity<EmploymentMonth>(b =>
         {
@@ -103,6 +105,7 @@ public sealed class ReportsDbContext(DbContextOptions<ReportsDbContext> options)
             b.Property(x => x.Category).HasMaxLength(100);
             b.Property(x => x.ExitKind).HasMaxLength(16);
             b.Property(x => x.ExitReason).HasMaxLength(32);
+            b.Property(x => x.ExitBasis).HasMaxLength(32);
             b.HasIndex(x => new { x.Month, x.DepartmentId });
             b.HasIndex(x => new { x.PersonId, x.Month });
         });

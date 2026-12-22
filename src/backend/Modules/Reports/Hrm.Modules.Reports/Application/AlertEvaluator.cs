@@ -124,7 +124,7 @@ internal sealed class AlertEvaluator(
         if (alerts.CriticalFunctions.Count == 0) return RuleOutcome.Off(HrMetricAlertCodes.StaffingCritical);
         var facts = new List<StaffingFact>();
         foreach (var function in alerts.CriticalFunctions.Order(StringComparer.Ordinal))
-            foreach (var (cell, filled, rate) in await sql.Staffing(Set(MetricBase.Staffing, [current], "enterprise", new MetricFilters(Function: function)), current, ct))
+            foreach (var (cell, filled, rate, _) in await sql.Staffing(Set(MetricBase.Staffing, [current], "enterprise", new MetricFilters(Function: function)), current, ct))
                 if (Id(cell) is { } enterprise) facts.Add(new StaffingFact(enterprise, function, filled, rate));
         return RuleOutcome.Of(HrMetricAlertCodes.StaffingCritical, AlertRules.StaffingCritical(facts, alerts.CriticalFunctions, alerts.Thresholds));
     }

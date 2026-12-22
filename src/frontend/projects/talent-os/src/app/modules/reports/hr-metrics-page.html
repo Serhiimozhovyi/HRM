@@ -1,0 +1,149 @@
+<ui-page-header [title]="'reports.hrMetrics.title' | transloco" [subtitle]="'reports.hrMetrics.subtitle' | transloco" />
+
+@if (view() === 'off') {
+  <ui-empty-state icon="info" [title]="'reports.hrMetrics.off' | transloco" data-test="metrics-off" />
+} @else {
+  <div class="filters">
+    <ui-form-field #pr [label]="'reports.hrMetrics.period' | transloco">
+      <select [id]="pr.controlId" (change)="setFilter('period', $any($event.target).value)" data-test="metrics-period">
+        @for (p of periods; track p) { <option [value]="p" [selected]="p === period()">{{ 'reports.hrMetrics.periods.' + p | transloco }}</option> }
+      </select>
+    </ui-form-field>
+    <ui-form-field #mo [label]="'reports.hrMetrics.month' | transloco">
+      <select [id]="mo.controlId" (change)="setFilter('month', $any($event.target).value)" data-test="metrics-month">
+        @for (m of anchors(); track m) { <option [value]="m" [selected]="m === anchor()">{{ fmtMonth(m) }}</option> }
+      </select>
+    </ui-form-field>
+    <ui-form-field #en [label]="'reports.hrMetrics.enterprise' | transloco">
+      <select [id]="en.controlId" (change)="setFilter('enterpriseId', $any($event.target).value)" data-test="metrics-enterprise">
+        <option value="">{{ 'reports.hrMetrics.allEnterprises' | transloco }}</option>
+        @if (state.v('enterpriseId') && !hasEnterprise(state.v('enterpriseId'))) { <option [value]="state.v('enterpriseId')" selected>{{ 'reports.hrMetrics.chosen' | transloco }}</option> }
+        @for (e of enterprises(); track e.key) { <option [value]="e.key" [selected]="e.key === state.v('enterpriseId')">{{ e.label }}</option> }
+      </select>
+    </ui-form-field>
+    @if (manyDepartments()) {
+      <ui-form-field #ds [label]="'reports.hrMetrics.departmentSearch' | transloco">
+        <input [id]="ds.controlId" type="search" [value]="search()" (change)="findDepartments($any($event.target).value)" data-test="metrics-department-search" />
+      </ui-form-field>
+    }
+    <ui-form-field #dp [label]="'reports.hrMetrics.department' | transloco">
+      <select [id]="dp.controlId" (change)="setFilter('departmentId', $any($event.target).value)" data-test="metrics-department">
+        <option value="">{{ 'reports.hrMetrics.allDepartments' | transloco }}</option>
+        @if (state.v('departmentId') && !hasDepartment(state.v('departmentId'))) { <option [value]="state.v('departmentId')" selected>{{ 'reports.hrMetrics.chosen' | transloco }}</option> }
+        @for (d of departments(); track d.key) { <option [value]="d.key" [selected]="d.key === state.v('departmentId')">{{ indent(d) }}</option> }
+      </select>
+    </ui-form-field>
+  </div>
+
+  @switch (view()) {
+    @case ('loading') { <div class="skel" aria-hidden="true" data-test="metrics-loading"><span></span><span></span><span></span></div> }
+    @case ('notFound') {
+      <ui-empty-state icon="info" [title]="'reports.hrMetrics.notFound' | transloco" data-test="metrics-not-found" />
+      <p class="center"><button uiButton size="sm" type="button" (click)="clearFilters()">{{ 'reports.hrMetrics.clear' | transloco }}</button></p>
+    }
+    @case ('error') {
+      <div class="card" role="alert" data-test="metrics-error"><p>{{ 'reports.hrMetrics.error' | transloco }}</p>
+        <button uiButton size="sm" type="button" (click)="catalog() ? load() : start()">{{ 'home.queue.common.retry' | transloco }}</button></div>
+    }
+    @default {
+      @if (head(); as h) {
+        <p class="fresh" data-test="metrics-fresh">
+          @if (h.monthStatus === 'missing') { <strong>{{ 'reports.hrMetrics.status.missing' | transloco }}</strong> }
+          @else {
+            <span>{{ 'reports.hrMetrics.builtAt' | transloco }}: <strong>{{ h.builtAt | kyivDate: true }}</strong></span>
+            <span>{{ 'reports.hrMetrics.status.' + h.monthStatus | transloco }}</span>
+          }
+          @if (h.orgImportedAt) { <span>{{ 'reports.hrMetrics.orgImportedAt' | transloco }}: {{ h.orgImportedAt | kyivDate: true }}</span> }
+          @if (h.absencesImportedAt) { <span>{{ 'reports.hrMetrics.absencesImportedAt' | transloco }}: {{ h.absencesImportedAt | kyivDate: true }}</span> }
+        </p>
+        @if (h.approximate.length) { <p class="notice" data-test="metrics-approximate">{{ 'reports.hrMetrics.approximateNote' | transloco }}: {{ approximate(h.approximate) }}.</p> }
+      }
+
+      @for (g of groups(); track g.key) {
+        <section class="group" [attr.data-test]="'group-' + g.key" [attr.aria-label]="'reports.hrMetrics.groups.' + g.key | transloco">
+          <h2>{{ 'reports.hrMetrics.groups.' + g.key | transloco }}</h2>
+          @if (g.off) {
+            <p class="ui-mute" data-test="group-off">{{ (g.key === 'military' ? 'reports.hrMetrics.militaryOff' : 'reports.hrMetrics.groupOff') | transloco }}</p>
+          } @else {
+            <div class="tiles">
+              @for (t of g.tiles; track t.metric + t.comp) {
+                <button type="button" class="tile" [class.on]="isSelected(t)" [attr.aria-pressed]="isSelected(t)" (click)="pick(t)" [attr.data-test]="'tile-' + t.metric + '-' + t.comp">
+                  <span class="name">{{ label(t.metric, t.comp) }}</span>
+                  <strong [class.hidden]="value(t)?.suppressed">{{ text(value(t), t.metric, t.comp) }}</strong>
+                  <span class="sub">{{ sub(t) }}</span>
+                </button>
+              }
+            </div>
+            @if (g.partial) { <p class="ui-mute partial" data-test="group-partial">{{ 'reports.hrMetrics.groupOff' | transloco }}</p> }
+          }
+        </section>
+      }
+      <p class="ui-mute small" data-test="metrics-hidden-note">{{ 'reports.hrMetrics.hiddenNote' | transloco: { min: minGroup() } }}</p>
+
+      @if (selected(); as s) {
+        <section class="card detail" data-test="metric-detail" [attr.aria-label]="s.def.title">
+          <header>
+            <h2>{{ s.def.title }}</h2>
+            @if (s.def.components.length > 1) {
+              <ui-form-field #cm [label]="'reports.hrMetrics.component' | transloco">
+                <select [id]="cm.controlId" (change)="setComp($any($event.target).value)" data-test="metric-component">
+                  @for (c of s.def.components; track c) { <option [value]="c" [selected]="c === s.comp">{{ label(s.def.code, c) }}</option> }
+                </select>
+              </ui-form-field>
+            }
+            <ui-form-field #ct [label]="'reports.hrMetrics.cut' | transloco">
+              <select [id]="ct.controlId" (change)="setCut($any($event.target).value)" data-test="metric-cut">
+                @for (c of s.def.cuts; track c) { <option [value]="c" [selected]="c === cut()">{{ 'reports.hrMetrics.cuts.' + c | transloco }}</option> }
+              </select>
+            </ui-form-field>
+          </header>
+
+          @switch (detailState()) {
+            @case ('loading') { <div class="skel" aria-hidden="true"><span></span><span></span></div> }
+            @case ('ready') {
+              <h3>{{ label(s.def.code, s.comp) }}, {{ 'reports.hrMetrics.byMonth' | transloco }}</h3>
+              @if (hasPoints()) {
+                <app-hr-metric-chart [points]="points()" [unit]="unit(s.def.code, s.comp)" [label]="label(s.def.code, s.comp)" [threshold]="threshold()"
+                                     [hiddenLabel]="'reports.hrMetrics.hidden' | transloco" [noDataLabel]="'reports.hrMetrics.noData' | transloco" />
+              } @else { <p class="ui-mute" data-test="series-empty">{{ 'reports.hrMetrics.seriesEmpty' | transloco }}</p> }
+
+              @if (detail(); as d) {
+                @if (coded().length) {
+                  <h3>{{ 'reports.hrMetrics.codedTitle.' + d.metric | transloco }}</h3>
+                  <table class="t bars" data-test="coded">
+                    <thead><tr><th scope="col">{{ 'reports.hrMetrics.codedName.' + d.metric | transloco }}</th><th scope="col" class="num">{{ 'reports.hrMetrics.exitsCount' | transloco }}</th>
+                      <th scope="col" class="num">{{ 'reports.hrMetrics.exitsShare' | transloco }}</th><th scope="col" class="bar"><span class="ui-sr-only">{{ 'reports.hrMetrics.exitsShare' | transloco }}</span></th></tr></thead>
+                    <tbody>
+                      @for (r of coded(); track r.key) {
+                        <tr [attr.data-test]="'coded-' + r.key"><th scope="row">{{ r.label }}</th><td class="num" [class.hidden]="r.value.suppressed">{{ text(r.value, d.metric, r.key) }}</td>
+                          <td class="num">{{ r.value.suppressed ? '' : pct(r.share) }}</td><td class="bar"><i [style.width.%]="r.share ?? 0"></i></td></tr>
+                      }
+                    </tbody>
+                  </table>
+                }
+                <h3>{{ 'reports.hrMetrics.cuts.' + d.cut | transloco }}</h3>
+                <div class="scroll">
+                  <table class="t" data-test="cut-table">
+                    <thead><tr><th scope="col">{{ 'reports.hrMetrics.cutName.' + d.cut | transloco }}</th>
+                      @for (c of columns(); track c) { <th scope="col" class="num">{{ label(d.metric, c) }}</th> }</tr></thead>
+                    <tbody>
+                      @for (cell of d.cells; track cell.key) {
+                        <tr><th scope="row">{{ cell.label }}</th>
+                          @for (c of columns(); track c) { <td class="num" [class.hidden]="cell.values[c]?.suppressed">{{ text(cell.values[c], d.metric, c) }}</td> }</tr>
+                      }
+                    </tbody>
+                    <tfoot><tr data-test="cut-total"><th scope="row">{{ 'reports.hrMetrics.total' | transloco }}</th>
+                      @for (c of columns(); track c) { <td class="num" [class.hidden]="d.total.values[c]?.suppressed">{{ text(d.total.values[c], d.metric, c) }}</td> }</tr></tfoot>
+                  </table>
+                </div>
+              }
+            }
+            @case ('error') { <p role="alert">{{ 'reports.hrMetrics.problem.error' | transloco }} <button uiButton size="sm" type="button" (click)="loadDetail()">{{ 'home.queue.common.retry' | transloco }}</button></p> }
+            @default { <p class="notice" data-test="detail-problem">{{ 'reports.hrMetrics.problem.' + detailState() | transloco }}</p> }
+          }
+          <details data-test="metric-formula"><summary>{{ 'reports.hrMetrics.formula' | transloco }}</summary><p>{{ 'reports.hrMetrics.formulas.' + s.def.code | transloco: { early: catalog()?.earlyLeaveDays, earlyLong: catalog()?.earlyLeaveDaysLong, minPct: catalog()?.staffingMinPct, quotaPct: catalog()?.militaryQuotaPct } }}</p></details>
+        </section>
+      }
+    }
+  }
+}

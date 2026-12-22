@@ -1,4 +1,5 @@
 using Hrm.Modules.Onboarding.Contracts;
+using Hrm.Modules.Onboarding.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Onboarding.Infrastructure;
@@ -12,4 +13,7 @@ internal sealed class ExitFacts(OnboardingDbContext db) : IExitFacts
             .OrderBy(c => c.LastDay).ThenBy(c => c.Id)
             .Select(c => new SeparationFact(c.EmploymentId, c.PersonId, c.LastDay, c.ReasonCategory, c.ReasonCode, c.LegalBasis))
             .ToListAsync(ct);
+
+    public async Task<ExitCodeLabels> ListLabels(CancellationToken ct = default) =>
+        new(await db.Set<ReasonDefinition>().AsNoTracking().ToDictionaryAsync(r => r.Code, r => r.Title, ct), ExitLegalBases.All);
 }

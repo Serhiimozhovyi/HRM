@@ -28224,7 +28224,10 @@
           "metrics",
           "minGroup",
           "earlyLeaveDays",
-          "sensitiveDepths"
+          "sensitiveDepths",
+          "earlyLeaveDaysLong",
+          "staffingMinPct",
+          "militaryQuotaPct"
         ],
         "type": "object",
         "properties": {
@@ -28260,6 +28263,30 @@
               ],
               "format": "int32"
             }
+          },
+          "earlyLeaveDaysLong": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "staffingMinPct": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "militaryQuotaPct": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -28543,6 +28570,15 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/SuppressedValueDto"
             }
+          },
+          "absentRates": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SuppressedValueDto"
+            }
           }
         }
       },
@@ -28610,6 +28646,12 @@
           },
           "total": {
             "$ref": "#/components/schemas/HrMetricTotalDto"
+          },
+          "componentLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },

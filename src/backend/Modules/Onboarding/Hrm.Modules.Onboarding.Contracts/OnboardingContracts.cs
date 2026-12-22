@@ -373,9 +373,15 @@ public sealed record SeparationFact(
     Guid? EmploymentId, Guid? PersonId, DateOnly LastDay, string? Category,
     [property: Hrm.Platform.Domain.Sensitive] string? ReasonCode, [property: Hrm.Platform.Domain.Sensitive] string? LegalBasis);
 
+/// <summary>Код → назва для причин і підстав звільнення.</summary>
+public sealed record ExitCodeLabels(IReadOnlyDictionary<string, string> Reasons, IReadOnlyDictionary<string, string> LegalBases);
+
 /// <summary>Факти звільнень Onboarding для Reports. Прав не перевіряє: викликач — джоба знімків.</summary>
 public interface IExitFacts
 {
     /// <summary>Справи звільнення (не скасовані) з останнім днем у [<paramref name="from"/>, <paramref name="to"/>].</summary>
     Task<IReadOnlyList<SeparationFact>> ListSeparations(DateOnly from, DateOnly to, CancellationToken ct = default);
+
+    /// <summary>Назви кодів причин (разом із неактивними: вони є в історії) і підстав звільнення з довідників Onboarding.</summary>
+    Task<ExitCodeLabels> ListLabels(CancellationToken ct = default);
 }
