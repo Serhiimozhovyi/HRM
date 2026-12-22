@@ -6,7 +6,7 @@ import {
   DevelopmentService, LearningEventDepartmentDto, LearningEventDto, LearningEventRescheduleDto, LearningEventFillDto, LearningEventParticipantDto, LearningEventParticipantsBody, LearningEventPersonHitDto,
   LearningNeedCalcDto, LearningTrainingTypeDto,
 } from 'api';
-import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput } from 'ui';
+import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput, UiTimeInput } from 'ui';
 import { EventChange, EventChangeForm } from './event-change';
 import { kyivDate, kyivDay, kyivIso, kyivTime } from './kyiv-time';
 import { AuthService } from '../../core/auth/auth.service';
@@ -36,10 +36,11 @@ interface Draft {
  */
 @Component({
   selector: 'app-training-events',
-  imports: [UiDateInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm],
+  imports: [UiDateInput, UiTimeInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm],
   template: `
     <ui-page-header [title]="'development.events.title' | transloco" [subtitle]="'development.events.subtitle' | transloco">
       <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
+      @if (canBrief) { <a routerLink="/development/briefings" data-test="ev-briefings">{{ 'development.briefings.title' | transloco }}</a> }
       @if (canManage) { <button uiButton variant="primary" type="button" (click)="create()" data-test="ev-create">{{ 'development.events.create' | transloco }}</button> }
     </ui-page-header>
     @if (off()) {
@@ -95,10 +96,10 @@ interface Draft {
               <ui-date-input [inputId]="fd.controlId" [value]="d.day" [disabled]="d.datesLocked" (valueChange)="patch({ day: $event })" data-test="ev-f-day" />
             </ui-form-field>
             <ui-form-field [label]="'development.events.f.from' | transloco" #ff>
-              <input [id]="ff.controlId" type="time" [value]="d.from" [disabled]="d.datesLocked" (input)="patch({ from: $any($event.target).value })" />
+              <ui-time-input [inputId]="ff.controlId" [value]="d.from" [disabled]="d.datesLocked" (valueChange)="patch({ from: $event })" />
             </ui-form-field>
             <ui-form-field [label]="'development.events.f.to' | transloco" #fto>
-              <input [id]="fto.controlId" type="time" [value]="d.to" [disabled]="d.datesLocked" (input)="patch({ to: $any($event.target).value })" />
+              <ui-time-input [inputId]="fto.controlId" [value]="d.to" [disabled]="d.datesLocked" (valueChange)="patch({ to: $event })" />
             </ui-form-field>
           </div>
           <div class="row">
@@ -137,6 +138,7 @@ interface Draft {
           @if (e.onlineLinkText) { <dt>{{ 'development.events.f.link' | transloco }}</dt><dd>{{ e.onlineLinkText }}</dd> }
           <dt>{{ 'development.events.status' | transloco }}</dt><dd><ui-status-badge>{{ ('development.events.st.' + e.status) | transloco }}</ui-status-badge>
             @if (+e.rescheduleCount > 0) { <span class="muted" data-test="ev-moved">{{ 'development.events.moved' | transloco: { n: e.rescheduleCount } }}</span> }</dd>
+          @if (e.actualDate) { <dt>{{ 'development.fact.result' | transloco }}</dt><dd data-test="ev-result">{{ 'development.fact.resultText' | transloco: { date: iso(e.actualDate), hours: e.actualDurationHours, n: e.attendedCount, planned: e.participantsCount } }}</dd> }
           @if (e.cancelReason) { <dt>{{ 'development.events.change.reason' | transloco }}</dt><dd data-test="ev-cancel-reason">{{ e.cancelReason }}</dd> }
         </dl>
         @if (e.manageable && !change()) {
@@ -150,6 +152,7 @@ interface Draft {
             }
           </div>
         }
+        @if (factOpen()) { <p><a [routerLink]="['/development/events', e.id, 'fact']" data-test="ev-fact">{{ ('development.fact.' + (e.status === 'done' ? 'view' : 'title')) | transloco }}</a></p> }
         @if (change(); as mode) { <app-event-change [event]="e" [mode]="mode" (closed)="change.set(null)" (done)="changed($event)" (stale)="refreshCard(e.id)" /> }
         @if (history().length) {
           <h3>{{ 'development.events.history' | transloco }}</h3>
@@ -205,7 +208,7 @@ interface Draft {
             <tbody>
               @for (p of participants(); track p.personId) {
                 <tr>
-                  <td>{{ p.fullName }}</td><td>{{ p.departmentName ?? '—' }}</td><td>{{ p.positionName ?? '—' }}</td>
+                  <td>{{ p.fullName }}@if (p.attended !== null) { <span class="muted"> · {{ ('development.fact.' + (p.attended ? (p.planned ? 'present' : 'unplanned') : 'absent')) | transloco }}</span> }</td><td>{{ p.departmentName ?? '—' }}</td><td>{{ p.positionName ?? '—' }}</td>
                   <td>@if (p.removable) { <button uiButton variant="ghost" size="sm" type="button" (click)="remove(p)" data-test="ev-remove">{{ 'development.events.people.remove' | transloco }}</button> }</td>
                 </tr>
               }
@@ -248,6 +251,7 @@ export class TrainingEvents {
 
   protected readonly canManage = this.auth.hasPermission(PERMISSIONS.learningEventsManage);
   protected readonly canEnroll = this.canManage || this.auth.hasPermission(PERMISSIONS.learningEventsFact);
+  protected readonly canBrief = this.auth.hasPermission(PERMISSIONS.learningBriefingRecord);
   protected readonly weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
   private readonly now = new Date();
   protected readonly month = signal({ y: Number(kyivDay(this.now.toISOString()).slice(0, 4)), m: Number(kyivDay(this.now.toISOString()).slice(5, 7)) });
@@ -287,12 +291,15 @@ export class TrainingEvents {
   protected readonly needCalc = signal<LearningNeedCalcDto | null>(null);
   protected readonly change = signal<EventChange | null>(null);
   protected readonly history = signal<LearningEventRescheduleDto[]>([]);
+  /** «Внести факт» — тому, кому дозволить сервер, з дня заходу. */
+  protected readonly factOpen = computed(() => { const e = this.selected(); return !!e?.canRecordFact && kyivDay(e.startsAt) <= kyivDay(new Date().toISOString()); });
   private searchId = 0;
 
   constructor() {
     this.load();
   }
 
+  protected iso(day: string): string { return `${day.slice(8)}.${day.slice(5, 7)}.${day.slice(0, 4)}`; }
   protected day(iso: string): string { return kyivDate(iso); }
   protected time(iso: string): string { return kyivTime(iso); }
 

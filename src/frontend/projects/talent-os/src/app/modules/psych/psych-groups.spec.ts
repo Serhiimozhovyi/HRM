@@ -141,7 +141,7 @@ describe('PsychGroups', () => {
     expect(q('[data-test="form-closes-date"]')).toBeNull();
     await check('[data-test="form-self"]');
     set('[data-test="form-closes-date"] input', '2026-12-20');
-    set('[data-test="form-closes-time"]', '12:00');
+    set('[data-test="form-closes-time"] input', '12:00');
     await check('[data-test="form-audience-e2"]');
     await click('[data-test="form-save"]');
     expect(api.createPsychGroup).toHaveBeenCalledWith({ body: expect.objectContaining({

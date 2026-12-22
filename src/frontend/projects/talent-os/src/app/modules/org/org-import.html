@@ -3,6 +3,7 @@
 <nav class="tabs" [attr.aria-label]="'orgImport.tabs.label' | transloco">
   <a routerLink="/org/import" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }" data-test="tab-structure">{{ 'orgImport.tabs.structure' | transloco }}</a>
   <a routerLink="/org/import/absences" routerLinkActive="on" data-test="tab-absences">{{ 'orgImport.tabs.absences' | transloco }}</a>
+  <a routerLink="/org/import/dimensions" routerLinkActive="on" data-test="tab-dimensions">{{ 'orgImport.tabs.dimensions' | transloco }}</a>
 </nav>
 
 <form class="form" (submit)="$event.preventDefault(); upload()">

@@ -11,7 +11,7 @@ import { MyTrainingEvent } from './my-event';
 const event: LearningEventDto = {
   id: 'e1', courseId: 'c1', courseTitle: 'Вигадана охорона праці', title: 'Група 1', startsAt: '2026-12-29T07:00:00Z', endsAt: '2026-12-29T11:00:00Z', durationHours: 4,
   location: 'Клас', onlineLinkText: null, responsiblePersonId: 'p0', responsibleName: 'Вигаданий Тренер', capacity: 3, participantsCount: 2, freeSeats: 1, status: 'planned',
-  cancelReason: null, datesLocked: true, manageable: true, rescheduleCount: 0, enterpriseId: 'ent1', enterpriseName: 'Вигадане підприємство', version: 7,
+  cancelReason: null, datesLocked: true, manageable: true, actualDate: null, actualDurationHours: null, attendedCount: 0, canRecordFact: true, rescheduleCount: 0, enterpriseId: 'ent1', enterpriseName: 'Вигадане підприємство', version: 7,
 };
 const type = (el: HTMLElement, sel: string, value: string) => {
   const input = el.querySelector<HTMLInputElement>(sel)!;
@@ -65,12 +65,12 @@ describe('ТЗ 8: перенесення, скасування й захід в�
   it('перенесення показує київський час і передає UTC; кінець раніше за початок не надсилається', async () => {
     api.rescheduleTrainingEvent.mockReturnValue(of(event));
     const f = await form('reschedule');
-    expect(f.el.querySelector<HTMLInputElement>('[data-test="evc-from"]')!.value).toBe('09:00');
-    type(f.el, '[data-test="evc-to"]', '08:00');
+    expect(f.el.querySelector<HTMLInputElement>('[data-test="evc-from"] input')!.value).toBe('09:00');
+    type(f.el, '[data-test="evc-to"] input', '08:00');
     await f.stable();
     expect(f.button().disabled).toBe(true);
     type(f.el, '[data-test="evc-day"] input', '30.12.2026');
-    type(f.el, '[data-test="evc-to"]', '12:00');
+    type(f.el, '[data-test="evc-to"] input', '12:00');
     await f.stable();
     f.button().click();
     expect(api.rescheduleTrainingEvent).toHaveBeenCalledWith({ id: 'e1', body: {
@@ -80,9 +80,9 @@ describe('ТЗ 8: перенесення, скасування й захід в�
   it('фонове оновлення картки не затирає введеного, а розбіжність версій просить перечитати захід', async () => {
     api.rescheduleTrainingEvent.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
     const f = await form('reschedule');
-    type(f.el, '[data-test="evc-to"]', '15:00');
+    type(f.el, '[data-test="evc-to"] input', '15:00');
     await f.refresh({ ...event, version: 8 });
-    expect(f.el.querySelector<HTMLInputElement>('[data-test="evc-to"]')!.value).toBe('15:00');
+    expect(f.el.querySelector<HTMLInputElement>('[data-test="evc-to"] input')!.value).toBe('15:00');
     f.button().click();
     expect(api.rescheduleTrainingEvent.mock.calls[0][0].body.version).toBe(8);
     expect(f.stale).toHaveBeenCalledOnce();

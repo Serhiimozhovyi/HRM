@@ -4,9 +4,11 @@
 export interface LearningEventParticipantDto {
   addedAt: string;
   addedByMe: boolean;
+  attended: (boolean | null);
   departmentName: (string | null);
   fullName: string;
   personId: string;
+  planned: boolean;
   positionName: (string | null);
   removable: boolean;
 }

@@ -372,6 +372,91 @@
         }
       }
     },
+    "/api/v1/org/dimensions": {
+      "get": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Підприємства з кластером і посади з категорією (q — частина назви, missing — лише без категорії, до 200). Лише область «все», інакше 403.",
+        "operationId": "getOrgDimensions",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "missing",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgDimensionsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/org/dimensions/clusters": {
+      "put": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Коди: enterprise_not_found (404); value_from_1c (409); ids_invalid, value_too_long (422).",
+        "operationId": "setEnterpriseCluster",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgDimensionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/org/dimensions/categories": {
+      "put": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Коди: position_not_found (404); value_from_1c (409); ids_invalid, value_too_long (422).",
+        "operationId": "setPositionCategory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrgDimensionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/v1/org/import": {
       "post": {
         "tags": [
@@ -12493,6 +12578,377 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LearningMyEventDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/events/{id}/fact": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Форма факту: усі учасники поіменно з відмітками; editable = false — строк виправлення минув або захід скасовано. Перегляд — у журналі доступу. Коди: event_not_found (404), forbidden (403) — у заході є люди поза областю.",
+        "operationId": "getTrainingEventFact",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventFactDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Внести або виправити факт (повна заміна): захід стає проведеним, присутнім записується проходження й закриваються призначення. Виправлення — до кінця місяця, наступного за фактичною датою. Коди: event_not_found, person_not_found (404); forbidden (403); event_closed, fact_locked, concurrency (409); date_in_future, date_too_early, duration_invalid, attended_required, not_participant, person_inactive, too_many_people (422).",
+        "operationId": "recordTrainingEventFact",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningEventFactBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventFactDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Вилучити помилково внесений факт: захід знову запланований або триває, його проходження вилучаються, закриті ними призначення відкриваються. Коди: event_not_found (404); forbidden (403); no_fact, fact_locked, concurrency (409).",
+        "operationId": "withdrawTrainingEventFact",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "uint32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventFactDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/events/{id}/fact/people": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Пошук незапланованого учасника за ПІБ (від 3 символів, до 20): відповідальному — підприємство заходу, керівнику й адміністратору — їхня область. Коди — як у GET /fact.",
+        "operationId": "searchTrainingFactPeople",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LearningEventPersonHitDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/briefings": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Інструктажі області за період (за замовчуванням — останні 92 дні), від останнього; без ПІБ. Коди: department_not_found (404); range_invalid (422).",
+        "operationId": "listBriefings",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningBriefingPageDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Записати інструктаж: personIds — працівники області поіменно, outsideCount — лише люди, яких немає в системі (Q-294). Коди: department_not_found, person_not_found, course_not_found (404); briefing_duplicate (409); topic_required, topic_too_long, date_in_future, date_too_early, duration_invalid, participants_required, outside_count_invalid, too_many_people (422).",
+        "operationId": "recordBriefing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningBriefingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningBriefingDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/briefings/{id}": {
+      "delete": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Вилучити помилковий запис у строк виправлення. Коди: briefing_not_found (404); briefing_locked (409).",
+        "operationId": "deleteBriefing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/development/briefings/{id}/people": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Поіменні учасники з підрозділів області; кожен перегляд — у журналі доступу. Код: briefing_not_found (404).",
+        "operationId": "listBriefingPeople",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningBriefingPeopleDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/briefings/options": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Підрозділи області й обов'язкові види навчання для форми.",
+        "operationId": "getBriefingOptions",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningBriefingOptionsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/briefings/people": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Люди для відмітки: підрозділ (без піддерева, до 200) або пошук за ПІБ в області (від 3 символів, до 20). Код: department_not_found (404).",
+        "operationId": "listBriefingCandidates",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LearningEventPersonHitDto"
+                  }
                 }
               }
             }
@@ -30779,6 +31235,242 @@
           }
         }
       },
+      "LearningBriefingBody": {
+        "required": [
+          "departmentId",
+          "courseId",
+          "topic",
+          "heldOn",
+          "durationHours",
+          "personIds",
+          "outsideCount"
+        ],
+        "type": "object",
+        "properties": {
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "topic": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "durationHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "personIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "outsideCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningBriefingCourseDto": {
+        "required": [
+          "id",
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "LearningBriefingDto": {
+        "required": [
+          "id",
+          "departmentId",
+          "departmentName",
+          "courseId",
+          "courseTitle",
+          "topic",
+          "heldOn",
+          "durationHours",
+          "participantsCount",
+          "namedCount",
+          "outsideCount",
+          "deletable"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "courseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "topic": {
+            "type": "string"
+          },
+          "heldOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "durationHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "participantsCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "namedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "outsideCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "deletable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LearningBriefingOptionsDto": {
+        "required": [
+          "departments",
+          "courses"
+        ],
+        "type": "object",
+        "properties": {
+          "departments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningEventDepartmentDto"
+            }
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningBriefingCourseDto"
+            }
+          }
+        }
+      },
+      "LearningBriefingPageDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningBriefingDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "LearningBriefingPeopleDto": {
+        "required": [
+          "items",
+          "hiddenCount",
+          "outsideCount"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningEventPersonHitDto"
+            }
+          },
+          "hiddenCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "outsideCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "LearningBulkBody": {
         "required": [
           "courseId",
@@ -31547,7 +32239,11 @@
           "version",
           "cancelReason",
           "datesLocked",
-          "manageable"
+          "manageable",
+          "actualDate",
+          "actualDurationHours",
+          "attendedCount",
+          "canRecordFact"
         ],
         "type": "object",
         "properties": {
@@ -31670,6 +32366,156 @@
           },
           "manageable": {
             "type": "boolean"
+          },
+          "actualDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "actualDurationHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "attendedCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "canRecordFact": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LearningEventFactBody": {
+        "required": [
+          "actualDate",
+          "actualDurationHours",
+          "attended",
+          "extra",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "actualDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "actualDurationHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "attended": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "extra": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "LearningEventFactDto": {
+        "required": [
+          "event",
+          "editable",
+          "editableUntil",
+          "participants"
+        ],
+        "type": "object",
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/LearningEventDto"
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "editableUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningEventFactPersonDto"
+            }
+          }
+        }
+      },
+      "LearningEventFactPersonDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "departmentName",
+          "positionName",
+          "planned",
+          "attended"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "planned": {
+            "type": "boolean"
+          },
+          "attended": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -31806,7 +32652,9 @@
           "positionName",
           "addedAt",
           "addedByMe",
-          "removable"
+          "removable",
+          "planned",
+          "attended"
         ],
         "type": "object",
         "properties": {
@@ -31838,6 +32686,15 @@
           },
           "removable": {
             "type": "boolean"
+          },
+          "planned": {
+            "type": "boolean"
+          },
+          "attended": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -36990,6 +37847,140 @@
           },
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "OrgDimensionBody": {
+        "required": [
+          "ids",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "OrgDimensionEnterpriseDto": {
+        "required": [
+          "id",
+          "name",
+          "cluster",
+          "editable"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "cluster": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "editable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OrgDimensionPositionDto": {
+        "required": [
+          "id",
+          "name",
+          "category",
+          "function",
+          "editable"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "function": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "editable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OrgDimensionsDto": {
+        "required": [
+          "enterprises",
+          "positions",
+          "truncated",
+          "withoutCategory",
+          "clusters",
+          "categories"
+        ],
+        "type": "object",
+        "properties": {
+          "enterprises": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgDimensionEnterpriseDto"
+            }
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgDimensionPositionDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "withoutCategory": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "clusters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

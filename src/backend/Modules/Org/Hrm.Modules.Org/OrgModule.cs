@@ -1,3 +1,4 @@
+using Hrm.Modules.Org.Application;
 using Hrm.Modules.Org.Application.Absences;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Org.Endpoints;
@@ -49,6 +50,7 @@ public sealed class OrgModule : ModuleBase
         services.AddScoped<IOrgDirectory, OrgDirectory>();
         services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
         services.AddScoped<IOrgOverview, OrgOverview>();
+        services.AddScoped<OrgDimensions>();
         services.AddScoped<IAbsenceOverview, AbsenceOverview>();
         services.AddScoped<IEmploymentFacts, EmploymentFacts>();
         // Факти для знімків HR-метрик (Reports, ADR-0022): без окладів, ПІБ і видів відсутностей.
