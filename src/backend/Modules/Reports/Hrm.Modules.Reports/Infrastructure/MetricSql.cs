@@ -259,6 +259,23 @@ internal sealed class MetricSql(ReportsDbContext db)
         Query(set, "select cell, month, coalesce(sum(filled_fte), 0)::numeric, coalesce(sum(rate), 0)::numeric from r group by cell, month", [],
             r => (r.GetString(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetDecimal(3)), ct);
 
+    /// <summary>Власні ставки підрозділів за місяцями (без підпорядкованих).</summary>
+    public Task<List<(Guid Department, DateOnly Month, decimal Filled, decimal Rate)>> OwnStaffing(RowSet set, CancellationToken ct) =>
+        Query(set, "select department_id, month, coalesce(sum(filled_fte), 0)::numeric, coalesce(sum(rate), 0)::numeric from r group by department_id, month", [],
+            r => (r.GetGuid(0), r.GetFieldValue<DateOnly>(1), r.GetDecimal(2), r.GetDecimal(3)), ct);
+
+    /// <summary>Власні працівники підрозділів: Σ днів активності, звільнення (різні пари особа × день) усі й з місяця <paramref name="recentFrom"/>.</summary>
+    public Task<List<(Guid Department, long Days, int Exits, int Recent)>> OwnTurnover(RowSet set, DateOnly recentFrom, CancellationToken ct) =>
+        Query(set, """
+            , p as (select department_id, person_id, (select sum(upper(x) - lower(x)) from unnest(range_agg(daterange(active_from, active_to, '[]'))) x) as d
+                    from r group by department_id, person_id)
+            , d as (select department_id, sum(d)::bigint as days from p group by department_id)
+            , e as (select department_id, count(distinct (person_id, left_on))::int as exits,
+                           (count(distinct (person_id, left_on)) filter (where month >= @recent))::int as recent
+                    from r where left_on is not null group by department_id)
+            select d.department_id, coalesce(d.days, 0), coalesce(e.exits, 0), coalesce(e.recent, 0) from d left join e on e.department_id = d.department_id
+            """, [Date("recent", recentFrom)], r => (r.GetGuid(0), r.GetInt64(1), r.GetInt32(2), r.GetInt32(3)), ct);
+
     /// <summary>Ставки людей у тривалій відсутності на кінець місяця <paramref name="last"/>.</summary>
     public Task<List<(string Cell, decimal Held)>> HeldRates(RowSet set, DateOnly last, CancellationToken ct) =>
         Query(set, "select cell, coalesce(sum(held_fte), 0)::numeric from r where month = @last group by cell", [Date("last", last)],

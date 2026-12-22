@@ -77,7 +77,7 @@ public class FeatureAndPermissionRules
         var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/manager/", StringComparison.Ordinal) == true).ToList();
         endpoints.Select(e => e.RoutePattern.RawText!).Order().ToList().ShouldBe(
-            ["/api/v1/manager/absences", "/api/v1/manager/deadlines", "/api/v1/manager/inbox", "/api/v1/manager/newcomers", "/api/v1/manager/scope",
+            ["/api/v1/manager/absences", "/api/v1/manager/deadlines", "/api/v1/manager/inbox", "/api/v1/manager/newcomers", "/api/v1/manager/risks", "/api/v1/manager/scope",
              "/api/v1/manager/staffing", "/api/v1/manager/summary", "/api/v1/manager/team", "/api/v1/manager/vacancies"]);
         foreach (var endpoint in endpoints)
         {

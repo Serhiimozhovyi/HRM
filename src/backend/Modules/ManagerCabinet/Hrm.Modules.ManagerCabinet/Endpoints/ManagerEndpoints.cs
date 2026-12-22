@@ -40,6 +40,11 @@ internal static class ManagerEndpoints
             .WithName("getManagerNewcomers").RequireFeature(feature)
             .RequirePermission(ManagerCabinetPermissions.CabinetRead).RequirePermission(CabinetSections.CasePermission);
 
+        // HR-ризики (БВ-7): числа підрозділів без імен; джерела з власним дозволом обробник перевіряє сам і каже, чого бракує.
+        g.MapGet("/risks", (Guid? departmentId, IDispatcher d, CancellationToken ct) => d.Query(new GetRisksQuery(departmentId), ct))
+            .WithName("getManagerRisks").RequireFeature(feature).RequireFeature(ManagerCabinetModule.RisksFeature.Key)
+            .RequirePermission(ManagerCabinetPermissions.CabinetRead);
+
         // Відсутності (зріз 2): окремий дозвіл (вид «лікарняний» стосується здоров'я) і окремий тогл секцій.
         var absences = ManagerCabinetModule.AbsencesFeature.Key;
         g.MapGet("/absences", (Guid? departmentId, DateOnly? from, DateOnly? to, IDispatcher d, CancellationToken ct) =>

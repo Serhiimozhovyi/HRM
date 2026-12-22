@@ -113,6 +113,31 @@ public interface IMetricAlertDirectory
     Task<HrMetricAlertNotice?> Get(Guid alertId, CancellationToken ct = default);
 }
 
+/// <summary>
+/// Динаміка одного підрозділу за його власними ставками й працівниками (без підпорядкованих). <see cref="StaffingMonths"/> — місяців, де є план;
+/// <see cref="MonthsBelow"/> — з них з укомплектованістю нижче порога; <see cref="Streak"/> — поспіль на кінець вікна.
+/// <see cref="ExitsRecent"/> — звільнення останніх місяців вікна.
+/// </summary>
+public sealed record DepartmentTrend(
+    Guid DepartmentId, int StaffingMonths, int MonthsBelow, int Streak, int Exits, int ExitsRecent, decimal AverageHeadcount);
+
+/// <summary>
+/// <see cref="Months"/> — скільки місяців вікна (до 12) мають знімок; <see cref="ApproximateMonths"/> — з них побудовані за поточним штатним розписом;
+/// <see cref="LastMonth"/> — останній місяць зі знімком (null — знімків немає).
+/// </summary>
+public sealed record DepartmentTrends(
+    DateOnly? LastMonth, int Months, int ApproximateMonths, int StaffingMinPct, IReadOnlyList<DepartmentTrend> Items);
+
+/// <summary>
+/// Динаміка підрозділів за знімками для кабінету керівника. Прав не перевіряє: викликач передає підрозділи області <c>reports.metrics.read</c>.
+/// Лише нечутливі метрики (укомплектованість, загальна плинність), без видів і причин звільнення. Малі групи приховує викликач.
+/// </summary>
+public interface IDepartmentTrendReader
+{
+    /// <summary>null — модуль чи знімки вимкнено.</summary>
+    Task<DepartmentTrends?> Read(IReadOnlyCollection<Guid> departmentIds, int recentMonths, CancellationToken ct = default);
+}
+
 /// <summary>Знімки місяців перебудовано (перші числа місяців, записаних цим проходом). Слухає Reports (алерти, PR 2).</summary>
 [IntegrationEvent("reports.snapshot-built")]
 public sealed record HrSnapshotBuilt(IReadOnlyList<DateOnly> Months) : IIntegrationEvent;

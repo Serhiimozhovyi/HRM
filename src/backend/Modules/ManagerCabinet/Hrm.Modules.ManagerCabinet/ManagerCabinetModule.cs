@@ -15,7 +15,7 @@ public static class ManagerCabinetPermissions
 /// <summary>
 /// Кабінет керівника (TDD «зріз 1»): модуль без власних таблиць, схеми й DbContext. Лише збирає дані модулів-власників через їхні
 /// Contracts (<c>IOrgOverview</c>, <c>IRecruitingOverview</c>, <c>IOnboardingOverview</c>) і вхідні дії через платформний порт
-/// <c>IPendingActionSource</c>. Посилається на Org, Recruiting, Onboarding, Access, Audit (Contracts; Audit — журнал доступу до календаря відсутностей); на нього не посилається ніхто.
+/// <c>IPendingActionSource</c>. Посилається на Org, Recruiting, Onboarding, Development, Reports, Access, Audit (Contracts; Audit — журнал доступу до календаря відсутностей); на нього не посилається ніхто.
 /// </summary>
 public sealed class ManagerCabinetModule : ModuleBase
 {
@@ -35,13 +35,19 @@ public sealed class ManagerCabinetModule : ModuleBase
         "manager-cabinet.absences", "—", "Кабінет керівника: відсутності команди",
         "Вмикає секції зрізу 2: «Стан працівників» на головній, календар відсутностей і графік відпусток (/manager/absences), «Найближчі строки» і позначку «відсутній до» в «Команді». Дані — з копії 1С в Org (файл кадровика чи заглушка Local/CI). Вимкнено — секції зникають, ендпоінти повертають 404.");
 
+    public static readonly FeatureDefinition RisksFeature = new(
+        "manager-cabinet.risks", "—", "Кабінет керівника: HR-ризики",
+        "Показує підрозділи з ризиком масової плинності, постійного недоукомплектування й вигорання та числа за кожним висновком. Плинність і укомплектованість беруться зі звітів, відпустки й лікарняні — з відсутностей 1С. Людей поіменно немає, малі групи приховано. Вимкнено — вкладки немає.");
+
     public override string Name => "ManagerCabinet";
 
     // Власних таблиць немає, але схема «mgr» зарезервована за модулем: Migrator створює порожню схему, а гранти hrm_app пропускають
     // схему, якої немає (AppRoleGrants ітерує pg_namespace).
     public override string Schema => "mgr";
 
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, TurnoverFeature, AbsencesFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, TurnoverFeature, AbsencesFeature, RisksFeature];
+
+    public override IReadOnlyList<SettingDefinition> Settings => RiskSettings.Definitions;
 
     public override IReadOnlyList<Permission> Permissions =>
     [

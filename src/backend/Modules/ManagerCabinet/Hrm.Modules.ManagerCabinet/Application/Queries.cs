@@ -37,7 +37,8 @@ internal sealed class GetScopeHandler(
         var roots = area.Roots.Select(r => new RootDepartmentDto(r.Id, r.Name)).ToList();
         var flags = new SectionFlagsDto(
             await sections.VacanciesAvailable(ct), await sections.NewcomersAvailable(ct), user.Has(ManagerCabinetModule.TeamRead),
-            await toggles.IsEnabled(ManagerCabinetModule.TurnoverFeature.Key, ct), await sections.AbsencesAvailable(ct));
+            await toggles.IsEnabled(ManagerCabinetModule.TurnoverFeature.Key, ct), await sections.AbsencesAvailable(ct),
+            await toggles.IsEnabled(ManagerCabinetModule.RisksFeature.Key, ct));
         return new ScopeDto(roots, roots.Count == 1 ? roots[0].Id : null, new DataFreshnessDto(new FreshnessDto(freshness.ImportedAt), absences), flags,
             area.Configured, area.Configured ? null : ManagerCabinetSettings.EmptyScopeMessage);
     }

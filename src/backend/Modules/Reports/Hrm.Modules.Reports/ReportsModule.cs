@@ -96,6 +96,7 @@ public sealed class ReportsModule : ModuleBase
         services.AddScoped<SnapshotBuilder>();
         services.AddScoped<MetricSql>();
         services.AddScoped<MetricService>();
+        services.AddScoped<IDepartmentTrendReader, DepartmentTrendReader>();
         services.AddScoped<IReportsJobs, ReportsJobs>();
         services.AddScoped<AlertEvaluator>();
         services.AddScoped<AlertAccess>();

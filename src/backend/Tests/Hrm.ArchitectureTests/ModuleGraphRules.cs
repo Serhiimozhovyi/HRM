@@ -40,7 +40,8 @@ public class ModuleGraphRules
         // Manager Cabinet → Org, Recruiting, Onboarding (читання через IOrgOverview, IRecruitingOverview, IOnboardingOverview), Access (імена
         // користувачів), Audit (журнал доступу до календаря відсутностей, зріз 2). Вхідні дії — платформний порт IPendingActionSource, ребер
         // не додає. Лист графа: на нього ніхто не посилається.
-        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access", "Audit", "Development"],
+        // → Reports: лише IDepartmentTrendReader (динаміка укомплектованості й плинності для HR-ризиків, БВ-7).
+        ["ManagerCabinet"] = ["Org", "Recruiting", "Onboarding", "Access", "Audit", "Development", "Reports"],
         // Development (ADR-0018) → Org (місця роботи, працівники, контакти), Access (користувачі, власники черги), Audit (журнал доступу),
         // HrAdmin (подія training-approved і IHrTrainingRequests). Сповіщення — лише через події: на Notifications не посилається.
         ["Development"] = ["Org", "Access", "Audit", "HrAdmin"],
@@ -131,7 +132,7 @@ public class ModuleGraphRules
     [Fact]
     public void Manager_cabinet_edges_are_exactly_org_recruiting_onboarding_access_audit()
     {
-        Actual()["ManagerCabinet"].Order().ToList().ShouldBe(["Access", "Audit", "Development", "Onboarding", "Org", "Recruiting"]);
+        Actual()["ManagerCabinet"].Order().ToList().ShouldBe(["Access", "Audit", "Development", "Onboarding", "Org", "Recruiting", "Reports"]);
     }
 
     [Fact]
