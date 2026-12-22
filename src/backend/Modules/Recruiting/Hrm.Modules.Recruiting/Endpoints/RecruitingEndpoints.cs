@@ -385,7 +385,7 @@ internal static class RecruitingEndpoints
                 d.Query(new OffersReportQuery(from, to, departmentId), ct))
             .WithName("getOffersReport")
             .WithDescription("Звіт «Офери» (Q-342): офери, подані на погодження в періоді, — прийняті, відмови з видами причин, середній час від подання до відповіді, " +
-                             "за підрозділами. Без сум, ПІБ і тексту причин. Частка, час і причини груп, менших за platform.analytics-min-group, не показуються. " +
+                             "за підрозділами. Без сум, ПІБ і тексту причин. Частка, середній час і причини не рахуються для груп, менших за platform.analytics-min-group; кількості видно завжди. " +
                              "Керівник найму — лише свої вакансії.")
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .RequireFeature(feature).RequireFeature(RecruitingModule.OfferFeature.Key)

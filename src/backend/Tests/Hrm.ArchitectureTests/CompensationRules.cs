@@ -193,6 +193,7 @@ public class CompensationRules
             }
             // Власна винагорода — лише вхід і зв'язок з особою; решта — дозволи comp.*.
             if (e.RoutePattern.RawText!.StartsWith("/api/v1/compensation/me/rewards", StringComparison.Ordinal)) permission.ShouldBe("access.me.read", e.DisplayName);
+            else if (e.RoutePattern.RawText!.Contains("/rewards/imports", StringComparison.Ordinal)) permission.ShouldBe("comp.import", e.DisplayName);
             else if (rewards) permission.ShouldBe("comp.salary.read", e.DisplayName);
             else permission.ShouldStartWith("comp.", Case.Sensitive, e.DisplayName);
         }

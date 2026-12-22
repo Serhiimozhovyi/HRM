@@ -431,10 +431,11 @@ public sealed class OvertimeJob(IFeatureToggles toggles, IOvertimeJobs jobs, ILo
     [DisableConcurrentExecution(timeoutInSeconds: 600)]
     public async Task Run(CancellationToken ct)
     {
-        if (!await toggles.IsEnabled(OrgModule.OvertimeFeature.Key, ct)) return;
-        if (await jobs.Sync(ct)) log.LogInformation("Табель понаднормових синхронізовано");
+        // Старі години видаляються й після вимкнення тогла: строк зберігання від нього не залежить.
         var count = await jobs.PurgeExpired(ct);
         if (count > 0) log.LogInformation("Видалено рядків табеля за строком зберігання: {Count}", count);
+        if (!await toggles.IsEnabled(OrgModule.OvertimeFeature.Key, ct)) return;
+        if (await jobs.Sync(ct)) log.LogInformation("Табель понаднормових синхронізовано");
     }
 }
 

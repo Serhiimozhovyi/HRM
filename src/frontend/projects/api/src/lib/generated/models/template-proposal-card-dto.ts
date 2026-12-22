@@ -6,6 +6,7 @@ import { TemplateItemDto } from '../models/template-item-dto';
 import { TemplateProposalDto } from '../models/template-proposal-dto';
 export interface TemplateProposalCardDto {
   current: (null | TemplateDto);
+  currentStamp: (string | null);
   items: Array<TemplateItemDto>;
   proposal: TemplateProposalDto;
 }

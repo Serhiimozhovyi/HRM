@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using FluentValidation;
 using Hrm.Modules.Access.Contracts;
@@ -18,8 +19,11 @@ public sealed record TemplateProposalDto(
     Guid Id, Guid DepartmentId, string DepartmentName, Guid? PositionId, string? PositionName, string Status, string Comment, string ProposedByName,
     DateTimeOffset ProposedAt, string? DecidedByName, DateTimeOffset? DecidedAt, string? DecisionComment, Guid? TemplateId, bool CanDecide, bool CanWithdraw);
 
-/// <summary>Картка: запропоновані пункти й <see cref="Current"/> — те, що діє для цієї посади й підрозділу зараз (з нього й видно різницю).</summary>
-public sealed record TemplateProposalCardDto(TemplateProposalDto Proposal, IReadOnlyList<TemplateItemDto> Items, TemplateDto? Current);
+/// <summary>
+/// Картка: запропоновані пункти й <see cref="Current"/> — те, що діє для цієї посади й підрозділу зараз (з нього й видно різницю); <c>null</c>, якщо підрозділ уже
+/// поза областю читача. <see cref="CurrentStamp"/> повертають із затвердженням: воно не перезапише зміни, яких кадровик не бачив.
+/// </summary>
+public sealed record TemplateProposalCardDto(TemplateProposalDto Proposal, IReadOnlyList<TemplateItemDto> Items, TemplateDto? Current, string? CurrentStamp);
 
 public sealed record TemplateProposalListDto(IReadOnlyList<TemplateProposalDto> Items, int Pending);
 
@@ -32,7 +36,7 @@ public sealed record ListTemplateProposalsQuery(string? Status) : IQuery<Templat
 
 public sealed record GetTemplateProposalQuery(Guid Id) : IQuery<TemplateProposalCardDto>;
 
-public sealed record DecideTemplateProposalCommand(Guid Id, bool Accept, string? Comment) : ICommand<TemplateProposalCardDto>;
+public sealed record DecideTemplateProposalCommand(Guid Id, bool Accept, string? Comment, string? CurrentStamp) : ICommand<TemplateProposalCardDto>;
 
 public sealed record WithdrawTemplateProposalCommand(Guid Id) : ICommand<TemplateProposalCardDto>;
 
@@ -111,9 +115,16 @@ internal sealed class TemplateProposals(
     {
         var items = Items(p).Select((i, index) => new TemplateItemDto(Guid.Empty, i.Phase, i.Category, i.Title, i.Description, i.AssigneeKind, i.AssigneeRole, i.OffsetDays,
             i.RequiresApproval, index + 1, i.ProcessStep, i.DocumentRequired)).ToList();
-        var current = await Effective(p.DepartmentId, p.PositionId, ct);
-        return new TemplateProposalCardDto((await Rows([p], ct))[0], items, current is null ? null : await WithItems(current, ct));
+        var row = (await Rows([p], ct))[0];
+        var readable = (await Managed(ct)).Allows(p.DepartmentId) || (await scope.DepartmentIds(OnboardingPermissions.TemplatePropose, ct)).Allows(p.DepartmentId);
+        var current = readable ? await Current(p, ct) : null;
+        return new TemplateProposalCardDto(row, items, current, current is null ? null : Stamp(current));
     }
+
+    public async Task<TemplateDto?> Current(TemplateProposal p, CancellationToken ct) =>
+        await Effective(p.DepartmentId, p.PositionId, ct) is { } t ? await WithItems(t, ct) : null;
+
+    public static string Stamp(TemplateDto t) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(t)))[..16];
 
     public static IReadOnlyList<TemplateItemInput> Items(TemplateProposal p) =>
         JsonSerializer.Deserialize<List<TemplateItemInput>>(p.ItemsJson, JsonSerializerOptions.Web) ?? [];
@@ -183,6 +194,8 @@ internal sealed class DecideTemplateProposalHandler(OnboardingDbContext db, Temp
         else
         {
             p.EnsurePending();
+            if (await proposals.Current(p, ct) is { } current && TemplateProposals.Stamp(current) != command.CurrentStamp)
+                throw new AppException("template_changed", "План тим часом змінили. Оновіть сторінку й перегляньте різницю ще раз.", 409);
             var template = await db.Templates.FirstOrDefaultAsync(t => t.Active && t.Process == TemplateProcesses.Onboarding && !t.IsDefault
                 && t.PositionId == p.PositionId && t.DepartmentId == p.DepartmentId, ct);
             if (template is null)

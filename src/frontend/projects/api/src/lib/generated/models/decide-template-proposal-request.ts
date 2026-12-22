@@ -3,4 +3,5 @@
 
 export interface DecideTemplateProposalRequest {
   comment: (string | null);
+  currentStamp?: (string | null);
 }

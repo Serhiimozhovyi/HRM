@@ -18,7 +18,7 @@ const proposal = (over: Record<string, unknown> = {}) => ({
   id: 'pr1', departmentId: 'd1', departmentName: 'Вигаданий відділ', positionId: null, positionName: null, status: 'pending', comment: 'Треба спецодяг', proposedByName: 'Керівник Вигаданий',
   proposedAt: '2026-12-22T10:00:00Z', decidedByName: null, decidedAt: null, decisionComment: null, templateId: null, canDecide: false, canWithdraw: false, ...over,
 });
-const card = (over: Record<string, unknown> = {}) => ({ proposal: proposal(over), items: [item('Пошта', { offsetDays: -5 }), item('Спецодяг')], current: base });
+const card = (over: Record<string, unknown> = {}) => ({ proposal: proposal(over), items: [item('Пошта', { offsetDays: -5 }), item('Спецодяг')], current: base, currentStamp: 'S1' });
 
 describe('Пропозиції до планів адаптації', () => {
   async function setup<T>(type: Type<T>, api: Record<string, unknown>, perms: string[], id?: string) {
@@ -94,7 +94,7 @@ describe('Пропозиції до планів адаптації', () => {
     const p = await setup(ProposalPage, { getTemplateProposal: () => of(card({ canDecide: true })), acceptTemplateProposal: accept }, ['onboarding.template.manage'], 'pr1');
     await p.act('proposal-accept');
     await p.act('reason-confirm');
-    expect(accept).toHaveBeenCalledWith({ id: 'pr1', body: { comment: null } });
+    expect(accept).toHaveBeenCalledWith({ id: 'pr1', body: { comment: null, currentStamp: 'S1' } });
     expect(p.q('proposal-template')?.getAttribute('href')).toBe('/onboarding/templates/t9');
   });
 

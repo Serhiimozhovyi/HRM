@@ -31,6 +31,10 @@ public class TelegramRulesTests
     [InlineData("Профілактика вигорання", TelegramRules.HiddenCourse)]
     [InlineData("ВІЛ на робочому місці", TelegramRules.HiddenCourse)]
     [InlineData("Звільнення працівника", TelegramRules.HiddenCourse)]
+    [InlineData("„Психологічна стійкість”", TelegramRules.HiddenCourse)]
+    [InlineData("ПТСР: як підтримати колегу", TelegramRules.HiddenCourse)]
+    [InlineData("Антистрес+", TelegramRules.HiddenCourse)]
+    [InlineData("Psychology basics", TelegramRules.HiddenCourse)]
     [InlineData("", TelegramRules.HiddenCourse)]
     public void Course_title_that_reveals_something_sensitive_is_replaced(string title, string expected) => TelegramRules.Course(title).ShouldBe(expected);
 

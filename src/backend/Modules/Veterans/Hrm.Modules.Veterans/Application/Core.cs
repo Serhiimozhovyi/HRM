@@ -151,11 +151,11 @@ internal sealed class VeteransGate(
     public async Task<bool> IsDistributionOn(CancellationToken ct) => await IsSupportOn(ct) && await toggles.IsEnabled(VeteransFeatureKeys.Distribution, ct);
 
     /// <summary>
-    /// Адаптер Telegram для нової публікації: підключений бот (<c>stub</c>) — лише з тоглами <c>veterans.telegram-bot</c> і <c>notifications.telegram</c>; інакше
+    /// Адаптер Telegram для нової публікації: підключений бот (<c>stub</c>) — лише з увімкненим модулем і тоглами <c>veterans.telegram-bot</c> і <c>notifications.telegram</c>; інакше
     /// <c>manual</c>. Тогл без підключеного бота (напр. прямим записом у БД) не діє.
     /// </summary>
     public async Task<string> TelegramAdapter(CancellationToken ct) =>
-        telegram.Connected && await toggles.IsEnabled(VeteransFeatureKeys.TelegramBot, ct) && await toggles.IsEnabled(NotificationsTelegramKey, ct)
+        telegram.Connected && await IsModuleOn(ct) && await toggles.IsEnabled(VeteransFeatureKeys.TelegramBot, ct) && await toggles.IsEnabled(NotificationsTelegramKey, ct)
             ? telegram.Adapter
             : Domain.PublicationAdapters.Manual;
 

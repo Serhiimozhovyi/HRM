@@ -204,17 +204,17 @@ public static class TelegramRules
     /// <summary>Корені слів, після яких назва курсу сама розкриває чутливе (здоров'я, психологія, військовий облік, оплата, звільнення).</summary>
     private static readonly string[] SensitiveRoots =
     [
-        "псих", "ментальн", "mental", "стрес", "вигоран", "травм", "залежн", "здоров", "медич", "медогляд", "інвалід", "вагітн", "віл", "снід", "військов", "мобіліз", "бронюван", "ветеран", "тцк",
+        "псих", "psych", "птср", "суїцид", "ментальн", "mental", "стрес", "вигоран", "травм", "залежн", "здоров", "медич", "медогляд", "інвалід", "вагітн", "віл", "снід", "військов", "мобіліз", "демобіл", "бронюван", "ветеран", "тцк",
         "звільн", "скорочен", "оклад", "зарплат", "премі", "штраф", "догана", "дисциплін"
     ];
 
     public const string HiddenCourse = "подробиці в HRM або у відповідального за навчання";
 
-    /// <summary>Назва курсу для чату: у лапках, а якщо сама назва чутлива чи задовга — нейтральна заміна.</summary>
+    /// <summary>Назва курсу для чату: у лапках, а якщо сама назва чутлива чи задовга — нейтральна заміна. Корінь шукається будь-де в слові (зайве приховування безпечніше за розкриття).</summary>
     public static string Course(string title)
     {
         var t = title.Trim();
-        var words = t.ToLowerInvariant().Split([' ', '-', ',', '.', ':', ';', '«', '»', '"', '(', ')', '/', '’', '\''], StringSplitOptions.RemoveEmptyEntries);
-        return t.Length is 0 or > 200 || words.Any(w => SensitiveRoots.Any(r => r.Length <= 3 ? w == r : w.StartsWith(r, StringComparison.Ordinal))) ? HiddenCourse : $"«{t}»";
+        var words = new string(t.ToLowerInvariant().Select(c => char.IsLetter(c) ? c : ' ').ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return t.Length is 0 or > 200 || words.Any(w => SensitiveRoots.Any(r => r.Length <= 3 ? w == r : w.Contains(r, StringComparison.Ordinal))) ? HiddenCourse : $"«{t}»";
     }
 }

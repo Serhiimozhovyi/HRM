@@ -59,18 +59,18 @@ internal static class RewardEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .RequirePermission(CompensationPermissionCodes.SalaryRead);
+            .RequirePermission(CompensationPermissionCodes.Import);
         g.MapGet("/imports", (string? cursor, int? limit, RewardImports r, CancellationToken ct) => r.List(cursor, limit, ct))
             .WithName("listRewardImports")
             .WithDescription("Журнал завантажень премій і пільг (нові першими): роки, лічильники, помилки рядків без сум і назв. Область «підприємство» бачить лише свої.")
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .RequirePermission(CompensationPermissionCodes.SalaryRead);
+            .RequirePermission(CompensationPermissionCodes.Import);
         g.MapGet("/imports/template", () =>
                 Results.File(RewardFiles.Template(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "rewards-template.xlsx"))
             .WithName("getRewardImportTemplate")
             .WithDescription("Порожній шаблон .xlsx: аркуш rewards і «довідка» (без даних).")
             .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
-            .RequirePermission(CompensationPermissionCodes.SalaryRead);
+            .RequirePermission(CompensationPermissionCodes.Import);
 
         // Власні дані: лише вхід (access.me.read є в кожної ролі) і зв'язок з особою, як /development/me/idp.
         const string OwnData = "access.me.read";

@@ -11,7 +11,7 @@ import { PROPOSAL_TONE } from './proposal-list';
 
 export interface DiffRow { item: TemplateItemDto; change: 'added' | 'changed' | 'removed' | 'same' }
 
-const signature = (i: TemplateItemDto) => JSON.stringify([i.phase, i.category, i.description || null, i.assigneeKind, i.assigneeRole, i.offsetDays == null ? null : Number(i.offsetDays), i.requiresApproval, i.documentRequired]);
+const signature = (i: TemplateItemDto) => JSON.stringify([i.phase, i.category, i.description || null, i.assigneeKind, i.assigneeRole, i.offsetDays == null ? null : Number(i.offsetDays), i.requiresApproval, i.documentRequired, i.processStep == null ? null : Number(i.processStep)]);
 
 /** Різниця за назвою пункту: перейменований пункт видно як прибраний і доданий. Однакові назви порівнюються по черзі. */
 export function diffItems(proposed: readonly TemplateItemDto[], current: readonly TemplateItemDto[]): DiffRow[] {
@@ -119,7 +119,7 @@ export class ProposalPage implements OnInit {
 
   ngOnInit(): void { this.api.getTemplateProposal({ id: this.id() }).subscribe((c) => this.card.set(c)); }
 
-  protected accept(comment: string): void { this.run(this.api.acceptTemplateProposal({ id: this.id(), body: { comment: comment || null } }), 'accepted'); }
+  protected accept(comment: string): void { this.run(this.api.acceptTemplateProposal({ id: this.id(), body: { comment: comment || null, currentStamp: this.card()?.currentStamp ?? null } }), 'accepted'); }
   protected reject(comment: string): void { this.run(this.api.rejectTemplateProposal({ id: this.id(), body: { comment } }), 'rejected'); }
   protected withdraw(): void { this.run(this.api.withdrawTemplateProposal({ id: this.id() }), 'withdrawn'); }
 

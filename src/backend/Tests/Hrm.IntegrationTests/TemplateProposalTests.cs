@@ -15,6 +15,8 @@ public partial class OnboardingTests
         items = titles.Select(t => new { phase = "preboarding", category = "equipment", title = t, assigneeKind = "role", assigneeRole = "it_admin", offsetDays = (int?)-2, requiresApproval = false }).ToArray()
     };
 
+    private static string? Stamp(JsonNode card) => card["currentStamp"]?.GetValue<string>();
+
     private static Guid ProposalId(JsonNode card) => card["proposal"]!["id"]!.GetValue<Guid>();
 
     [Fact]
@@ -35,7 +37,7 @@ public partial class OnboardingTests
 
         (await (await s.Hr.Get("/api/v1/manager/inbox?limit=200")).Content.ReadAsStringAsync()).ShouldContain($"/onboarding/template-proposals/{id}");
         (await s.Hr.Read<JsonNode>(await s.Hr.Get($"{Proposals}/{id}")))["proposal"]!["canDecide"]!.GetValue<bool>().ShouldBeTrue();
-        var accepted = await s.Hr.Read<JsonNode>(await s.Hr.Post($"{Proposals}/{id}/accept", new { comment = (string?)null }));
+        var accepted = await s.Hr.Read<JsonNode>(await s.Hr.Post($"{Proposals}/{id}/accept", new { currentStamp = Stamp(await s.Hr.Read<JsonNode>(await s.Hr.Get($"{Proposals}/{id}"))) }));
         accepted["proposal"]!["status"]!.GetValue<string>().ShouldBe("accepted");
         var template = accepted["proposal"]!["templateId"]!.GetValue<Guid>();
         (await (await s.Hr.Post($"{Proposals}/{id}/reject", new { comment = "Пізно" })).Code()).ShouldBe("proposal_decided");
@@ -49,7 +51,9 @@ public partial class OnboardingTests
 
         // Наступна пропозиція оновлює той самий шаблон.
         var next = ProposalId(await s.Manager.Read<JsonNode>(await s.Manager.Post(Proposals, Proposal(s.Org.East, "Лише один пункт"))));
-        var updated = await s.Hr.Read<JsonNode>(await s.Hr.Post($"{Proposals}/{next}/accept", new { }));
+        // Без позначки побаченого плану (чи зі старою) чужі зміни шаблону не перезаписуються.
+        (await (await s.Hr.Post($"{Proposals}/{next}/accept", new { currentStamp = "0" })).Code()).ShouldBe("template_changed");
+        var updated = await s.Hr.Read<JsonNode>(await s.Hr.Post($"{Proposals}/{next}/accept", new { currentStamp = Stamp(await s.Hr.Read<JsonNode>(await s.Hr.Get($"{Proposals}/{next}"))) }));
         updated["proposal"]!["templateId"]!.GetValue<Guid>().ShouldBe(template);
         updated["current"]!["items"]!.AsArray().Count.ShouldBe(1);
         (await s.Hr.Post($"{Api}/templates/{template}/archive")).EnsureSuccessStatusCode();
@@ -98,7 +102,7 @@ public partial class OnboardingTests
             """);
         var both = fx.ClientFor(s.ManagerUser);
         (await both.Read<JsonNode>(await both.Get($"{Proposals}/{id}")))["proposal"]!["canDecide"]!.GetValue<bool>().ShouldBeFalse();
-        (await (await both.Post($"{Proposals}/{id}/accept", new { })).Code()).ShouldBe("proposal_own");
+        (await (await both.Post($"{Proposals}/{id}/accept", new { currentStamp = Stamp(await both.Read<JsonNode>(await both.Get($"{Proposals}/{id}"))) })).Code()).ShouldBe("proposal_own");
 
         await fx.Exec("update settings.feature_toggle set enabled = false where key = 'onboarding.template-proposals'");
         try { (await s.Manager.Get(Proposals)).StatusCode.ShouldBe(HttpStatusCode.NotFound); }

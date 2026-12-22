@@ -901,7 +901,7 @@ export class RecruitingService extends BaseService {
   static readonly GetOffersReportPath = '/api/v1/recruiting/analytics/offers';
 
   /**
-   * Звіт «Офери» (Q-342): офери, подані на погодження в періоді, — прийняті, відмови з видами причин, середній час від подання до відповіді, за підрозділами. Без сум, ПІБ і тексту причин. Частка, час і причини груп, менших за platform.analytics-min-group, не показуються. Керівник найму — лише свої вакансії.
+   * Звіт «Офери» (Q-342): офери, подані на погодження в періоді, — прийняті, відмови з видами причин, середній час від подання до відповіді, за підрозділами. Без сум, ПІБ і тексту причин. Частка, середній час і причини не рахуються для груп, менших за platform.analytics-min-group; кількості видно завжди. Керівник найму — лише свої вакансії.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `getOffersReport()` instead.
@@ -914,7 +914,7 @@ export class RecruitingService extends BaseService {
   }
 
   /**
-   * Звіт «Офери» (Q-342): офери, подані на погодження в періоді, — прийняті, відмови з видами причин, середній час від подання до відповіді, за підрозділами. Без сум, ПІБ і тексту причин. Частка, час і причини груп, менших за platform.analytics-min-group, не показуються. Керівник найму — лише свої вакансії.
+   * Звіт «Офери» (Q-342): офери, подані на погодження в періоді, — прийняті, відмови з видами причин, середній час від подання до відповіді, за підрозділами. Без сум, ПІБ і тексту причин. Частка, середній час і причини не рахуються для груп, менших за platform.analytics-min-group; кількості видно завжди. Керівник найму — лише свої вакансії.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `getOffersReport$Response()` instead.

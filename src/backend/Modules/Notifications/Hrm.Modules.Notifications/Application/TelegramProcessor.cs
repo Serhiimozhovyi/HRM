@@ -111,8 +111,11 @@ internal sealed class TelegramProcessor(
         else
         {
             // Канал вимкнули, коли допис уже чекав: повертаємо його людині. Нагадування просто застаріють.
-            foreach (var item in await db.TelegramOutbox.Where(m => m.PublicationId != null && m.Status == TelegramStatuses.Pending).ToListAsync(ct))
-                item.MarkFailed("telegram_disabled", true, null, time.GetUtcNow());
+            // Допис, на якому обробник обірвався (оренда спливла), — так само: інакше він лишився б «у черзі», доки канал не ввімкнуть.
+            var now = time.GetUtcNow();
+            foreach (var item in await db.TelegramOutbox.Where(m => m.PublicationId != null
+                && (m.Status == TelegramStatuses.Pending || (m.Status == TelegramStatuses.Sending && m.NextAttemptAt < now))).ToListAsync(ct))
+                item.MarkFailed("telegram_disabled", true, null, now);
             await db.SaveChangesAsync(ct);
         }
         await Report(ct);

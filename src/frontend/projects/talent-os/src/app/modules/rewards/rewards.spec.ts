@@ -4,7 +4,8 @@ import { provideRouter } from '@angular/router';
 import { CompensationService, RewardFiguresDto, RewardRowDto } from 'api';
 import { of, throwError } from 'rxjs';
 import { UiToastService } from 'ui';
-import { provideTestI18n } from '../../../testing/test-providers';
+import { AuthService } from '../../core/auth/auth.service';
+import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { MyRewards } from './my-rewards';
 import { RewardFeatures } from './reward-features';
 import { RewardsPage } from './rewards-page';
@@ -27,7 +28,7 @@ beforeEach(() => {
   api.previewReward.mockReturnValue(of({ employee: row('a'), year: 2025, current: figures(), sent: null }));
   api.sendRewards.mockReturnValue(of({ sent: 1, skipped: 1 }));
   TestBed.configureTestingModule({
-    providers: [provideTestI18n(), provideRouter([]), { provide: CompensationService, useValue: api }, { provide: UiToastService, useValue: toast }],
+    providers: [provideTestI18n(), provideFakeAuth(['comp.salary.read', 'comp.import']), provideRouter([]), { provide: CompensationService, useValue: api }, { provide: UiToastService, useValue: toast }],
   });
 });
 
@@ -38,6 +39,12 @@ async function page() {
 }
 
 describe('Ваша загальна винагорода: C&B (БВ-10)', () => {
+  it('без права завантаження вкладки імпорту немає', async () => {
+    TestBed.overrideProvider(AuthService, { useValue: { hasPermission: (p: string) => p === 'comp.salary.read' } });
+    const { el } = await page();
+    expect(el.querySelectorAll('[role="tab"]').length).toBe(1);
+  });
+
   it('надсилає вибраним лише після підтвердження і каже, скількох пропущено', async () => {
     const { f, el } = await page();
     expect(($(el, 'rewards-send') as HTMLButtonElement).disabled).toBe(true);

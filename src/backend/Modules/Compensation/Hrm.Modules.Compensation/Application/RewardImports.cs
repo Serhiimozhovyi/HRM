@@ -35,7 +35,7 @@ internal sealed class RewardImports(
 
     private async Task<EnterpriseAccess> Scope(CancellationToken ct)
     {
-        var scope = await access.Enterprises(CompensationPermissionCodes.SalaryRead, ct);
+        var scope = await access.Enterprises(CompensationPermissionCodes.Import, ct);
         return scope.Any ? scope : throw new ForbiddenException("Завантаження премій і пільг: потрібна область «вся компанія» або «підприємство».");
     }
 

@@ -35,7 +35,7 @@ public sealed record SubmitResponseRequest(string FormCode, JsonElement Answers,
 public sealed record ProbationDecisionRequest(string Decision, DateOnly? NewEndDate, int? Readiness, string? Comment);
 public sealed record AckRequest(Guid? FileId);
 public sealed record CreateTemplateProposalRequest(Guid DepartmentId, Guid? PositionId, string? Comment, IReadOnlyList<TemplateItemInput>? Items);
-public sealed record DecideTemplateProposalRequest(string? Comment);
+public sealed record DecideTemplateProposalRequest(string? Comment, string? CurrentStamp = null);
 
 public sealed record SaveTemplateRequest(string Name, Guid? PositionId, Guid? DepartmentId, IReadOnlyList<TemplateItemInput>? Items, string? Process = null);
 
@@ -270,11 +270,11 @@ internal static class OnboardingEndpoints
             .RequireAnyPermission(OnboardingPermissions.TemplatePropose, OnboardingPermissions.TemplateManage);
 
         g.MapPost("/template-proposals/{id:guid}/accept", (Guid id, DecideTemplateProposalRequest? body, IDispatcher d, CancellationToken ct) =>
-                d.Send(new DecideTemplateProposalCommand(id, true, body?.Comment), ct))
+                d.Send(new DecideTemplateProposalCommand(id, true, body?.Comment, body?.CurrentStamp), ct))
             .WithName("acceptTemplateProposal").RequireFeature(module).RequireFeature(proposals).RequirePermission(OnboardingPermissions.TemplateManage);
 
         g.MapPost("/template-proposals/{id:guid}/reject", (Guid id, DecideTemplateProposalRequest? body, IDispatcher d, CancellationToken ct) =>
-                d.Send(new DecideTemplateProposalCommand(id, false, body?.Comment), ct))
+                d.Send(new DecideTemplateProposalCommand(id, false, body?.Comment, null), ct))
             .WithName("rejectTemplateProposal").RequireFeature(module).RequireFeature(proposals).RequirePermission(OnboardingPermissions.TemplateManage);
 
         g.MapPost("/template-proposals/{id:guid}/withdraw", (Guid id, IDispatcher d, CancellationToken ct) => d.Send(new WithdrawTemplateProposalCommand(id), ct))

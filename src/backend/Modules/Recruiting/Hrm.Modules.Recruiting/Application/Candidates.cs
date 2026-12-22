@@ -21,7 +21,7 @@ public static class RecruitingSettings
 }
 
 /// <summary>Збирає картку кандидата: файли (метадані з Files) і заявки в області видимості користувача.</summary>
-internal sealed class CandidateViews(RecruitingDbContext db, IFileStore files, IDataScope scope, IAccessDirectory access, ICurrentUser user, TimeProvider time)
+internal sealed class CandidateViews(RecruitingDbContext db, Visibility visibility, IFileStore files, IDataScope scope, IAccessDirectory access, ICurrentUser user, TimeProvider time)
 {
     public async Task<CandidateDto> Build(Candidate c, CancellationToken ct)
     {
@@ -63,8 +63,11 @@ internal sealed class CandidateViews(RecruitingDbContext db, IFileStore files, I
         if (entries.Count == 0) return [];
         var names = (await access.GetUsers(entries.Where(e => e.CreatedBy is not null).Select(e => e.CreatedBy!.Value).Distinct().ToList(), ct))
             .ToDictionary(u => u.UserId, u => u.Name);
+        // Право й область разом: рекрутер одного підрозділу, який бачить кандидата лише як керівник іншого, резерву не веде.
+        var keeper = user.Has(RecruitingPermissions.CandidateWrite)
+            && await (await visibility.Candidates(RecruitingPermissions.CandidateWrite, ct)).AnyAsync(c => c.Id == candidateId, ct);
         return entries.Select(e => new ReserveEventDto(e.Action, e.CreatedAt, e.CreatedBy is { } by ? names.GetValueOrDefault(by) : null,
-            user.Has(RecruitingPermissions.CandidateWrite) ? e.Reason : null)).ToList();
+            keeper ? e.Reason : null)).ToList();
     }
 }
 

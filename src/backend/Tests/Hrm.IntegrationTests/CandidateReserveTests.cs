@@ -76,6 +76,15 @@ public class CandidateReserveTests(HrmFixture fx)
         var seen = (await s.Manager.GetJson($"{Api}/candidates/{id}"))["reserveHistory"]!.AsArray();
         seen.Count.ShouldBe(2);
         seen[0]!["reason"].ShouldBeNull();
+
+        // Рекрутер іншого підрозділу, який бачить кандидата лише як керівник найму: право є, та область не ця.
+        await fx.Exec($"""
+            insert into access.role_assignment (id, user_id, role_id, scope, root_department_id, created_at)
+            select gen_random_uuid(), '{s.ManagerUser.Id}', id, 'subtree', '{s.Org.West}', now() from access.role where code = 'recruiter'
+            """);
+        var both = fx.ClientFor(s.ManagerUser);
+        (await Leave(both, id)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await both.GetJson($"{Api}/candidates/{id}"))["reserveHistory"]![0]!["reason"].ShouldBeNull();
     }
 
     [Fact]

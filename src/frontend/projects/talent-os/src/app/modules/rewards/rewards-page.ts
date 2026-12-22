@@ -3,8 +3,10 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { CompensationService, RewardPreviewDto, RewardRowDto } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiDialog, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiTabs, UiToastService } from 'ui';
+import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { ListMemory, listState } from '../../core/list-state';
+import { PERMISSIONS } from '../../core/permissions';
 import { SearchField } from '../../core/search-field';
 import { num, quiet } from '../hr-control/control-common';
 import { RewardFigures } from './reward-figures';
@@ -103,8 +105,9 @@ export class RewardsPage {
   private readonly now = new Date();
   protected readonly years = [0, 1, 2, 3].map((n) => String(this.now.getFullYear() - n));
   protected readonly year = computed(() => (this.years.includes(this.ls.v('year')) ? this.ls.v('year') : this.years[this.now.getMonth() === 11 ? 0 : 1]));
-  protected readonly tabs = (['people', 'import'] as const).map((key) => ({ key, label: this.i18n.translate(`rewards.tabs.${key}`) }));
-  protected readonly tab = computed(() => (this.ls.v('tab') === 'import' ? 'import' : 'people'));
+  private readonly canImport = inject(AuthService).hasPermission(PERMISSIONS.compImport);
+  protected readonly tabs = (['people', 'import'] as const).filter((key) => key !== 'import' || this.canImport).map((key) => ({ key, label: this.i18n.translate(`rewards.tabs.${key}`) }));
+  protected readonly tab = computed(() => (this.canImport && this.ls.v('tab') === 'import' ? 'import' : 'people'));
   /** ПІБ у пошуку — лише в пам'яті вкладки, не в адресі. */
   protected readonly query = signal(this.memory.text(KEY, 'q'));
 
