@@ -43,6 +43,16 @@ public sealed record SecuritySectionDto(
     Guid Id, Guid ApplicationId, string VacancyTitle, string DepartmentName, string Status, string SectionId, JsonElement Data, IReadOnlyList<CorrectionDto> Corrections,
     IReadOnlyList<QuestionnaireDocumentDto> Documents, JsonElement SecurityFields, int TemplateVersion);
 
+/// <summary>Версії текстів розділу V, зафіксовані під час підпису (null — анкету ще не підписано або підписано до PR 2).</summary>
+public sealed record ConsentMetaDto(
+    int TemplateVersion, DateTimeOffset SignedAt, string? NoticeVersion, string? AckPersonalDataVersion, string? AckInternalRulesVersion);
+
+/// <summary>
+/// «Особовий листок» для кадровика: проєкція анкети — лише поля з ознакою PersonalSheet, без розділу IV і полів SecurityOnly
+/// (зі складу родини — нічого, лише сімейний стан; Q-307). Дані не копіюються: щоразу збираються з анкети.
+/// </summary>
+public sealed record PersonalSheetDto(Guid Id, string Status, int TemplateVersion, JsonElement Data, ConsentMetaDto? Consent);
+
 public sealed record ExportFile(byte[] Content, string ContentType, string FileName);
 
 internal static class StaffMapping
@@ -73,6 +83,14 @@ internal static class StaffMapping
         return new QuestionnaireContentDto(q.ToStatus(), q.TemplateVersion, data.ToElement(), corrections,
             await Documents(db, files, q.Id, ct), q.FuturePersonId, q.FuturePersonConflict, seesSecurity);
     }
+
+    public static ConsentMetaDto? ConsentMeta(JsonObject stored) =>
+        QuestionnaireData.ConsentMeta(stored) is { } meta
+            ? new ConsentMetaDto(meta["template_version"]!.GetValue<int>(), meta["signed_at"]!.GetValue<DateTimeOffset>(),
+                Text(meta, "notice_version"), Text(meta, "ack_personal_data_version"), Text(meta, "ack_internal_rules_version"))
+            : null;
+
+    private static string? Text(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
     public static async Task<IReadOnlyList<QuestionnaireDocumentDto>> Documents(
         PortalDbContext db, IFileStore files, Guid questionnaireId, CancellationToken ct)
@@ -174,6 +192,28 @@ internal sealed class GetQuestionnaireHandler(
         var content = await questionnaire.Content(db, files, protector, await access.SeesSecuritySection(questionnaire, ct), ct);
         await accessLog.Record("Questionnaire", questionnaire.Id, AccessActions.View, ct);
         return content;
+    }
+}
+
+public sealed record GetPersonalSheetQuery(Guid Id) : IQuery<PersonalSheetDto>;
+
+internal sealed class GetPersonalSheetHandler(QuestionnaireAccess access, IFieldProtector protector, IAccessLog accessLog)
+    : IQueryHandler<GetPersonalSheetQuery, PersonalSheetDto>
+{
+    public async Task<PersonalSheetDto> Handle(GetPersonalSheetQuery query, CancellationToken ct)
+    {
+        var questionnaire = await access.Load(query.Id, PortalPermissions.QuestionnaireRead, ct);
+        // Листок — лише з надісланої анкети: чернетку кандидат ще не підписав (згоди на обробку даних немає).
+        if (questionnaire.Status is QuestionnaireStatuses.Sent or QuestionnaireStatuses.Opened)
+            throw new AppException("questionnaire_not_submitted", "Особовий листок доступний після надсилання анкети кандидатом.", 409);
+        var template = QuestionnaireTemplate.For(questionnaire.TemplateVersion);
+        var stored = QuestionnaireData.Parse(questionnaire.DataJson);
+        // Розділ IV навіть не розшифровуємо — незалежно від дозволів того, хто читає.
+        var revealed = QuestionnaireData.Reveal(template, stored, protector, questionnaire.Id, s => !s.SecurityOnly);
+        var sheet = QuestionnaireData.PersonalSheet(template, revealed);
+        await accessLog.Record("Questionnaire", questionnaire.Id, AccessActions.View, ct);
+        return new PersonalSheetDto(questionnaire.Id, questionnaire.Status, questionnaire.TemplateVersion, sheet.ToElement(),
+            StaffMapping.ConsentMeta(stored));
     }
 }
 
@@ -297,10 +337,11 @@ internal sealed class ExportQuestionnaireHandler(QuestionnaireAccess access, IFi
         if (questionnaire.Status is not (QuestionnaireStatuses.Verified or QuestionnaireStatuses.Transferred1C))
             throw new AppException("questionnaire_not_verified", "Пакет для 1С формується лише з перевіреної анкети.", 409);
         // Розділ IV (родина, судимості, періоди без роботи, згода СБ) у пакет для 1С не йде ніколи: його навіть не розшифровуємо.
-        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.For(questionnaire.TemplateVersion), QuestionnaireData.Parse(questionnaire.DataJson), protector,
+        var stored = QuestionnaireData.Parse(questionnaire.DataJson);
+        var data = QuestionnaireData.Reveal(QuestionnaireTemplate.For(questionnaire.TemplateVersion), stored, protector,
             questionnaire.Id, s => !s.SecurityOnly);
         QuestionnaireData.StripSecurityFields(QuestionnaireTemplate.For(questionnaire.TemplateVersion), data);
-        var package = ZupPackage.From(questionnaire, data, time.GetUtcNow());
+        var package = ZupPackage.From(questionnaire, data, time.GetUtcNow(), StaffMapping.ConsentMeta(stored));
         await accessLog.Record("Questionnaire", questionnaire.Id, AccessActions.Export, ct);
         var name = $"questionnaire-{questionnaire.Id:N}";
         return query.Format == "json"

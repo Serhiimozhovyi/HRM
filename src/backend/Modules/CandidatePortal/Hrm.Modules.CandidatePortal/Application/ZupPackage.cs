@@ -12,13 +12,15 @@ namespace Hrm.Modules.CandidatePortal.Application;
 /// </summary>
 internal sealed class ZupPackage
 {
+    private static readonly TimeZoneInfo Kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
+
     private sealed record Row(string Label, string Key, string? Value);
 
     private readonly List<Row> _person = [];
     private readonly List<(string Sheet, string[] Headers, List<string?[]> Rows)> _tables = [];
     private readonly JsonObject _json = new();
 
-    public static ZupPackage From(Questionnaire q, JsonObject data, DateTimeOffset now)
+    public static ZupPackage From(Questionnaire q, JsonObject data, DateTimeOffset now, ConsentMetaDto? consent = null)
     {
         var p = new ZupPackage();
         var template = QuestionnaireTemplate.For(q.TemplateVersion);
@@ -47,6 +49,14 @@ internal sealed class ZupPackage
         Person("Військовий облік", "militaryRegistration", "personal", "military_registration");
         Person("Іноземні мови", "foreignLanguages", "personal", "foreign_languages");
         Person("Державні нагороди", "awards", "personal", "awards");
+        // §17 листка (шаблон v3): пільги (Protected, розшифровані лише тут) і дати ознайомлень — дата підпису анкети.
+        string? Flag(string key) => (data["consent"] as JsonObject)?[key] is JsonValue v && v.TryGetValue<bool>(out var b) ? (b ? "Так" : "Ні") : null;
+        string? AckDate(string key) => Flag(key) == "Так" && consent is not null
+            ? TimeZoneInfo.ConvertTime(consent.SignedAt, Kyiv).ToString("yyyy-MM-dd") : null;
+        p._person.Add(new Row("Є пільги", "hasBenefits", Flag("has_benefits")));
+        Person("Пільги", "benefits", "consent", "benefits");
+        p._person.Add(new Row("Ознайомлення з нормами захисту персональних даних (дата)", "ackPersonalDataOn", AckDate("ack_personal_data")));
+        p._person.Add(new Row("Ознайомлення з правилами внутрішнього трудового розпорядку (дата)", "ackInternalRulesOn", AckDate("ack_internal_rules")));
         Person("Підприємство", "enterprise", "header", "enterprise");
         Person("Підрозділ", "department", "header", "department");
         Person("Посада", "position", "header", "vacancy");
