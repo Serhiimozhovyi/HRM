@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentPlanSummaryDto, DevelopmentService } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiPageHeader, UiStatusBadge } from 'ui';
@@ -13,7 +13,7 @@ import { DevelopmentNav } from '../development-nav';
 /** «Плани розвитку» (`/development/idps`): плани людей своєї області, крім власного. */
 @Component({
   selector: 'app-plans-page',
-  imports: [DevelopmentNav, TranslocoPipe, RouterLink, KyivDatePipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, PlanCreate],
+  imports: [DevelopmentNav, TranslocoPipe, KyivDatePipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, PlanCreate],
   template: `
     <ui-page-header [title]="'devTeam.plans.title' | transloco" [subtitle]="'devTeam.plans.subtitle' | transloco">
       @if (!problem()) { <button uiButton variant="primary" type="button" (click)="creating.set(true)" data-test="plans-create">{{ 'devTeam.plans.create' | transloco }}</button> }

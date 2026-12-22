@@ -1,5 +1,4 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningTeamRowDto, LearningTeamSummaryDto } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiPageHeader } from 'ui';
@@ -17,7 +16,7 @@ const TILES = ['employees', 'inLearningPercent', 'assigned', 'inProgress', 'comp
 /** «Навчання команди» (`/development/team`): показники області, список людей, рекомендація курсу кільком одразу. */
 @Component({
   selector: 'app-team-page',
-  imports: [DevelopmentNav, TranslocoPipe, RouterLink, UiPageHeader, UiButton, UiDataTable, UiCell, UiEmptyState, PersonPanel, RecommendDrawer],
+  imports: [DevelopmentNav, TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiEmptyState, PersonPanel, RecommendDrawer],
   template: `
     <ui-page-header [title]="'devTeam.team.title' | transloco" [subtitle]="'devTeam.team.subtitle' | transloco" />
     <app-development-nav />

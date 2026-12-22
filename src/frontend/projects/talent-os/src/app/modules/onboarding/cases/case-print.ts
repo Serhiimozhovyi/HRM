@@ -37,7 +37,7 @@ import { OnboardingFeatures } from '../onboarding-features';
         <dl>
           <dt>{{ 'onboarding.print.person' | transloco }}</dt><dd>{{ c.newcomerName }}</dd>
           <dt>{{ 'onboarding.print.position' | transloco }}</dt><dd>{{ c.positionName }}, {{ c.departmentName }}</dd>
-          <dt>{{ 'onboarding.case.startDate' | transloco }}</dt><dd>{{ c.startDate ? (c.startDate | kyivDate) : ('onboarding.case.notSet' | transloco) }}@if (c.startDate && c.firstDayTime) { , {{ shortTime(c.firstDayTime) }} }</dd>
+          <dt>{{ 'onboarding.case.startDate' | transloco }}</dt><dd>{{ c.startDate ? (c.startDate | kyivDate) + (c.firstDayTime ? ', ' + shortTime(c.firstDayTime) : '') : ('onboarding.case.notSet' | transloco) }}</dd>
           @if (c.workAddress) { <dt>{{ 'onboarding.case.address' | transloco }}</dt><dd>{{ c.workAddress }}</dd> }
           @if (c.meetBy) { <dt>{{ 'onboarding.case.meetBy' | transloco }}</dt><dd>{{ c.meetBy }}</dd> }
           @if (c.managerName) { <dt>{{ 'onboarding.case.manager' | transloco }}</dt><dd>{{ c.managerName }}</dd> }
@@ -76,7 +76,7 @@ import { OnboardingFeatures } from '../onboarding-features';
         <section class="signs" data-test="print-signs">
           <p>{{ 'onboarding.print.agreed' | transloco }}</p>
           @for (s of signers(); track s.role) {
-            <div class="signer"><span>{{ s.role }}@if (s.name) { : {{ s.name }} }</span><span class="line">{{ 'onboarding.print.signLine' | transloco }}</span><span class="line">{{ 'onboarding.print.dateLine' | transloco }}</span></div>
+            <div class="signer"><span>{{ s.name ? s.role + ': ' + s.name : s.role }}</span><span class="line">{{ 'onboarding.print.signLine' | transloco }}</span><span class="line">{{ 'onboarding.print.dateLine' | transloco }}</span></div>
           }
         </section>
       </article>
