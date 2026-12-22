@@ -82,7 +82,7 @@ public sealed class ReportsModule : ModuleBase
         new(ReportsSettingKeys.AlertTurnoverMinHeadcount, "Алерти: найменша середня чисельність підрозділу для turnover-above-avg", SettingValueType.Int, "10", 1, 100000),
         new(ReportsSettingKeys.AlertPayrollOverPct, "Алерти: на скільки % ФОП підрозділу за місяць вищий за бюджет, щоб сповістити (0 — будь-яке перевищення)", SettingValueType.Int, "0", 0, 1000,
             Permission: SettingDefinition.HrPolicyPermission),
-        new(ReportsSettingKeys.AlertDepartmentDepth, "Алерти: глибина підрозділів для turnover-above-avg і payroll-over-budget (від кореня підприємства)", SettingValueType.Int, "2", 1, 20),
+        new(ReportsSettingKeys.AlertDepartmentDepth, "Алерти: скільки рівнів підрозділів перевіряти на високу плинність і перевищення ФОП (від кореня підприємства)", SettingValueType.Int, "2", 1, 20),
         new(ReportsSettingKeys.AlertDisabled, "Алерти: вимкнені правила (коди через кому)", SettingValueType.Text, "", MaxLength: 200),
         new(ReportsSettingKeys.AlertFixDays, "Алерти: строк реакції у вхідних, днів від першої появи", SettingValueType.Int, "14", 1, 365)
     ];

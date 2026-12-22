@@ -257,7 +257,7 @@ internal sealed class GetSecuritySectionHandler(
 public sealed record CorrectSectionCommand(Guid Id, string SectionId, JsonElement Data) : ICommand<QuestionnaireContentDto>;
 
 internal sealed class CorrectSectionHandler(
-    PortalDbContext db, QuestionnaireAccess access, IFieldProtector protector, IFileStore files, ICurrentUser user, TimeProvider time)
+    PortalDbContext db, QuestionnaireAccess access, IFieldProtector protector, IFileStore files, ICurrentUser user, IAccessLog accessLog, TimeProvider time)
     : ICommandHandler<CorrectSectionCommand, QuestionnaireContentDto>
 {
     public async Task<QuestionnaireContentDto> Handle(CorrectSectionCommand command, CancellationToken ct)
@@ -279,6 +279,8 @@ internal sealed class CorrectSectionHandler(
             QuestionnaireData.Reveal(QuestionnaireTemplate.For(questionnaire.TemplateVersion), stored, protector, questionnaire.Id), strict: true);
         if (!result.IsValid) throw PublicRules.Invalid(result.Issues);
 
+        // Відповідь містить усю анкету, тож це теж перегляд: запис до змін, без журналу 503.
+        await accessLog.Record("Questionnaire", questionnaire.Id, AccessActions.View, ct);
         var changed = QuestionnaireData.ChangedPaths(section.Id, before, result.Data);
         if (changed.Count == 0) return await questionnaire.Content(db, files, protector, seesSecurity, ct);
 
