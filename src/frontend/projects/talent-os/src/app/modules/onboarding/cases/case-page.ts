@@ -79,7 +79,7 @@ type Tab = 'plan' | 'welcome' | 'probation' | 'history';
           <h2>{{ 'onboarding.case.details' | transloco }}</h2>
           <dl data-test="details">
             <dt>{{ 'onboarding.case.startDate' | transloco }}</dt>
-            <dd>@if (c.startDate) { <span class="ui-mono">{{ c.startDate | kyivDate }}</span>@if (c.firstDayTime) { , {{ shortTime(c.firstDayTime) }} } } @else { <span class="ui-mute">{{ 'onboarding.case.notSet' | transloco }}</span> }</dd>
+            <dd>@if (c.startDate) { <span class="ui-mono">{{ c.startDate | kyivDate }}</span>@if (c.firstDayTime) {{{ ', ' + shortTime(c.firstDayTime) }}} } @else { <span class="ui-mute">{{ 'onboarding.case.notSet' | transloco }}</span> }</dd>
             <dt>{{ 'onboarding.case.address' | transloco }}</dt><dd>{{ c.workAddress || '—' }}</dd>
             <dt>{{ 'onboarding.case.meetBy' | transloco }}</dt><dd>{{ c.meetBy || '—' }}</dd>
             <dt>{{ 'onboarding.case.probationEnd' | transloco }}</dt><dd class="ui-mono">{{ c.probationEndDate ? (c.probationEndDate | kyivDate) : '—' }}</dd>

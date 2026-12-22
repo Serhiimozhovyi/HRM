@@ -50,7 +50,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
       <div class="actions row" data-test="request-actions" [attr.aria-describedby]="conflict() ? 'request-conflict' : null">
         @if (c.actions.canSubmit) { <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="submit()" data-test="act-submit">{{ 'hrRequests.actions.submit' | transloco }}</button> }
         @if (c.actions.canEdit) { <a uiButton [routerLink]="['/hr-requests', c.id, 'edit']" data-test="act-edit">{{ 'hrRequests.actions.edit' | transloco }}</a> }
-        @if (c.actions.canClaim) { <button uiButton [variant]="c.actions.canDecide ? 'secondary' : 'primary'" type="button" [disabled]="busy()" (click)="claim()" data-test="act-claim">{{ 'hrRequests.actions.claim' | transloco }}</button> }
+        @if (c.actions.canClaim) { <button uiButton [variant]="c.actions.canDecide || c.actions.canDone ? 'secondary' : 'primary'" type="button" [disabled]="busy()" (click)="claim()" data-test="act-claim">{{ 'hrRequests.actions.claim' | transloco }}</button> }
         @if (c.actions.canDecide) {
           <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="dialog.set('approve')" data-test="act-approve">{{ 'hrRequests.actions.approve' | transloco }}</button>
           <button uiButton variant="danger" type="button" [disabled]="busy()" (click)="dialog.set('reject')" data-test="act-reject">{{ 'hrRequests.actions.reject' | transloco }}</button>

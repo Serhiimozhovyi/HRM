@@ -803,6 +803,8 @@ internal static class LocalSeeder
                      ("Новачок Вигаданий", today.AddDays(-10), "newcomer@talent-os.local", true)
                  })
         {
+            // Сід іде для двох підрозділів. Друга справа з тією самою поштою зробила б автоприв'язку неоднозначною, і новачок не побачив би плану.
+            if (workEmail is not null && await db.Cases.AnyAsync(x => x.WorkEmail == workEmail, ct)) continue;
             var c = OnboardingCase.Create(CaseSources.Manual, null, null, null, fullName, null, department, departmentName, null, null,
                 AgronomistTemplate, manager, template.Id, false);
             c.SetMentor(mentor);

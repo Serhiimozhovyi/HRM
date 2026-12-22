@@ -61,6 +61,9 @@ updated: 2026-12-09
 - Recruiting публікує `ApplicationStageChanged` з `ToStage = hired`, `ManagerUserId` (автор заявки на підбір),
   `DepartmentId`, `VacancyTitle` (`Modules/Recruiting/Hrm.Modules.Recruiting.Contracts/RecruitingContracts.cs:19`).
   Сутності оферу й дати виходу немає: дата виходу в системі не зберігається ніде.
+  _Оновлено 2026-12-22:_ офер уже є. Якщо кандидат його прийняв, справа одразу отримує дату виходу й кінець
+  випробувального терміну з оферу (`IAcceptedOfferDirectory`), контрольні точки плануються від неї; кадровик може змінити.
+  Без оферу або з датою поза дозволеним проміжком дату, як і раніше, вводить кадровик.
 - `ApplicationRef` (`RecruitingContracts.cs:83`) не має штатної одиниці; вона є в `recruit.requisition.staffing_unit_id`
   (`Domain/Requisition.cs:12`). `StaffingUnitInfo` в Org (`OrgContracts.cs:5`) не має `PositionId`.
 - `ICandidateContactDirectory` віддає ПІБ і email кандидата (`RecruitingContracts.cs:41`).

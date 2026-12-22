@@ -261,7 +261,7 @@ interface Draft {
     .actions { display: flex; gap: var(--space-2, 8px); margin-top: var(--space-2, 8px); }
     .hits { list-style: none; margin: 0; padding: 0; }
     .hits button { border: 0; background: none; padding: 4px 0; cursor: pointer; font: inherit; text-align: left; }
-    .tree { display: flex; flex-direction: column; max-height: 220px; overflow: auto; border: 1px solid var(--ui-line); padding: 8px; margin: 0 0 8px; }
+    .tree { flex: none; display: flex; flex-direction: column; max-height: 220px; overflow: auto; border: 1px solid var(--ui-line); padding: 8px; margin: 0 0 8px; }
     .facts { display: grid; grid-template-columns: 180px 1fr; gap: 4px 12px; }
     .grid { width: 100%; border-collapse: collapse; }
     .grid td, .grid th { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--ui-line); }

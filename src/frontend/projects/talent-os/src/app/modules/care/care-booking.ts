@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal, ElementRef, Injector, afterNextRender } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { ConsentDto, FreeSlotDto, PsychologyService, PublicStaffDto } from 'api';
@@ -93,7 +93,7 @@ const OTHERS_LIMIT = 8;
                     <h3>{{ d.label }}</h3>
                     <div class="row">
                       @for (sl of d.slots; track sl.id) {
-                        <button type="button" class="slot" [class.on]="slotId() === sl.id" (click)="slotId.set(sl.id)" data-test="slot-option">{{ hm(sl.startsAt) }}</button>
+                        <button type="button" class="slot" [class.on]="slotId() === sl.id" (click)="pickSlot(sl.id)" data-test="slot-option">{{ hm(sl.startsAt) }}</button>
                       }
                     </div>
                   </div>
@@ -102,6 +102,7 @@ const OTHERS_LIMIT = 8;
             }
 
             @if (slotId()) {
+              <span class="next" aria-hidden="true"></span>
               @if (!rescheduleId()) {
                 <section class="card" data-test="step-request">
                   <h2>4. {{ 'care.booking.stepRequest' | transloco }}</h2>
@@ -154,6 +155,8 @@ export class CareBooking implements OnInit {
   protected readonly unavailable = signal(false);
   protected readonly staffId = signal<string | null>(null);
   protected readonly format = signal<string | null>(null);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly injector = inject(Injector);
   protected readonly slots = signal<FreeSlotDto[]>([]);
   protected readonly slotId = signal<string | null>(null);
   protected readonly request = signal('');
@@ -197,6 +200,12 @@ export class CareBooking implements OnInit {
       error: () => undefined,
     });
     if (!reschedule) this.api.getPsychConsent().subscribe({ next: (c) => this.consent.set(c), error: () => undefined });
+  }
+
+  /** Наступний крок з'являється під списком часу, часто за краєм екрана — прокручуємо до нього. */
+  protected pickSlot(id: string): void {
+    this.slotId.set(id);
+    afterNextRender(() => this.host.querySelector('.next')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), { injector: this.injector });
   }
 
   protected pickStaff(s: PublicStaffDto): void {
