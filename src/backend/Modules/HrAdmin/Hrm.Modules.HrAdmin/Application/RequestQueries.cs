@@ -36,7 +36,7 @@ internal sealed class RequestViews(
 
         var fileRows = await db.Files.AsNoTracking().Where(f => f.RequestId == r.Id).OrderBy(f => f.AddedAt).ToListAsync(ct);
         var described = (await files.Describe(fileRows.Select(f => f.FileId).ToList(), ct)).ToDictionary(f => f.Id);
-        var events = await db.Events.AsNoTracking().Where(e => e.RequestId == r.Id).OrderBy(e => e.At).ThenBy(e => e.Id).ToListAsync(ct);
+        var events = await db.Events.AsNoTracking().Where(e => e.RequestId == r.Id).OrderBy(e => e.At).ThenBy(e => e.Kind == RequestEventKinds.Done).ThenBy(e => e.Id).ToListAsync(ct);
         var commentRows = isInitiator || isHr
             ? await db.Comments.AsNoTracking().Where(c => c.RequestId == r.Id && (isHr || !c.Internal)).OrderBy(c => c.CreatedAt).ThenBy(c => c.Id).ToListAsync(ct)
             : [];

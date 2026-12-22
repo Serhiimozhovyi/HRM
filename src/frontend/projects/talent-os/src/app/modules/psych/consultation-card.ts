@@ -88,9 +88,9 @@ const MAX_TOPICS = 5;
                 <legend>{{ 'psych.card.topics' | transloco }}</legend>
                 <p class="ui-mute small" data-test="topics-hint">{{ 'psych.card.topicsHint' | transloco: { max: maxTopics, count: selected().length } }}</p>
                 @for (t of topicOptions(); track t.code) {
-                  <label class="row small"><input type="checkbox" [checked]="selected().includes(t.code)" [disabled]="selected().length >= maxTopics && !selected().includes(t.code)"
+                  <label class="topic small"><input type="checkbox" [checked]="selected().includes(t.code)" [disabled]="selected().length >= maxTopics && !selected().includes(t.code)"
                     (change)="toggleTopic(t.code, $any($event.target).checked)" [attr.data-test]="'topic-' + t.code" />
-                    {{ t.title }} @if (!t.active) { <span class="ui-mute">({{ 'psych.card.topicInactive' | transloco }})</span> }</label>
+                    <span>{{ t.title }} @if (!t.active) { <span class="ui-mute">({{ 'psych.card.topicInactive' | transloco }})</span> }</span></label>
                 }
               </fieldset>
             } @else {
@@ -167,6 +167,7 @@ const MAX_TOPICS = 5;
     }
   `,
   styles: `${PSYCH_STYLES} .pre { white-space: pre-wrap; }
+    .topic { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 8px; } .topic input { margin: 2px 0 0; }
     .topics { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
     .topics legend { padding: 0; font-weight: 600; } .topics p { grid-column: 1 / -1; margin: 0; }`,
   changeDetection: ChangeDetectionStrategy.OnPush,

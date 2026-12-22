@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, sign
 import { TranslocoPipe } from '@jsverse/transloco';
 import { ExitInterviewStatusDto, ExitReasonDto, FormDto, OffboardingService } from 'api';
 import { UiButton, UiDialog, UiFormField } from 'ui';
-import { trimOrNull } from '../../common';
+import { asksComment, trimOrNull } from '../../common';
 import { ExitForm, cleanAnswers, missingAnswers } from '../exit-form';
 import { EXIT_FORM_MANAGER } from '../offboarding-common';
 
@@ -25,9 +25,11 @@ import { EXIT_FORM_MANAGER } from '../offboarding-common';
       }
       @if (form(); as f) {
         <app-exit-form [form]="f" [reasons]="reasons()" [(answers)]="answers" [invalid]="invalid()" />
+        @if (!asksComment(f)) {
         <ui-form-field #cm [label]="'offboarding.interview.comment' | transloco">
           <textarea [id]="cm.controlId" rows="2" maxlength="2000" (input)="comment.set($any($event.target).value)" data-test="interview-comment"></textarea>
         </ui-form-field>
+        }
       } @else if (failed()) {
         <p class="ui-mute">{{ 'offboarding.interview.loadFailed' | transloco }}</p>
       }
@@ -48,6 +50,7 @@ export class ExitInterviewDialog implements OnInit {
   readonly closed = output<void>();
 
   private readonly api = inject(OffboardingService);
+  protected readonly asksComment = asksComment;
   protected readonly managerCode = EXIT_FORM_MANAGER;
   protected readonly form = signal<FormDto | null>(null);
   protected readonly failed = signal(false);
