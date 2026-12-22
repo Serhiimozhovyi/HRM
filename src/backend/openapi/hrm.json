@@ -39530,6 +39530,9 @@
           "documentRequired": {
             "type": "boolean"
           },
+          "documentMissing": {
+            "type": "boolean"
+          },
           "lastDay": {
             "type": [
               "null",
