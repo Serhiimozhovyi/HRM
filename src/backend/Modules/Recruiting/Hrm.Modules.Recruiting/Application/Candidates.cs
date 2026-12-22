@@ -55,7 +55,7 @@ internal sealed class CandidateViews(RecruitingDbContext db, IFileStore files, I
             await Reserve(c.Id, ct), c.ReserveSince, ReserveRules.Days(c.ReserveSince, now));
     }
 
-    /// <summary>Історія резерву без кількості завершених наймів: серед них можуть бути найми поза областю читача.</summary>
+    /// <summary>Історія резерву без кількості завершених наймів: серед них можуть бути найми поза областю читача. Причину бачить лише той, хто веде резерв.</summary>
     private async Task<IReadOnlyList<ReserveEventDto>> Reserve(Guid candidateId, CancellationToken ct)
     {
         var entries = await db.ReserveEntries.AsNoTracking().Where(e => e.CandidateId == candidateId)
@@ -63,7 +63,8 @@ internal sealed class CandidateViews(RecruitingDbContext db, IFileStore files, I
         if (entries.Count == 0) return [];
         var names = (await access.GetUsers(entries.Where(e => e.CreatedBy is not null).Select(e => e.CreatedBy!.Value).Distinct().ToList(), ct))
             .ToDictionary(u => u.UserId, u => u.Name);
-        return entries.Select(e => new ReserveEventDto(e.Action, e.CreatedAt, e.CreatedBy is { } by ? names.GetValueOrDefault(by) : null, e.Reason)).ToList();
+        return entries.Select(e => new ReserveEventDto(e.Action, e.CreatedAt, e.CreatedBy is { } by ? names.GetValueOrDefault(by) : null,
+            user.Has(RecruitingPermissions.CandidateWrite) ? e.Reason : null)).ToList();
     }
 }
 

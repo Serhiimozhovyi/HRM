@@ -14,11 +14,11 @@ const offer = (o: Partial<OfferDto> = {}): OfferDto => ({
 });
 
 const step = (o: Partial<OfferStepDto> = {}): OfferStepDto => ({
-  id: 's1', offerId: 'o1', kind: 'salary', status: 'pending', decidedByName: null, decidedAt: null, comment: null, canDecide: false, ...o,
+  id: 's1', offerId: 'o1', kind: 'salary', status: 'pending', decidedByName: null, decidedAt: null, comment: null, canDecide: false, bySalaryAuthor: false, ...o,
 });
 
 const view = (o: Partial<OfferViewDto> = {}): OfferViewDto => ({
-  current: offer(), versions: [offer()], steps: [], canEdit: true, canSubmit: true, canSend: false, canRespond: false, canCancel: true, salaryVisible: false, defaultPositionName: 'Менеджер з продажу', departmentName: 'Схід', letterStatus: null, ...o,
+  current: offer(), versions: [offer()], steps: [], canEdit: true, canSubmit: true, canSend: false, canRespond: false, canCancel: true, salaryVisible: false, defaultPositionName: 'Менеджер з продажу', departmentName: 'Схід', letterStatus: null, canSetSalary: false, awaitsSalary: false, salaryAuthor: null, ...o,
 });
 
 function render(v: OfferViewDto | 'missing', save = vi.fn(() => of(offer())), hasEmail = true) {
@@ -29,14 +29,15 @@ function render(v: OfferViewDto | 'missing', save = vi.fn(() => of(offer())), ha
   const sendOffer = vi.fn(() => of(offer({ status: 'sent' })));
   const respondOffer = vi.fn(() => of(offer({ status: 'accepted' })));
   const cancelOffer = vi.fn(() => of(offer({ status: 'cancelled' })));
+  const setOfferSalary = vi.fn(() => of(offer()));
   TestBed.configureTestingModule({
     providers: [provideTestI18n(), provideFakeAuth(['recruiting.offer.read', 'recruiting.offer.write']),
-      { provide: RecruitingService, useValue: { getOffer, saveOffer: save, submitOffer, decideOffer, cancelOffer, previewOfferLetter, sendOffer, respondOffer } }],
+      { provide: RecruitingService, useValue: { getOffer, saveOffer: save, submitOffer, decideOffer, cancelOffer, previewOfferLetter, sendOffer, respondOffer, setOfferSalary } }],
   });
   const f = TestBed.createComponent(OfferBlock);
   f.componentRef.setInput('applicationId', 'app1');
   f.detectChanges();
-  return { f, el: f.nativeElement as HTMLElement, save, getOffer, submitOffer, decideOffer, cancelOffer, sendOffer, respondOffer };
+  return { f, el: f.nativeElement as HTMLElement, save, getOffer, submitOffer, decideOffer, cancelOffer, sendOffer, respondOffer, setOfferSalary };
 }
 
 describe('OfferBlock (офер, PR 1)', () => {
@@ -51,10 +52,11 @@ describe('OfferBlock (офер, PR 1)', () => {
   });
 
   it('неповну чернетку не подати: названо, чого бракує, і хто вносить оклад', () => {
-    const { el } = render(view({ current: offer({ salaryFilled: false, respondBy: null }) }));
+    const { el } = render(view({ current: offer({ salaryFilled: false, respondBy: null }), awaitsSalary: true }));
     expect((el.querySelector('[data-test="offer-submit"]') as HTMLButtonElement).disabled).toBe(true);
     expect(el.querySelector('[data-test="offer-missing-fields"]')!.textContent).toContain('оклад, строк відповіді кандидата');
-    expect(el.textContent).toContain('Оклад вносить HR-адміністратор');
+    expect(el.textContent).toContain('Оклад вносить C&B');
+    expect(el.querySelector('[data-test="offer-awaits-salary"]')!.textContent).toContain('Чекає окладу від C&B');
   });
 
   it('після зміни етапу найму офер перечитується', () => {
@@ -165,7 +167,30 @@ describe('OfferBlock (офер, PR 1)', () => {
     expect(no.disabled).toBe(true);
     const box = $(el, 'offer-answer-reason') as HTMLTextAreaElement;
     box.value = 'Інша пропозиція'; box.dispatchEvent(new Event('input')); f.detectChanges();
+    const kind = $(el, 'offer-answer-kind') as HTMLSelectElement;
+    kind.value = 'other_offer'; kind.dispatchEvent(new Event('change')); f.detectChanges();
     no.click();
-    expect(respondOffer).toHaveBeenCalledWith({ id: 'app1', body: { accepted: false, reason: 'Інша пропозиція', rowVersion: 7 } });
+    expect(respondOffer).toHaveBeenCalledWith({ id: 'app1', body: { accepted: false, reason: 'Інша пропозиція', reasonKind: 'other_offer', rowVersion: 7 } });
+  });
+
+  it('C&B вносить лише оклад: інших полів немає, сума йде окремим запитом (Q-340)', () => {
+    const { f, el, save, setOfferSalary } = render(view({ canEdit: false, canSubmit: false, canCancel: false, canSetSalary: true, awaitsSalary: true, salaryVisible: true,
+      current: offer({ salaryVisible: true, salaryFilled: false }) }));
+    expect(el.querySelectorAll('input, textarea, select').length).toBe(1);
+    const button = $(el, 'offer-salary-save') as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    const box = $(el, 'offer-only-salary') as HTMLInputElement;
+    box.value = '45000'; box.dispatchEvent(new Event('input')); f.detectChanges();
+    button.click();
+    expect(setOfferSalary).toHaveBeenCalledWith({ id: 'app1', body: { salaryAmount: 45000, rowVersion: 7 } });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('історія показує, хто вніс оклад і що погодив його той самий C&B; суми рекрутер не бачить', () => {
+    const { el } = render(view({ canEdit: false, current: offer({ status: 'approved' }), salaryAuthor: { name: 'Марія C&B', at: '2026-12-22T10:00:00Z' },
+      steps: [step({ status: 'approved', bySalaryAuthor: true, decidedByName: 'Марія C&B', decidedAt: '2026-12-22T11:00:00Z' })] }));
+    expect($(el, 'offer-salary-author')!.textContent).toContain('Марія C&B');
+    expect($(el, 'offer-step-self')).not.toBeNull();
+    expect($(el, 'offer-salary-text')!.textContent).toContain('прихований');
   });
 });

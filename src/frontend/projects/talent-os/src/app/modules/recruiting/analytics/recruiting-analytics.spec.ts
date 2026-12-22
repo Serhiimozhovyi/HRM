@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { RecruitingAnalyticsDto, RecruitingService } from 'api';
+import { OffersReportDto, RecruitingAnalyticsDto, RecruitingService } from 'api';
 import { Observable, of, throwError } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../../testing/test-providers';
 import { toCsv } from '../../../core/csv';
@@ -21,10 +21,16 @@ const data: RecruitingAnalyticsDto = {
   departments: [{ id: 'd1', name: 'Полтава' }, { id: 'd2', name: 'Харків' }], vacancyOptions: [{ id: 'v1', name: 'Агроном' }], recruiterOptions: [{ id: 'u1', name: 'Олена Рекрутер' }],
 };
 
-function render(get: () => Observable<RecruitingAnalyticsDto>) {
+const row = { submitted: 6, inProgress: 0, waiting: 1, accepted: 3, declined: 2, expired: 0, stopped: 0, acceptedShare: 60, avgDaysToAnswer: 4.5, tooFew: false };
+const offers: OffersReportDto = {
+  from: '2026-10-01', to: '2026-12-22', minGroup: 5, total: row, reasons: [], reasonsHidden: true, departments: [{ id: 'd1', name: 'Полтава' }],
+  byDepartment: [{ id: 'd1', name: 'Полтава', row: { ...row, submitted: 2, acceptedShare: null, avgDaysToAnswer: null, tooFew: true } }],
+};
+
+function render(get: () => Observable<RecruitingAnalyticsDto>, perms = ['recruiting.candidate.read'], getOffersReport = vi.fn((): Observable<OffersReportDto> => of(offers))) {
   const getRecruitingAnalytics = vi.fn(get);
-  TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestI18n(), provideFakeAuth(['recruiting.candidate.read']),
-    { provide: RecruitingService, useValue: { getRecruitingAnalytics } }] });
+  TestBed.configureTestingModule({ providers: [provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
+    { provide: RecruitingService, useValue: { getRecruitingAnalytics, getOffersReport } }] });
   const f = TestBed.createComponent(RecruitingAnalyticsPage);
   f.detectChanges();
   return { f, el: f.nativeElement as HTMLElement, getRecruitingAnalytics };
@@ -52,6 +58,24 @@ describe('RecruitingAnalyticsPage', () => {
     f.detectChanges();
     expect(getRecruitingAnalytics).toHaveBeenCalledTimes(3);
     expect(el.querySelector('[data-test="preset-30"]')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('вкладка «Офери»: лише з правом на офер; малі групи без часток (Q-342)', () => {
+    const perms = ['recruiting.candidate.read', 'recruiting.offer.read'];
+    expect(render(() => of(data)).el.querySelector('[data-test="tab-offers"]')).toBeNull();
+    TestBed.resetTestingModule();
+    const a = render(() => of(data), perms);
+    a.el.querySelector<HTMLElement>('[data-test="tab-offers"]')!.click();
+    a.f.detectChanges();
+    expect(a.el.querySelector('[data-test="offers-tiles"]')!.textContent).toContain('60 %');
+    expect(a.el.querySelector('[data-test="offers-reasons-hidden"]')!.textContent).toContain('5');
+    expect(a.el.querySelector('[data-test="offers-departments"] tbody')!.textContent).toContain('мало даних');
+    expect(a.el.querySelector('[data-test="funnel"]')).toBeNull();
+    TestBed.resetTestingModule();
+    const b = render(() => of(data), perms, vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 }))));
+    b.el.querySelector<HTMLElement>('[data-test="tab-offers"]')!.click();
+    b.f.detectChanges();
+    expect(b.el.querySelector('[data-test="offers-off"]')).not.toBeNull();
   });
 
   it('помилка не лишає старих чисел', () => {

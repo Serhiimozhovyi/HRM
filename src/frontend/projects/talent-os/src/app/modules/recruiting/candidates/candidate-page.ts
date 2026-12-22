@@ -12,14 +12,16 @@ import { ProfileCard } from '../ai/profile-card';
 import { ResumeParsePanel } from '../ai/resume-parse-panel';
 import { SlaBadge } from '../sla';
 import { ContactsDialog } from './contacts-dialog';
+import { FormerEmployeeNote } from './former-employee-note';
 import { MergeDialog } from './merge-dialog';
+import { ReserveCard } from './reserve-card';
 import { ToVacancyDialog } from './to-vacancy-dialog';
 
 @Component({
   selector: 'app-candidate-page',
   imports: [
     RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiIcon, UiStatusBadge, HasPermissionDirective, KyivDatePipe, SlaBadge,
-    MergeDialog, ContactsDialog, ToVacancyDialog, ProfileCard, ResumeParsePanel,
+    MergeDialog, ContactsDialog, ToVacancyDialog, ProfileCard, ResumeParsePanel, FormerEmployeeNote, ReserveCard,
   ],
   template: `
     @if (candidate(); as c) {
@@ -35,6 +37,8 @@ import { ToVacancyDialog } from './to-vacancy-dialog';
           </button>
         }
       </ui-page-header>
+
+      @if (!c.mergedIntoId) { <app-former-employee-note [candidateId]="c.id" /> }
 
       <div class="grid">
         <section class="card">
@@ -91,6 +95,8 @@ import { ToVacancyDialog } from './to-vacancy-dialog';
         }
 
         <app-profile-card class="wide" [candidateId]="c.id" [version]="profileVersion()" />
+
+        <app-reserve-card class="wide" [candidate]="c" (changed)="load()" />
 
         <section class="card wide">
           <h2>{{ 'candidates.applications' | transloco }}</h2>
@@ -186,7 +192,7 @@ export class CandidatePage implements OnInit {
     this.toast.success(this.i18n.translate('ai.resume.applied'));
   }
 
-  private load(): void { this.api.getCandidate({ id: this.id() }).subscribe((c) => this.candidate.set(c)); }
+  protected load(): void { this.api.getCandidate({ id: this.id() }).subscribe((c) => this.candidate.set(c)); }
 
   /** Завантаження файлу: `GET /api/v1/files/{id}` → Blob → збереження через тимчасове посилання. */
   protected download(f: CandidateFileDto): void {

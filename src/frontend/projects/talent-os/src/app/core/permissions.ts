@@ -16,6 +16,7 @@ export const PERMISSIONS = {
   decisionWrite: 'recruiting.decision.write',
   offerRead: 'recruiting.offer.read',
   offerWrite: 'recruiting.offer.write',
+  offerSalary: 'recruiting.offer.salary',
   offerApproveSalary: 'recruiting.offer.approve_salary',
   offerApproveHrbp: 'recruiting.offer.approve_hrbp',
   publicationWrite: 'recruiting.publication.write',

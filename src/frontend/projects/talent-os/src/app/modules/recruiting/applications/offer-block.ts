@@ -1,12 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { OfferDto, OfferLetterPreviewDto, OfferStepDto, OfferViewDto, RecruitingService } from 'api';
 import { Observable } from 'rxjs';
 import { UiButton, UiDateInput, UiFormField, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { quiet } from '../../psych/psych-common';
+
+/** Види причин відмови кандидата (сервер приймає лише їх). */
+const DECLINE_KINDS = ['salary', 'other_offer', 'counter_offer', 'conditions', 'location', 'other'] as const;
 
 /**
  * Блок «Офер» у карті найму й на сторінці погоджувача (TDD offer-approval): чернетка умов з версіями, подання й паралельні кроки погодження,
@@ -24,6 +27,7 @@ import { quiet } from '../../psych/psych-common';
           <h2 id="offer-h">{{ 'hiring.offer.title' | transloco }}</h2>
           @if (v.current; as cur) {
             <ui-status-badge [tone]="tone(cur.status)" data-test="offer-status">{{ 'hiring.offer.status.' + cur.status | transloco }}</ui-status-badge>
+            @if (v.awaitsSalary) { <ui-status-badge tone="warn" data-test="offer-awaits-salary">{{ 'hiring.offer.awaitsSalary' | transloco }}</ui-status-badge> }
             <span class="chip" data-test="offer-version">{{ 'hiring.offer.version' | transloco: { n: +cur.version } }}</span>
           }
         </header>
@@ -81,6 +85,19 @@ import { quiet } from '../../psych/psych-common';
           </dl>
         }
 
+        @if (v.canSetSalary && !v.canEdit) {
+          <form class="decision" (submit)="$event.preventDefault(); saveSalary(v)" novalidate data-test="offer-salary-form">
+            <h3>{{ 'hiring.offer.salaryOnly.title' | transloco }}</h3>
+            <ui-form-field #so class="short" [label]="'hiring.offer.salary' | transloco" [hint]="'hiring.offer.salaryOnly.hint' | transloco">
+              <input [id]="so.controlId" type="number" min="1" step="0.01" [formControl]="onlySalary" data-test="offer-only-salary" />
+            </ui-form-field>
+            <div class="row"><button uiButton variant="primary" type="submit" [disabled]="busy() || onlySalary.invalid || onlySalary.pristine" data-test="offer-salary-save">{{ 'hiring.offer.salaryOnly.save' | transloco }}</button></div>
+          </form>
+        }
+        @if (v.salaryAuthor; as sa) {
+          <p class="ui-mute" data-test="offer-salary-author">{{ 'hiring.offer.salaryAuthor' | transloco: { name: sa.name ?? '—', at: (sa.at | kyivDate: true) } }}</p>
+        }
+
         @if (steps().length) {
           <div class="steps" data-test="offer-steps">
             <h3>{{ 'hiring.offer.steps.title' | transloco }}</h3>
@@ -90,6 +107,7 @@ import { quiet } from '../../psych/psych-common';
                   <span>{{ 'hiring.offer.steps.kind.' + s.kind | transloco }}</span>
                   <ui-status-badge [tone]="stepTone(s.status)">{{ 'hiring.offer.steps.status.' + s.status | transloco }}</ui-status-badge>
                   @if (s.decidedAt) { <span class="ui-mute">{{ s.decidedByName ?? '—' }}, {{ s.decidedAt | kyivDate: true }}</span> }
+                  @if (s.bySalaryAuthor) { <span class="ui-mute" data-test="offer-step-self">{{ 'hiring.offer.steps.bySalaryAuthor' | transloco }}</span> }
                   @if (s.comment) { <q data-test="offer-step-comment">{{ s.comment }}</q> }
                 </li>
               }
@@ -149,6 +167,12 @@ import { quiet } from '../../psych/psych-common';
           <div class="decision" data-test="offer-answer">
             <h3>{{ (answered(v) ? 'hiring.offer.answer.fix' : 'hiring.offer.answer.title') | transloco }}</h3>
             @if (v.current?.status !== 'declined') {
+            <ui-form-field #dk class="short" [label]="'hiring.offer.answer.kind' | transloco">
+              <select #kind [id]="dk.controlId" (change)="declineKind.set(kind.value)" data-test="offer-answer-kind">
+                <option value="" [selected]="!declineKind()">{{ 'hiring.offer.answer.kindNone' | transloco }}</option>
+                @for (k of declineKinds; track k) { <option [value]="k" [selected]="declineKind() === k">{{ 'hiring.offer.answer.kinds.' + k | transloco }}</option> }
+              </select>
+            </ui-form-field>
             <ui-form-field #dr [label]="'hiring.offer.answer.reason' | transloco">
               <textarea #why [id]="dr.controlId" rows="2" maxlength="1000" [value]="reason()" (input)="reason.set(why.value)" data-test="offer-answer-reason"></textarea>
             </ui-form-field>
@@ -199,6 +223,7 @@ import { quiet } from '../../psych/psych-common';
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
     .grid .wide { grid-column: 1 / -1; }
+    .short { max-width: 320px; }
     .chip { font-size: 11px; background: var(--ui-bg-3); border-radius: 999px; padding: 1px 8px; }
     dt { color: var(--ui-fg-2); font-size: 12px; }
     dd { margin: 0; }
@@ -228,6 +253,11 @@ export class OfferBlock {
   protected readonly confirming = signal(false);
   protected readonly letter = signal<OfferLetterPreviewDto | null>(null);
   protected readonly reason = signal('');
+  /** Вид причини відмови для звіту «Офери»; не обов'язковий: пояснення словами обов'язкове й без нього. */
+  protected readonly declineKinds = DECLINE_KINDS;
+  protected readonly declineKind = signal('');
+  /** C&B вносить лише оклад: решти полів чернетки тут немає (Q-340). */
+  protected readonly onlySalary = new FormControl<number | null>(null, [Validators.required, Validators.min(0.01)]);
   private readonly comments = signal<Record<string, string>>({});
   /** Кроки чинної версії; після повернення лишаються видимими разом із коментарем, доки не створено нову чернетку. */
   protected readonly steps = computed(() => this.stepsOf(this.view()?.current?.id));
@@ -312,6 +342,12 @@ export class OfferBlock {
     });
   }
 
+  protected saveSalary(v: OfferViewDto): void {
+    if (this.busy() || this.onlySalary.invalid) return;
+    this.run(this.api.setOfferSalary({ id: this.applicationId(), body: { salaryAmount: Number(this.onlySalary.value), rowVersion: Number(v.current!.rowVersion) } }),
+      'hiring.offer.salaryOnly.saved');
+  }
+
   protected submit(v: OfferViewDto): void {
     this.run(this.api.submitOffer({ id: this.applicationId(), body: { rowVersion: Number(v.current!.rowVersion) } }), 'hiring.offer.submitted');
   }
@@ -339,7 +375,7 @@ export class OfferBlock {
   }
 
   protected respond(v: OfferViewDto, accepted: boolean): void {
-    this.run(this.api.respondOffer({ id: this.applicationId(), body: { accepted, reason: accepted ? null : this.reason().trim(), rowVersion: Number(v.current!.rowVersion) } }),
+    this.run(this.api.respondOffer({ id: this.applicationId(), body: { accepted, reason: accepted ? null : this.reason().trim(), reasonKind: accepted ? null : this.declineKind() || null, rowVersion: Number(v.current!.rowVersion) } }),
       'hiring.offer.answer.saved');
   }
 
@@ -360,7 +396,9 @@ export class OfferBlock {
     this.view.set(v);
     this.letter.set(null);
     this.reason.set('');
+    this.declineKind.set('');
     const cur = v.current;
+    this.onlySalary.reset(cur?.salaryAmount == null ? null : Number(cur.salaryAmount));
     this.form.setValue({
       positionName: cur?.positionName ?? v.defaultPositionName,
       startDate: cur?.startDate ?? '',

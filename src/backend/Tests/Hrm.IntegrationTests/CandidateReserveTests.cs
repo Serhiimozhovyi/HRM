@@ -70,6 +70,12 @@ public class CandidateReserveTests(HrmFixture fx)
         (await Enter(s.Manager, id)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await Enter(s.RecruiterEast, id, "close")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await fx.Sql<bool>($"select reserve_since is not null as \"Value\" from recruit.candidate where id = '{id}'")).ShouldBeTrue();
+
+        // Причину виходу бачить той, хто веде резерв; керівник найму — лише сам факт.
+        (await Leave(s.RecruiterEast, id, "Вигадана причина-5522")).EnsureSuccessStatusCode();
+        var seen = (await s.Manager.GetJson($"{Api}/candidates/{id}"))["reserveHistory"]!.AsArray();
+        seen.Count.ShouldBe(2);
+        seen[0]!["reason"].ShouldBeNull();
     }
 
     [Fact]

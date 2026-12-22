@@ -8,7 +8,7 @@ prd:
 jira: []
 pr: [https://github.com/Serhiimozhovyi/HRM/pull/25, https://github.com/Serhiimozhovyi/HRM/pull/26]
 created: 2026-12-10
-updated: 2026-12-11
+updated: 2026-12-22
 ---
 
 # API для інтерфейсу найму — дизайн
@@ -677,7 +677,11 @@ version}`.
 
 - **Кадровий резерв раніше не існував** (Q-117). Змодельовано мінімально: `recruit.candidate.reserve_since` (позначка й час входу) і
   журнал `recruit.reserve_entry` (кандидат, дія `added`/`applications_closed`, режим, кількість закритих наймів, `bulk_operation_id`).
-  Виходу з резерву і фільтра за резервом поки немає (Q-120). **API:** рядок списку й картка кандидата віддають `reserveSince`.
+  **API:** рядок списку й картка кандидата віддають `reserveSince`.
+  Допис 2026-12-22 (Q-120, робоче рішення Claude): вихід — `POST …/candidates/{id}/reserve/leave` і масова дія `leave_reserve` з необов'язковою
+  причиною (її бачить лише той, хто має `recruiting.candidate.write`); фільтр `inReserve`, системний вид «Резерв», `reserveDays`. Права ті самі, що й на внесення.
+  Позначка колишнього працівника (Q-72) — `GET …/candidates/{id}/former-employee`, тогл `recruiting.former-employee`: збіг лише за email, бо телефону
+  в Org немає; посилання на справу звільнення дає порт `IExitCaseLinks`, який реалізує Onboarding.
 - **Масова дія «у резерв»** `move_to_reserve` з обов'язковим `params.reserveMode`: `close_applications` або `keep_applications`.
   Режиму за замовчуванням немає, відсутній чи невідомий режим — 400. `close_applications` знімає (`withdrawn`, причина «Кандидата
   переведено в кадровий резерв») лише видимі користувачу активні найми, які він має право рухати; решту не чіпає й не лічить (Q-121).
