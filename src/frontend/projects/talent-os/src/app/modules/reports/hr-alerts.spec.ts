@@ -89,6 +89,16 @@ describe('F-110 / F-303 / F-304: алерти HR-метрик і оклади', 
     expect($(el, '[data-test="hq-all-closed"]')).toBeNull();
   });
 
+  it('алерт ФОП: відсоток понад бюджет і посилання на підрозділ у контролі ФОП', async () => {
+    const over = alert('a1', { code: 'payroll-over-budget', month: '2026-11', threshold: 0, value: 6.7 });
+    api.listHrMetricAlerts.mockReturnValue(of({ items: [over], nextCursor: null }));
+    api.getHrMetricAlert.mockReturnValue(of(over));
+    const { el, stable } = await mount(['reports.alert.pay']);
+    await click(el, '[data-test="hq-row"]', stable);
+    expect($(el, '[data-test="alert-value"]')!.textContent).toContain('понад бюджет');
+    expect($(el, '[data-test="alert-payroll"]')!.getAttribute('href')).toBe('/payroll?month=2026-11&department=d1');
+  });
+
   it('F-110/2: дозволений до читання алерт без права обробки — лише перегляд', async () => {
     api.listHrMetricAlerts.mockReturnValue(of({ items: [alert('a1', { canAcknowledge: false })], nextCursor: null }));
     api.getHrMetricAlert.mockReturnValue(of(alert('a1', { canAcknowledge: false })));

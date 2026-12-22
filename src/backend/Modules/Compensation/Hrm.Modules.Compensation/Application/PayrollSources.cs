@@ -38,7 +38,8 @@ internal sealed class FilePayrollSource(Stream file, string fileName, string sou
 /// Заглушка (лише Local, CI, Testing): вигадані бюджет і нарахування трьох останніх завершених місяців за штатом і зайнятістю Org. Детерміновано від id
 /// підрозділу, посади й місяця, тож повторний запуск дає ті самі числа.
 /// </summary>
-internal sealed class StubPayrollSource(IConfiguration configuration, IMetricFacts org, ISalaryFacts salaries, TimeProvider time) : IPayrollSource
+internal sealed class StubPayrollSource(IConfiguration configuration, IMetricFacts org, ISalaryFacts salaries, IAbsenceFacts absences, CompSettings settings, TimeProvider time)
+    : IPayrollSource
 {
     public const int Months = 3;
     private const decimal DefaultSalary = 25_000m;
@@ -49,16 +50,33 @@ internal sealed class StubPayrollSource(IConfiguration configuration, IMetricFac
     public async Task<PayrollBatch> Fetch(CancellationToken ct)
     {
         var plan = (await org.ListStaffingUnits(ct)).GroupBy(u => (u.DepartmentId, u.PositionId)).ToDictionary(g => g.Key, g => g.Sum(u => u.Rate));
-        var current = Kyiv.MonthOf(Kyiv.Today(time));
+        var today = Kyiv.Today(time);
+        var current = Kyiv.MonthOf(today);
+        var longDays = (await settings.Read(ct)).LongAbsenceDays;
         var rows = new List<PayrollRow>();
         for (var i = Months; i >= 1; i--)
         {
             var month = current.AddMonths(-i);
-            var actual = (await Salaries(Kyiv.EndOf(month), ct)).ToLookup(s => (s.DepartmentId, s.PositionId));
+            // Довго відсутнім (декрет, служба) оклад не нараховується, як і в справжніх даних.
+            var absent = await LongAbsent(month, today, longDays, ct);
+            var actual = (await Salaries(Kyiv.EndOf(month), ct)).Where(s => !absent.Contains(s.EmploymentId)).ToLookup(s => (s.DepartmentId, s.PositionId));
             foreach (var key in plan.Keys.Union(actual.Select(a => a.Key)).OrderBy(k => k.DepartmentId).ThenBy(k => k.PositionId))
                 rows.AddRange(StubPayroll.Rows(month, key.DepartmentId, key.PositionId, plan.GetValueOrDefault(key), [.. actual[key]], DefaultSalary));
         }
         return new PayrollBatch(rows, []);
+    }
+
+    private async Task<HashSet<Guid>> LongAbsent(DateOnly month, DateOnly today, int longDays, CancellationToken ct)
+    {
+        var absent = new HashSet<Guid>();
+        Guid? after = null;
+        do
+        {
+            var page = await absences.ListAbsenceDays(month, month, today, longDays, after, CompensationJobs.PageSize, ct);
+            absent.UnionWith(page.Items.Where(a => a.LongAtMonthEnd).Select(a => a.EmploymentId));
+            after = page.NextAfterEmploymentId;
+        } while (after is not null);
+        return absent;
     }
 
     private async Task<List<SalaryFact>> Salaries(DateOnly asOf, CancellationToken ct)

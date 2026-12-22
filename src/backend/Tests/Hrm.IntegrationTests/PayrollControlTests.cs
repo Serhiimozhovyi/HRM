@@ -240,6 +240,9 @@ public class PayrollControlTests(HrmFixture fx) : IAsyncLifetime
             row["people"].ShouldBeNull();
         }
 
+        // Єдиний кореневий підрозділ — зайвий рівень: таблиця підприємства одразу показує його рядки.
+        top["rows"]!.ToJsonString().ShouldBe(rows.ToJsonString());
+
         // Той самий вузол для області «все» — ті самі числа й ті самі приховані рядки.
         var all = Client(await fx.CreateUser("cnb", ScopeKind.All, null));
         (await all.GetJson($"{Api}/control?month={Month}&departmentId={w.Root.Id}"))["rows"]!.ToJsonString().ShouldBe(rows.ToJsonString());

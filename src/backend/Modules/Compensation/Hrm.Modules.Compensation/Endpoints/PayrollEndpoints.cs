@@ -34,7 +34,7 @@ internal static class PayrollEndpoints
                 q.Control(month, cut, segment, enterpriseId, departmentId, ct))
             .WithName("getPayrollControl")
             .WithDescription("Бюджет, факт і відхилення ФОП місяця (YYYY-MM) з чинниками, що в сумі дають відхилення. Вузол — не більше одного з segment (порожній рядок — без " +
-                             "сегмента), enterpriseId, departmentId; без них — уся компанія (область «підприємство» — її підприємства). cut=structure — дочірні вузли; cut=position — " +
+                             "сегмента), enterpriseId, departmentId; без них — уся компанія (область «підприємство» — її підприємства). cut=structure — дочірні вузли (рівень з єдиним вузлом пропускається); cut=position — " +
                              "посади підприємства (лише з enterpriseId). Групи, менші за platform.analytics-min-group, і ті, що їх дає віднімання, приховано. Перегляд — у журнал " +
                              "доступу (comp_payroll) до відповіді. Коди: comp_payroll_invalid (400), comp_payroll_node_not_found (404, чуже чи відсутнє), access_log_unavailable (503).")
             .ProducesProblem(StatusCodes.Status400BadRequest)

@@ -34,6 +34,16 @@ internal sealed record PayrollView(
 
     public IReadOnlyList<PayrollRowDto> Rows(string table) => Tree.Rows(table).Select(Row).ToList();
 
+    /// <summary>Таблиця вузла без зайвих рівнів: єдиний дочірній вузол (один сегмент, один кореневий підрозділ) — ті самі числа, тож показуємо його рядки.</summary>
+    public string TableOf(string node)
+    {
+        while (Tree.Children.GetValueOrDefault(node) is { Count: 1 } only && Tree.Children.ContainsKey(only[0])) node = only[0];
+        return node;
+    }
+
+    /// <summary>Сегментів більше одного: інакше рівень «сегмент» нічого не ділить.</summary>
+    public bool Segmented => Tree.Children.GetValueOrDefault(PayrollNodes.Company) is { Count: > 1 };
+
     private PayrollRowDto Row(PayrollCell c)
     {
         var parts = c.Key.Split(':', 3);
@@ -187,7 +197,7 @@ internal sealed partial class PayrollControlQueries(
         else
         {
             total = view.Row(node);
-            rows = view.Rows(c == "position" ? PayrollTree.PositionsOf(enterpriseId!.Value) : node);
+            rows = view.Rows(c == "position" ? PayrollTree.PositionsOf(enterpriseId!.Value) : view.TableOf(node));
         }
         rows = [.. rows.OrderBy(r => r.Suppressed).ThenByDescending(r => r.Deviation ?? 0).ThenBy(r => r.Label, StringComparer.CurrentCulture)];
         var shown = EnterprisesOf(view, scope, segment, enterpriseId, departmentId);
@@ -231,7 +241,7 @@ internal sealed partial class PayrollControlQueries(
         var path = new List<PayrollPathDto> { new(PayrollNodes.Company, null, scope.All ? "Уся компанія" : "Мої підприємства") };
         var enterprise = departmentId is { } d ? view.Departments[d].EnterpriseId : enterpriseId;
         var s = enterprise is { } e ? view.Enterprises[e].Segment ?? "" : segment;
-        if (scope.All && s is not null) path.Add(new PayrollPathDto("segment", null, s.Length > 0 ? s : PayrollView.NoSegment));
+        if (scope.All && s is not null && (view.Segmented || enterprise is null)) path.Add(new PayrollPathDto("segment", null, s.Length > 0 ? s : PayrollView.NoSegment));
         if (enterprise is { } id) path.Add(new PayrollPathDto("enterprise", id, view.Enterprises[id].Name));
         var chain = new List<PayrollPathDto>();
         for (var node = departmentId; node is { } n && view.Departments.TryGetValue(n, out var x) && chain.Count < 64; node = x.ParentId) chain.Add(new PayrollPathDto("department", n, x.Name));

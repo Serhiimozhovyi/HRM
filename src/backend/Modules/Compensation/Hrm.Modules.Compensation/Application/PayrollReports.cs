@@ -23,10 +23,7 @@ internal static class PayrollFigures
     {
         var node = PayrollNodes.Enterprise(enterprise);
         if (view.Row(node) is not { } total) return null;
-        // Підприємство з одним кореневим підрозділом: рядки — перший рівень, де їх більше одного.
-        var table = node;
-        while (view.Tree.Children.GetValueOrDefault(table) is { Count: 1 } only && view.Tree.Children.ContainsKey(only[0])) table = only[0];
-        var (departments, hiddenDepartments) = Top(view.Rows(table), "d");
+        var (departments, hiddenDepartments) = Top(view.Rows(view.TableOf(node)), "d");
         var (positions, hiddenPositions) = Top(view.Rows(PayrollTree.PositionsOf(enterprise)), "p");
         return new PayrollFiguresDto(PayrollMonths.Format(view.Month), total.Label, view.MinGroup, view.Tree.HasSnapshot, view.Tree.HasPrevious, view.TestData.Contains(enterprise),
             new PayrollFigureDto(TotalRef, total), departments, positions, hiddenDepartments, hiddenPositions);
