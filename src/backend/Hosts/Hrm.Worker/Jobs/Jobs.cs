@@ -58,6 +58,32 @@ public sealed class EmailSendJob(IFeatureToggles toggles, IEmailQueueProcessor p
 }
 
 /// <summary>
+/// Щохвилини: вхідні боту (коди прив'язки, /stop) і черга Telegram (ADR-0042). Тогл і адаптер перевіряє сам канал: з вимкненим він лише повертає дописи ветеранам на
+/// ручну публікацію.
+/// </summary>
+public sealed class TelegramJob(ITelegramJobs jobs, ILogger<TelegramJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        await jobs.Receive(ct);
+        var sent = await jobs.SendPending(ct);
+        if (sent > 0) log.LogInformation("Надіслано в Telegram: {Count}", sent);
+    }
+}
+
+/// <summary>Щодня: старі повідомлення й коди Telegram, прив'язки звільнених. Тогла немає: це строк зберігання, а не функція.</summary>
+public sealed class TelegramRetentionJob(ITelegramJobs jobs, ILogger<TelegramRetentionJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 300)]
+    public async Task Run(CancellationToken ct)
+    {
+        var count = await jobs.Purge(ct);
+        if (count > 0) log.LogInformation("Прибрано рядків Telegram: {Count}", count);
+    }
+}
+
+/// <summary>
 /// Щогодини: видаляє прострочені ключі ідемпотентності POST (ADR-0019, строк — Settings platform.idempotency-ttl-hours). Тогла немає:
 /// це строк зберігання зашифрованих відповідей з ПД, і вимкнути його не можна.
 /// </summary>

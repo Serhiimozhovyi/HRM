@@ -50,9 +50,9 @@ public sealed class VeteransModule : ModuleBase
         "визначаються лише під час доставки. Потребує veterans і veterans.support (з висновком юриста). Вимкнено — доступний лише Telegram.");
 
     public static readonly FeatureDefinition TelegramBotFeature = new(
-        VeteransFeatureKeys.TelegramBot, "—", "Telegram-бот (заглушка)",
-        "Бот ще не погоджено: реальних викликів Telegram API немає. У Local і Testing з Veterans:Telegram:Adapter = stub публікація в Telegram позначається виконаною одразу. " +
-        "Поза Local і Testing увімкнути не можна (409 veterans_telegram_bot_unavailable). Вимкнено — Telegram публікується вручну (manual).");
+        VeteransFeatureKeys.TelegramBot, "—", "Дописи в Telegram ботом",
+        "Погоджений людиною допис бот публікує в каналі (Notifications:Telegram:VeteransChannel). Потребує notifications.telegram і підключеного бота (Q-126), інакше не вмикається. " +
+        "Вимкнено — текст публікують вручну й позначають «Опубліковано».");
 
     public override string Name => "Veterans";
     public override string Schema => "veterans";
@@ -94,7 +94,6 @@ public sealed class VeteransModule : ModuleBase
         services.AddScoped<IPendingActionSource, VeteransActionSource>();
         services.AddSingleton<VeteransTelegramOptions>();
         services.AddScoped<IFeatureGuard, VeteransTelegramGuard>();
-        services.AddHostedService<VeteransConfigurationCheck>();
         services.AddScoped<VeteranMonitoringTaskType>();
         services.AddScoped<IAiTaskType>(sp => sp.GetRequiredService<VeteranMonitoringTaskType>());
         services.AddScoped<VeteranMonitoringStarter>();

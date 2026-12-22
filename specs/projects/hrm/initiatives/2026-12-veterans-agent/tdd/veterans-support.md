@@ -425,7 +425,7 @@ Facebook мають `kind = facebook`: агент без входу часто �
 | Канал | Адаптер | Що відбувається |
 |---|---|---|
 | `telegram` | `manual` (за замовчуванням) | `pending`. `previewVeteranPost?channel=telegram` віддає готовий текст. Координатор публікує в каналі сам і кличе `markVeteranPublicationDone {externalUrl?}` → `done` |
-| `telegram` | `stub` | лише Local і Testing: одразу `done`, для тестів |
+| `telegram` | `stub` | лише Local, CI, Testing. З 2026-12-22 (ADR-0042): `queued` → черга Telegram → `done` або `failed` (повтор чи позначка вручну) |
 | `telegram` | `bot` | немає. Тогл `veterans.telegram-bot` без адаптера `IFeatureGuard` не вмикає поза Local і Testing (Q-126) |
 | `email`, `inapp` | `notifications` | тогли `veterans.distribution` і `veterans.support`. `queued` → подія `veterans.publication-queued(PublicationId, Channel)` → Notifications |
 
@@ -510,8 +510,8 @@ Facebook мають `kind = facebook`: агент без входу часто �
 | `veterans.monitoring.max-active-sources` | налаштування | 50 | Межа активних джерел (не більше межі схеми результату), після рев'ю | 3 |
 | `veterans.post-mail-retention-days` | налаштування | 30 | Стирання адреси й змісту надісланих листів розсилки (Q-154), після рев'ю | 3 |
 
-Адаптер Telegram обирає конфігурація `Veterans:Telegram:Adapter` (`manual` за замовчуванням, `stub` лише в Local і
-Testing, інакше хост не стартує). Без `veterans.support` моніторинг і Telegram працюють, а розсилка email і в
+Адаптер Telegram з 2026-12-22 спільний з Notifications: `Notifications:Telegram:Adapter` і `VeteransChannel`
+([ADR-0042](../../../adr/0042-telegram-channel-port.md)); попередній ключ `Veterans:Telegram:Adapter` не діє. Без `veterans.support` моніторинг і Telegram працюють, а розсилка email і в
 застосунку — ні (немає реєстру одержувачів).
 
 ### Ендпоінти й назви OpenAPI

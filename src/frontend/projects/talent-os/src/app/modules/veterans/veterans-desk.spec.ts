@@ -213,6 +213,16 @@ describe('Ветерани: справи, матеріали, моніторин
     expect(api['retryVeteranPublication'].mock.calls[0][0]).toEqual({ id: 'b' });
   });
 
+  it('бот не опублікував: причина, повтор з попередженням про дубль або позначка вручну', async () => {
+    const pub = { adapter: 'stub', doneAt: null, doneBy: null, externalUrl: null, failureReason: 'telegram_unknown', recipientsCount: null };
+    api['getVeteranPost'].mockReturnValue(of(post({ status: 'approved', publications: [{ ...pub, id: 'a', channel: 'telegram', status: 'failed' }] })));
+    const { $, click } = await mount([REVIEW], '/veterans/posts?post=p1');
+    expect($('publication-failed')!.textContent).toContain('допис міг вийти');
+    expect($('publication-done')).not.toBeNull();
+    await click('publication-retry');
+    expect(document.body.textContent).toContain('інакше він вийде двічі');
+  });
+
   it('правка матеріалу: посилання в тексті не приймаємо, надсилаємо лише змінене', async () => {
     api['updateVeteranPost'].mockReturnValue(of(post({ version: 3 })));
     const { click, type } = await mount([REVIEW], '/veterans/posts?post=p1');

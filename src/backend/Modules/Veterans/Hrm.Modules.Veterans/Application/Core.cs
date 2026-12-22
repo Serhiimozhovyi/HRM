@@ -6,6 +6,7 @@ using Hrm.Modules.Veterans.Domain;
 using Hrm.Platform.Configuration;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Features;
+using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting;
@@ -95,63 +96,26 @@ public sealed class VeteransApproval
 }
 
 /// <summary>
-/// Адаптер Telegram (ADR-0011): <c>Veterans:Telegram:Adapter</c> — <c>manual</c> (за замовчуванням: HRM готує текст, координатор публікує й позначає
-/// «Опубліковано») або <c>stub</c> (лише Local і Testing, одразу <c>done</c>; діє, коли ввімкнено <c>veterans.telegram-bot</c>). Адаптера бота немає (Q-126).
-/// Інше значення чи <c>stub</c> поза Local і Testing — хост не стартує.
+/// Канал дописів у Telegram (ADR-0042): той самий адаптер, що й у Notifications (<see cref="TelegramAdapters"/>), і назва каналу
+/// <c>Notifications:Telegram:VeteransChannel</c>. Немає чогось із них — HRM готує текст, координатор публікує й позначає «Опубліковано» (<c>manual</c>).
 /// </summary>
-public sealed class VeteransTelegramOptions
+public sealed class VeteransTelegramOptions(IConfiguration configuration)
 {
-    public const string AdapterKey = "Veterans:Telegram:Adapter";
-    public static readonly IReadOnlyList<string> StubEnvironments = ["Local", "Testing"];
+    public string Adapter { get; } = TelegramAdapters.VeteransChannel(configuration) is null ? Domain.PublicationAdapters.Manual : TelegramAdapters.Configured(configuration);
 
-    public VeteransTelegramOptions(IConfiguration configuration, IHostEnvironment environment)
-    {
-        Adapter = string.IsNullOrWhiteSpace(configuration[AdapterKey]) ? Domain.PublicationAdapters.Manual : configuration[AdapterKey]!.Trim().ToLowerInvariant();
-        StubAllowed = StubEnvironments.Contains(environment.EnvironmentName, StringComparer.OrdinalIgnoreCase);
-    }
-
-    public string Adapter { get; }
-
-    /// <summary>Середовище з вигаданими даними: заглушку Telegram і тогл бота дозволено.</summary>
-    public bool StubAllowed { get; }
-
-    /// <summary>Помилка конфігурації; null — гаразд.</summary>
-    public string? Error => Adapter switch
-    {
-        Domain.PublicationAdapters.Manual => null,
-        Domain.PublicationAdapters.Stub when StubAllowed => null,
-        Domain.PublicationAdapters.Stub => $"{AdapterKey} = stub дозволено лише в Local і Testing.",
-        _ => $"{AdapterKey}: дозволено лише manual або stub (адаптера бота немає, Q-126)."
-    };
+    public bool Connected => Adapter != Domain.PublicationAdapters.Manual;
 }
 
-/// <summary>
-/// Замок тоглу <c>veterans.telegram-bot</c> (PR 3): адаптера бота немає, тож тогл вмикається лише там, де дозволено заглушку (Local, Testing); інакше 409
-/// <c>veterans_telegram_bot_unavailable</c>.
-/// </summary>
+/// <summary>Замок тоглу <c>veterans.telegram-bot</c>: без підключеного бота й каналу не вмикається (409 <c>veterans_telegram_bot_unavailable</c>).</summary>
 public sealed class VeteransTelegramGuard(VeteransTelegramOptions telegram) : IFeatureGuard
 {
     public Task EnsureCanEnable(string key, CancellationToken ct = default)
     {
-        if (key == VeteransFeatureKeys.TelegramBot && !telegram.StubAllowed)
+        if (key == VeteransFeatureKeys.TelegramBot && !telegram.Connected)
             throw new AppException("veterans_telegram_bot_unavailable",
-                "Адаптера Telegram-бота немає: бота ще не погоджено (Q-126). Публікуйте в Telegram вручну; тогл вмикається лише в Local і Testing (заглушка).", 409);
+                "Telegram-бота чи канал дописів ще не підключено (Q-126). Публікуйте в Telegram вручну й позначайте «Опубліковано».", 409);
         return Task.CompletedTask;
     }
-}
-
-/// <summary>Хост не стартує з недопустимим адаптером Telegram (<see cref="VeteransTelegramOptions.Error"/>).</summary>
-internal sealed class VeteransConfigurationCheck(VeteransTelegramOptions telegram) : IHostedService
-{
-    public Task StartAsync(CancellationToken cancellationToken)
-    {
-        // Збірка генерує OpenAPI, запускаючи хост без конфігурації середовища (GetDocument.Insider).
-        if (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name == "GetDocument.Insider") return Task.CompletedTask;
-        if (telegram.Error is { } error) throw new InvalidOperationException(error);
-        return Task.CompletedTask;
-    }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>Замок під час увімкнення тоглу: Settings викликає <see cref="IFeatureGuard"/>, і без висновку <c>veterans.support</c> не вмикається (409).</summary>
@@ -187,13 +151,16 @@ internal sealed class VeteransGate(
     public async Task<bool> IsDistributionOn(CancellationToken ct) => await IsSupportOn(ct) && await toggles.IsEnabled(VeteransFeatureKeys.Distribution, ct);
 
     /// <summary>
-    /// Адаптер Telegram для нової публікації: <c>stub</c> лише з конфігурацією <c>stub</c>, у Local чи Testing і з тоглом <c>veterans.telegram-bot</c>; інакше
-    /// <c>manual</c>. Тогл, увімкнений поза Local і Testing (напр. прямим записом у БД), не діє.
+    /// Адаптер Telegram для нової публікації: підключений бот (<c>stub</c>) — лише з тоглами <c>veterans.telegram-bot</c> і <c>notifications.telegram</c>; інакше
+    /// <c>manual</c>. Тогл без підключеного бота (напр. прямим записом у БД) не діє.
     /// </summary>
     public async Task<string> TelegramAdapter(CancellationToken ct) =>
-        telegram.Adapter == Domain.PublicationAdapters.Stub && telegram.StubAllowed && await toggles.IsEnabled(VeteransFeatureKeys.TelegramBot, ct)
-            ? Domain.PublicationAdapters.Stub
+        telegram.Connected && await toggles.IsEnabled(VeteransFeatureKeys.TelegramBot, ct) && await toggles.IsEnabled(NotificationsTelegramKey, ct)
+            ? telegram.Adapter
             : Domain.PublicationAdapters.Manual;
+
+    /// <summary>Тогл каналу в Notifications: Veterans на той модуль не посилається (граф модулів).</summary>
+    private const string NotificationsTelegramKey = "notifications.telegram";
 
     private static int _warned;
     private static int _warnedLink;

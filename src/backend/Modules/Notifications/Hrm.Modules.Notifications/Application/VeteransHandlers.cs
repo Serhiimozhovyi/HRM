@@ -123,6 +123,7 @@ internal sealed class VeteranPostPurgedHandler(NotificationsDbContext db) : IInt
         {
             db.EmailOutbox.RemoveRange(await db.EmailOutbox.Where(e => e.DedupeKey.StartsWith(prefix)).ToListAsync(ct));
             db.InboxItems.RemoveRange(await db.InboxItems.Where(e => e.DedupeKey.StartsWith(prefix)).ToListAsync(ct));
+            db.TelegramOutbox.RemoveRange(await db.TelegramOutbox.Where(e => e.DedupeKey.StartsWith(prefix)).ToListAsync(ct));
         }
         await db.SaveChangesAsync(ct);
     }
@@ -184,6 +185,12 @@ internal sealed class VeteranPublicationQueuedHandler(
             await InboxSaver.Save(db, realtime, ct);
             return;
         }
+        if (d.Channel == Channels.Telegram)
+        {
+            await StagePost(d, ct);
+            await InboxSaver.Save(db, realtime, ct);
+            return;
+        }
         var model = new Dictionary<string, string> { ["postTitle"] = d.Title, ["postText"] = d.Text, ["sourceUrl"] = d.SourceUrl };
         VeteranTemplateCodes.EnsureModel(VeteranTemplateCodes.Post, model.Keys);
         if (d.Channel == "email")
@@ -212,5 +219,22 @@ internal sealed class VeteranPublicationQueuedHandler(
         }
         await delivery.MarkQueued(evt.PublicationId, d.Recipients.Count, ct);
         await InboxSaver.Save(db, realtime, ct);
+    }
+
+    /// <summary>
+    /// Допис у канал Telegram (ADR-0042): один рядок черги на публікацію. Публікація стає виконаною лише після надсилання (<see cref="TelegramProcessor"/>), а повтор
+    /// після збою повертає в чергу той самий рядок.
+    /// </summary>
+    private async Task StagePost(VeteranPostDelivery d, CancellationToken ct)
+    {
+        if (d.Text.Length > Domain.TelegramRules.MaxText)
+        {
+            await delivery.MarkFailed(d.PublicationId, "telegram_too_long", ct);
+            return;
+        }
+        var key = $"{VeteranPostKeys.Publication(d.PublicationId)}channel";
+        var item = await db.TelegramOutbox.FirstOrDefaultAsync(m => m.DedupeKey == key, ct);
+        if (item is null) db.TelegramOutbox.Add(TelegramOutboxItem.ToVeteransChannel(d.PublicationId, d.Text, key));
+        else if (item.Status is TelegramStatuses.Failed or TelegramStatuses.Skipped) item.Requeue();
     }
 }

@@ -8,6 +8,7 @@ import { AuthService } from '../core/auth/auth.service';
 import { RealtimeService } from '../core/realtime/realtime.service';
 import { ManagerInbox } from '../modules/manager/manager-common';
 import { PsychFeatures } from '../modules/psych/psych-features';
+import { TelegramFeatures } from '../modules/telegram/telegram-features';
 import { CommandPalette } from './command-palette';
 import { Hotkeys } from './hotkeys';
 import { NAV_ALIASES, NavModel } from './nav-model';
@@ -62,6 +63,9 @@ import { Workspace, pathOf } from './workspace';
           </button>
         }
         <div class="ui-menu-sep" role="separator"></div>
+        @if (telegram.mine()) {
+          <a class="ui-menu-item" cdkMenuItem routerLink="/me/telegram" (cdkMenuItemTriggered)="go('/me/telegram')" data-test="my-telegram"><ui-icon name="bell" />{{ 'nav.user.telegram' | transloco }}</a>
+        }
         <button type="button" class="ui-menu-item" cdkMenuItem (cdkMenuItemTriggered)="keys.help.set(true)"><ui-icon name="keyboard" />{{ 'nav.user.shortcuts' | transloco }}<span class="end"><kbd class="ui-kbd">?</kbd></span></button>
         <a class="ui-menu-item" cdkMenuItem href="/bff/logout" (click)="logout()" data-test="logout"><ui-icon name="log-out" />{{ 'auth.logout' | transloco }}</a>
       </div>
@@ -90,6 +94,7 @@ export class Shell implements AfterViewInit {
   protected readonly aliases = NAV_ALIASES;
   protected readonly prefs = inject(UiPrefs);
   protected readonly keys = inject(Hotkeys);
+  protected readonly telegram = inject(TelegramFeatures);
   private readonly psych = inject(PsychFeatures);
   private readonly workspace = inject(Workspace);
   private readonly inbox = inject(ManagerInbox);

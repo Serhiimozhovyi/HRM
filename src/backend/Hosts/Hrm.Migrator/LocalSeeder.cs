@@ -899,10 +899,8 @@ internal static class LocalSeeder
             // Антивірус потребує окремого контейнера ClamAV (профіль antivirus): його вмикають свідомо.
             // Плинність у кабінеті керівника вимкнена за замовчуванням і в Local (вмикається свідомо після погодження показника).
             // AI BPMS у Local лише через клієнта-заглушку (Processes:Bpms:Client = Stub): без свідомого вмикання погодження ручне.
-            // Telegram-бот ветеранського напряму не погоджено: у Local публікація в Telegram ручна, заглушку вмикають свідомо (Veterans:Telegram:Adapter = stub).
             // «Загальну винагороду» вмикають свідомо після відповіді на Q-365 (склад і тексти повідомлення працівнику).
             var enable = f.Key != FilesModule.AntivirusFeature.Key && f.Key != ManagerCabinetModule.TurnoverFeature.Key && f.Key != ProcessesFeatureKeys.Bpms
-                && f.Key != Hrm.Modules.Veterans.Contracts.VeteransFeatureKeys.TelegramBot
                 && f.Key != Hrm.Modules.Compensation.Contracts.CompensationFeatureKeys.Rewards;
             if (rows.TryGetValue(f.Key, out var row)) { if (enable) row.SetEnabled(true); }
             else db.FeatureToggles.Add(new FeatureToggle(f.Key, f.Ticket, f.Title, f.Purpose, enable));

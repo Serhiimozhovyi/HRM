@@ -64,10 +64,11 @@ import { DESK_STYLES, POST_TONE, PUBLICATION_TONE, deskError, httpStatus, isStal
                     @if (x.doneAt) { · {{ x.doneAt | kyivDate: true }} }
                     @if (link(x); as url) { · <a [href]="url" target="_blank" rel="noopener noreferrer">{{ 'veteransDesk.publications.open' | transloco }}</a> }</span>
                   <ui-status-badge [tone]="pubTone(x.status)">{{ 'veteransDesk.publicationStatuses.' + x.status | transloco }}</ui-status-badge>
-                  @if (x.channel === 'telegram' && x.status === 'pending') { <button uiButton size="sm" type="button" (click)="ask('done', x)" data-test="publication-done">{{ 'veteransDesk.publications.done' | transloco }}</button> }
-                  @if (x.channel !== 'telegram' && x.status === 'failed') { <button uiButton size="sm" type="button" (click)="ask('resend', x)" data-test="publication-retry">{{ 'veteransDesk.publications.retry' | transloco }}</button> }
+                  @if (x.channel === 'telegram' && (x.status === 'pending' || x.status === 'failed')) { <button uiButton size="sm" type="button" (click)="ask('done', x)" data-test="publication-done">{{ 'veteransDesk.publications.done' | transloco }}</button> }
+                  @if (x.status === 'failed') { <button uiButton size="sm" type="button" (click)="ask('resend', x)" data-test="publication-retry">{{ 'veteransDesk.publications.retry' | transloco }}</button> }
                 </div>
                 @if (x.channel === 'telegram' && x.status === 'pending') { <p class="ui-mute">{{ 'veteransDesk.publications.manualHint' | transloco }}</p> }
+                @if (x.channel === 'telegram' && x.status === 'failed') { <p class="ui-mute" data-test="publication-failed">{{ failure(x) }}</p> }
               }
             </section>
           }
@@ -92,7 +93,7 @@ import { DESK_STYLES, POST_TONE, PUBLICATION_TONE, deskError, httpStatus, isStal
     }
     @if (dialog(); as d) {
       <ui-dialog [title]="'veteransDesk.' + d.kind + '.title' | transloco" (closed)="dialog.set(null)">
-        <p>{{ 'veteransDesk.' + d.kind + '.text' | transloco: { channels: channelNames() } }}</p>
+        <p>{{ 'veteransDesk.' + d.kind + (d.kind === 'resend' && d.publication?.channel === 'telegram' ? '.textTelegram' : '.text') | transloco: { channels: channelNames() } }}</p>
         @if (d.kind === 'reject' || d.kind === 'done') {
           <ui-form-field #t [label]="'veteransDesk.' + d.kind + '.field' | transloco" [required]="d.kind === 'reject'">
             <input [id]="t.controlId" type="text" [attr.maxlength]="d.kind === 'reject' ? 300 : 2000" [value]="text()" (input)="text.set($any($event.target).value)" data-test="dialog-text" />
@@ -139,6 +140,11 @@ export class VeteranPostPanel {
   protected pubTone(s: string) { return PUBLICATION_TONE[s] ?? 'neutral'; }
   /** Лише https: посилання вводила людина. */
   protected link(x: VeteranPublicationDto): string | null { return x.externalUrl?.startsWith('https://') ? x.externalUrl : null; }
+  /** Чому бот не опублікував: відомі причини — своїм текстом, решта — загальним. */
+  protected failure(x: VeteranPublicationDto): string {
+    const known = ['telegram_unknown', 'telegram_disabled', 'telegram_no_channel', 'telegram_too_long'].includes(x.failureReason ?? '') ? x.failureReason : 'other';
+    return this.i18n.translate(`veteransDesk.publications.failure.${known}`);
+  }
   protected channelNames(): string { return this.channels().map((c) => this.i18n.translate(`veterans.work.channel.${c}`)).join(', '); }
   protected toggle(c: string): void { this.channels.update((l) => (l.includes(c) ? l.filter((x) => x !== c) : [...l, c])); }
 

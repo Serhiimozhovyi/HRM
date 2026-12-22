@@ -262,6 +262,42 @@ public interface IUserNotifications
         CancellationToken ct = default);
 }
 
+/// <summary>
+/// Білий список Telegram (ADR-0042): лише ці шаблони навчання й адаптації йдуть у чат, лише з цими змінними. Психологія, військовий облік, оклади, звільнення,
+/// ветеранський супровід, оцінювання й результати не надсилаються ніколи. Новий шаблон — лише зміною цього списку й ADR.
+/// </summary>
+public static class TelegramTemplateCodes
+{
+    /// <summary>Нагадування новачку про його план (текст без назви пункту).</summary>
+    public const string PlanReminder = "onboarding.task-due-soon";
+
+    public static readonly IReadOnlyList<string> All =
+        [DevelopmentTemplateCodes.Assigned, DevelopmentTemplateCodes.DueSoon, DevelopmentTemplateCodes.EventReminder, PlanReminder];
+
+    public static readonly IReadOnlyList<string> AllowedModelKeys = ["course", "date", "time"];
+
+    /// <summary>Кидає <see cref="ArgumentException"/>, якщо шаблон чи змінна не з білого списку.</summary>
+    public static void EnsureAllowed(string templateCode, IEnumerable<string> keys)
+    {
+        if (!All.Contains(templateCode)) throw new ArgumentException($"Шаблон {templateCode} не дозволено надсилати в Telegram.", nameof(templateCode));
+        if (keys.Any(k => !AllowedModelKeys.Contains(k)))
+            throw new ArgumentException($"Telegram приймає лише змінні {string.Join(", ", AllowedModelKeys)}.", nameof(keys));
+    }
+}
+
+/// <summary>Канал Telegram для джоб Worker (ADR-0042). Тогл і підключення перевіряє сама реалізація.</summary>
+public interface ITelegramJobs
+{
+    /// <summary>Забирає вхідні повідомлення боту: код прив'язки, відключення. Повертає кількість оброблених.</summary>
+    Task<int> Receive(CancellationToken ct = default);
+
+    /// <summary>Надсилає чергу. З вимкненим каналом лише повертає дописи ветеранам на ручну публікацію. Повертає кількість надісланих.</summary>
+    Task<int> SendPending(CancellationToken ct = default);
+
+    /// <summary>Стирає старі повідомлення й коди, відв'язує звільнених. Працює й з вимкненим каналом. Повертає кількість прибраних рядків.</summary>
+    Task<int> Purge(CancellationToken ct = default);
+}
+
 /// <summary>Службові операції Notifications для джоб Worker.</summary>
 public interface INotificationJobs
 {

@@ -13,6 +13,9 @@
     <ProjectReference Include="../../Veterans/Hrm.Modules.Veterans.Contracts/Hrm.Modules.Veterans.Contracts.csproj" />
     <!-- Алерти HR-метрик (PR 2): події reports.alert-*, тексти й дозвіл адресатів — з IMetricAlertDirectory. -->
     <ProjectReference Include="../../Reports/Hrm.Modules.Reports.Contracts/Hrm.Modules.Reports.Contracts.csproj" />
+    <!-- ADR-0042: коди Telegram людям без облікового запису — пошук і місце роботи в області (Org), журнал доступу (Audit). -->
+    <ProjectReference Include="../../Org/Hrm.Modules.Org.Contracts/Hrm.Modules.Org.Contracts.csproj" />
+    <ProjectReference Include="../../Audit/Hrm.Modules.Audit.Contracts/Hrm.Modules.Audit.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="MailKit" />

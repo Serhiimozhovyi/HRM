@@ -10,11 +10,31 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { disconnectMyTelegram } from '../fn/notifications/disconnect-my-telegram';
+import { DisconnectMyTelegram$Params } from '../fn/notifications/disconnect-my-telegram';
+import { disconnectTelegramPerson } from '../fn/notifications/disconnect-telegram-person';
+import { DisconnectTelegramPerson$Params } from '../fn/notifications/disconnect-telegram-person';
+import { getMyTelegram } from '../fn/notifications/get-my-telegram';
+import { GetMyTelegram$Params } from '../fn/notifications/get-my-telegram';
+import { issueMyTelegramCode } from '../fn/notifications/issue-my-telegram-code';
+import { IssueMyTelegramCode$Params } from '../fn/notifications/issue-my-telegram-code';
+import { issueTelegramCode } from '../fn/notifications/issue-telegram-code';
+import { IssueTelegramCode$Params } from '../fn/notifications/issue-telegram-code';
 import { listNotifications } from '../fn/notifications/list-notifications';
 import { ListNotifications$Params } from '../fn/notifications/list-notifications';
+import { listTelegramPeople } from '../fn/notifications/list-telegram-people';
+import { ListTelegramPeople$Params } from '../fn/notifications/list-telegram-people';
+import { listTelegramTestMessages } from '../fn/notifications/list-telegram-test-messages';
+import { ListTelegramTestMessages$Params } from '../fn/notifications/list-telegram-test-messages';
 import { markNotificationRead } from '../fn/notifications/mark-notification-read';
 import { MarkNotificationRead$Params } from '../fn/notifications/mark-notification-read';
 import { NotificationsDto } from '../models/notifications-dto';
+import { sendTelegramTestMessage } from '../fn/notifications/send-telegram-test-message';
+import { SendTelegramTestMessage$Params } from '../fn/notifications/send-telegram-test-message';
+import { TelegramCodeDto } from '../models/telegram-code-dto';
+import { TelegramPersonDto } from '../models/telegram-person-dto';
+import { TelegramStatusDto } from '../models/telegram-status-dto';
+import { TelegramTestMessageDto } from '../models/telegram-test-message-dto';
 
 @Injectable({ providedIn: 'root' })
 export class NotificationsService extends BaseService {
@@ -73,6 +93,246 @@ export class NotificationsService extends BaseService {
     const resp = this.markNotificationRead$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `getMyTelegram()` */
+  static readonly GetMyTelegramPath = '/api/v1/notifications/telegram/me';
+
+  /**
+   * Мій Telegram: чи працює канал, чи підключено чат. Id чату не повертається.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getMyTelegram()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyTelegram$Response(params?: GetMyTelegram$Params, context?: HttpContext): Observable<StrictHttpResponse<TelegramStatusDto>> {
+    const obs = getMyTelegram(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Мій Telegram: чи працює канал, чи підключено чат. Id чату не повертається.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getMyTelegram$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyTelegram(params?: GetMyTelegram$Params, context?: HttpContext): Observable<TelegramStatusDto> {
+    const resp = this.getMyTelegram$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<TelegramStatusDto>): TelegramStatusDto => r.body)
+    );
+  }
+
+  /** Path part for operation `disconnectMyTelegram()` */
+  static readonly DisconnectMyTelegramPath = '/api/v1/notifications/telegram/me';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `disconnectMyTelegram()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  disconnectMyTelegram$Response(params?: DisconnectMyTelegram$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = disconnectMyTelegram(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `disconnectMyTelegram$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  disconnectMyTelegram(params?: DisconnectMyTelegram$Params, context?: HttpContext): Observable<void> {
+    const resp = this.disconnectMyTelegram$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `issueMyTelegramCode()` */
+  static readonly IssueMyTelegramCodePath = '/api/v1/notifications/telegram/me/code';
+
+  /**
+   * Одноразовий код прив'язки (15 хвилин; показується один раз, попередній скасовується). Коди: 404 feature_disabled, 422 telegram_consent_required.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `issueMyTelegramCode()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  issueMyTelegramCode$Response(params: IssueMyTelegramCode$Params, context?: HttpContext): Observable<StrictHttpResponse<TelegramCodeDto>> {
+    const obs = issueMyTelegramCode(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Одноразовий код прив'язки (15 хвилин; показується один раз, попередній скасовується). Коди: 404 feature_disabled, 422 telegram_consent_required.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `issueMyTelegramCode$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  issueMyTelegramCode(params: IssueMyTelegramCode$Params, context?: HttpContext): Observable<TelegramCodeDto> {
+    const resp = this.issueMyTelegramCode$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<TelegramCodeDto>): TelegramCodeDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listTelegramPeople()` */
+  static readonly ListTelegramPeoplePath = '/api/v1/notifications/telegram/people';
+
+  /**
+   * Люди в області: пошук за ПІБ (від 3 символів) або, без пошуку, ті, кого підключено за кодом чи кому видано чинний код. Показ — у журналі доступу.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listTelegramPeople()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTelegramPeople$Response(params?: ListTelegramPeople$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<TelegramPersonDto>>> {
+    const obs = listTelegramPeople(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Люди в області: пошук за ПІБ (від 3 символів) або, без пошуку, ті, кого підключено за кодом чи кому видано чинний код. Показ — у журналі доступу.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listTelegramPeople$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTelegramPeople(params?: ListTelegramPeople$Params, context?: HttpContext): Observable<Array<TelegramPersonDto>> {
+    const resp = this.listTelegramPeople$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<TelegramPersonDto>>): Array<TelegramPersonDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `issueTelegramCode()` */
+  static readonly IssueTelegramCodePath = '/api/v1/notifications/telegram/people/{personId}/code';
+
+  /**
+   * Код для папірця людині без облікового запису (72 години). Коди: 404 person_not_found (чужа область), 422 telegram_has_account, telegram_consent_required.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `issueTelegramCode()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  issueTelegramCode$Response(params: IssueTelegramCode$Params, context?: HttpContext): Observable<StrictHttpResponse<TelegramCodeDto>> {
+    const obs = issueTelegramCode(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Код для папірця людині без облікового запису (72 години). Коди: 404 person_not_found (чужа область), 422 telegram_has_account, telegram_consent_required.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `issueTelegramCode$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  issueTelegramCode(params: IssueTelegramCode$Params, context?: HttpContext): Observable<TelegramCodeDto> {
+    const resp = this.issueTelegramCode$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<TelegramCodeDto>): TelegramCodeDto => r.body)
+    );
+  }
+
+  /** Path part for operation `disconnectTelegramPerson()` */
+  static readonly DisconnectTelegramPersonPath = '/api/v1/notifications/telegram/people/{personId}';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `disconnectTelegramPerson()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  disconnectTelegramPerson$Response(params: DisconnectTelegramPerson$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = disconnectTelegramPerson(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `disconnectTelegramPerson$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  disconnectTelegramPerson(params: DisconnectTelegramPerson$Params, context?: HttpContext): Observable<void> {
+    const resp = this.disconnectTelegramPerson$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `listTelegramTestMessages()` */
+  static readonly ListTelegramTestMessagesPath = '/api/v1/notifications/telegram/test';
+
+  /**
+   * Повідомлення заглушки (останні 100). Без адаптера stub — 404.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listTelegramTestMessages()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTelegramTestMessages$Response(params?: ListTelegramTestMessages$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<TelegramTestMessageDto>>> {
+    const obs = listTelegramTestMessages(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Повідомлення заглушки (останні 100). Без адаптера stub — 404.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listTelegramTestMessages$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTelegramTestMessages(params?: ListTelegramTestMessages$Params, context?: HttpContext): Observable<Array<TelegramTestMessageDto>> {
+    const resp = this.listTelegramTestMessages$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<TelegramTestMessageDto>>): Array<TelegramTestMessageDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `sendTelegramTestMessage()` */
+  static readonly SendTelegramTestMessagePath = '/api/v1/notifications/telegram/test';
+
+  /**
+   * Повідомлення боту «від імені чату» (лише заглушка): код прив'язки, /stop. Одразу обробляється й відправляється черга.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `sendTelegramTestMessage()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  sendTelegramTestMessage$Response(params: SendTelegramTestMessage$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<TelegramTestMessageDto>>> {
+    const obs = sendTelegramTestMessage(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Повідомлення боту «від імені чату» (лише заглушка): код прив'язки, /stop. Одразу обробляється й відправляється черга.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `sendTelegramTestMessage$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  sendTelegramTestMessage(params: SendTelegramTestMessage$Params, context?: HttpContext): Observable<Array<TelegramTestMessageDto>> {
+    const resp = this.sendTelegramTestMessage$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<TelegramTestMessageDto>>): Array<TelegramTestMessageDto> => r.body)
     );
   }
 
