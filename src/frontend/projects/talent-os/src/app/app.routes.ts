@@ -117,6 +117,11 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/assessments/my-assessments').then((m) => m.MyAssessments),
       },
       {
+        // Відповідальним за захід може бути будь-хто, без ролі навчання: чужий захід сервер не віддає (404).
+        path: 'development/my-events/:id',
+        loadComponent: () => import('./modules/development/my-event').then((m) => m.MyTrainingEvent),
+      },
+      {
         path: 'development',
         canActivate: [anyPermissionGuard(PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead)],
         loadChildren: () => import('./modules/development/development.routes').then((m) => m.DEVELOPMENT_ROUTES),

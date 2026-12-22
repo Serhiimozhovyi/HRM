@@ -6,6 +6,7 @@ import { PERMISSIONS } from '../../core/permissions';
 export const PORTAL_ROUTES: Routes = [
   { path: '', pathMatch: 'full', loadComponent: () => import('./questionnaire-list').then((m) => m.QuestionnaireList) },
   { path: ':id', loadComponent: () => import('./questionnaire-detail').then((m) => m.QuestionnaireDetail) },
+  { path: ':id/personal-sheet', loadComponent: () => import('./personal-sheet').then((m) => m.PersonalSheet) },
 ];
 
 /** Служба безпеки: `/security/questionnaires` (розділ IV, документи, висновок). */

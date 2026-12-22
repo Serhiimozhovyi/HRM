@@ -119,7 +119,20 @@ public static class DevelopmentTemplateCodes
     /// <summary>Результат оцінювання відкрито (працівнику: email і в застосунку). Лише посилання.</summary>
     public const string AssessmentReleased = "development.assessment-released";
 
-    public static readonly IReadOnlyList<string> AllowedModelKeys = ["course", "date", "days", "count", "department", "link", "no_account", "program"];
+    /// <summary>Нагадування про захід учаснику (зріз 3, ТЗ 8): вид навчання, дата, час, місце, текст посилання.</summary>
+    public const string EventReminder = "development.event-reminder";
+
+    /// <summary>Те саме відповідальному: ще кількість учасників і скільки з них без облікового запису (список — лише в HRM, Q-296).</summary>
+    public const string EventReminderLead = "development.event-reminder-lead";
+
+    /// <summary>Захід перенесено: нові дата, час і місце (учасникам і відповідальному).</summary>
+    public const string EventRescheduled = "development.event-rescheduled";
+
+    /// <summary>Захід скасовано (учасникам і відповідальному); причини в повідомленні немає.</summary>
+    public const string EventCancelled = "development.event-cancelled";
+
+    public static readonly IReadOnlyList<string> AllowedModelKeys =
+        ["course", "date", "days", "count", "department", "link", "no_account", "program", "time", "place", "link_text"];
 
     /// <summary>Кидає <see cref="ArgumentException"/>, якщо шаблон розвитку отримав змінну поза білим списком.</summary>
     public static void EnsureModel(string templateCode, IEnumerable<string> keys)

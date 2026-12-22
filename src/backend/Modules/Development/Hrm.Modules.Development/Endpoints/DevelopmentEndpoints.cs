@@ -112,6 +112,7 @@ internal static class DevelopmentEndpoints
             .WithDescription("Поіменна розгортка потреби за видом (і підприємством): ПІБ, підрозділ, посада, строк і причина (never, expired, expiring). Лише в області користувача; кожен перегляд пишеться в журнал доступу.");
 
         // ---- Заходи й учасники (зріз 3, ТЗ 8, PR 3) ----
+        const string SignedIn = "access.me.read";
         const string read = DevelopmentPermissionCodes.EventsRead, manage = DevelopmentPermissionCodes.EventsManage, fact = DevelopmentPermissionCodes.EventsFact;
         types.MapGet("/events", (DateOnly? from, DateOnly? to, Guid? courseId, string? status, TrainingEvents e, CancellationToken ct) => e.List(from, to, courseId, status, ct))
             .WithName("listTrainingEvents").RequirePermission(read)
@@ -126,7 +127,22 @@ internal static class DevelopmentEndpoints
             .WithDescription("Коди: course_not_found (404); course_archived (409); dates_invalid, duration_invalid, capacity_invalid, responsible_not_found, enterprise_not_found, enterprise_required, title_too_long, location_too_long, link_too_long (422).");
         types.MapPut("/events/{id:guid}", (Guid id, LearningEventBody body, TrainingEvents e, CancellationToken ct) => e.Update(id, body, ct))
             .WithName("updateTrainingEvent").RequirePermission(manage)
-            .WithDescription("Повна заміна полів запланованого заходу. Коди: event_not_found (404); event_closed, course_locked, concurrency (409); capacity_below_participants та коди створення (422).");
+            .WithDescription("Повна заміна полів запланованого заходу. Коди: event_not_found (404); event_closed, course_locked, dates_locked (є учасники — переносьте через /reschedule), concurrency (409); capacity_below_participants та коди створення (422).");
+        types.MapPost("/events/{id:guid}/reschedule", (Guid id, LearningEventRescheduleBody body, TrainingEvents e, CancellationToken ct) => e.Reschedule(id, body, ct))
+            .WithName("rescheduleTrainingEvent").RequirePermission(manage)
+            .WithDescription("Перенести запланований захід: історія, rescheduleCount + 1, повідомлення учасникам і відповідальному, нагадування надсилаються заново. Коди: event_not_found (404); event_closed, concurrency (409); dates_invalid, duration_invalid, reschedule_in_past, reschedule_same_dates, reason_too_long (422).");
+        types.MapPost("/events/{id:guid}/cancel", (Guid id, LearningEventCancelBody body, TrainingEvents e, CancellationToken ct) => e.Cancel(id, body, ct))
+            .WithName("cancelTrainingEvent").RequirePermission(manage)
+            .WithDescription("Скасувати запланований захід або той, що триває; причина обов'язкова й у повідомлення не йде. Коди: event_not_found (404); event_closed, concurrency (409); reason_required, reason_too_long (422).");
+        types.MapGet("/events/{id:guid}/reschedules", (Guid id, TrainingEvents e, CancellationToken ct) => e.Reschedules(id, ct))
+            .WithName("listTrainingEventReschedules").RequirePermission(read).WithDescription("Історія перенесень, від останнього. Код: event_not_found (404).");
+        // Відповідальний за захід — будь-який користувач (без ролі навчання): лише вхід, чужий захід — 404.
+        types.MapGet("/my-events", (MyTrainingEvents e, CancellationToken ct) => e.List(ct))
+            .WithName("listMyTrainingEvents").RequirePermission(SignedIn)
+            .WithDescription("Заходи, за які відповідає поточний користувач: незавершені й завершені за останні 60 днів.");
+        types.MapGet("/my-events/{id:guid}", (Guid id, MyTrainingEvents e, CancellationToken ct) => e.Get(id, ct))
+            .WithName("getMyTrainingEvent").RequirePermission(SignedIn)
+            .WithDescription("Захід відповідального з усіма учасниками поіменно; hasAccount = false — людину треба попередити особисто. Перегляд — у журналі доступу. Код: event_not_found (404), зокрема для чужого заходу.");
         types.MapGet("/events/{id:guid}/participants", (Guid id, string? cursor, int? limit, TrainingEvents e, CancellationToken ct) => e.Participants(id, cursor, limit, ct))
             .WithName("listTrainingEventParticipants").RequirePermission(read)
             .WithDescription("Поіменно — лише учасники з підрозділів області; кожен перегляд пишеться в журнал доступу.");

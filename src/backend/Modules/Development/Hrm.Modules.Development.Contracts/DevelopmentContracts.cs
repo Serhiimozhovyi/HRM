@@ -136,6 +136,18 @@ public sealed record AssessmentReleased(Guid SubjectId) : IIntegrationEvent;
 [IntegrationEvent("development.assessments-purged")]
 public sealed record AssessmentsPurged(IReadOnlyList<Guid> SessionIds, IReadOnlyList<Guid> SubjectIds) : IIntegrationEvent;
 
+/// <summary>Крок нагадування про захід (<c>d7</c>, <c>d1</c>, <c>h1</c>) учаснику або відповідальному. <paramref name="Version"/> — кількість перенесень на момент кроку.</summary>
+[IntegrationEvent("development.event-reminder")]
+public sealed record TrainingEventReminder(Guid EventId, Guid PersonId, string Step, int Version) : IIntegrationEvent;
+
+/// <summary>Захід перенесено: учасникам і відповідальному — нові дата й час.</summary>
+[IntegrationEvent("development.event-rescheduled")]
+public sealed record TrainingEventRescheduled(Guid EventId, int Version) : IIntegrationEvent;
+
+/// <summary>Захід скасовано: учасникам і відповідальному.</summary>
+[IntegrationEvent("development.event-cancelled")]
+public sealed record TrainingEventCancelled(Guid EventId, int Version) : IIntegrationEvent;
+
 [IntegrationEvent("development.purged")]
 public sealed record LearningPurged(IReadOnlyList<Guid> AssignmentIds) : IIntegrationEvent;
 
@@ -176,6 +188,18 @@ public sealed record LearningPlanNotice(
 /// <summary>Запрошення оцінити: скільки анкет ще не заповнено і до якої дати. Без ПІБ і назви сесії.</summary>
 public sealed record AssessmentInvitationNotice(Guid SessionId, int Pending, DateOnly EndsOn);
 
+/// <summary>
+/// Дані повідомлень про захід: вид навчання, час, місце, текст посилання, кількості. Без ПІБ, назви групи й причини скасування (вільний текст).
+/// </summary>
+public sealed record TrainingEventNotice(
+    Guid EventId, string CourseTitle, DateTimeOffset StartsAt, string? Location, string? OnlineLinkText, string Status, int Version, int Participants, int WithoutAccount);
+
+/// <summary>Адресати повідомлення про захід: облікові записи учасників і відповідального (відповідальний серед учасників не повторюється).</summary>
+public sealed record TrainingEventAudience(TrainingEventNotice Event, IReadOnlyList<Guid> ParticipantUserIds, Guid? ResponsibleUserId);
+
+/// <summary>Один адресат нагадування: учасник або відповідальний (<paramref name="Lead"/>); <paramref name="UserId"/> null — облікового запису немає.</summary>
+public sealed record TrainingEventRecipient(TrainingEventNotice Event, Guid? UserId, bool Lead);
+
 public interface ILearningNoticeDirectory
 {
     /// <summary>Незаповнені анкети користувача в активній сесії; null — сесія не активна або анкет немає.</summary>
@@ -183,6 +207,12 @@ public interface ILearningNoticeDirectory
 
     /// <summary>Користувач, якому відкрито результат; null — результат не відкрито або облікового запису немає.</summary>
     Task<Guid?> AssessmentResultUser(Guid subjectId, CancellationToken ct = default);
+
+    /// <summary>Захід з усіма адресатами для <c>development.event-rescheduled</c> і <c>development.event-cancelled</c>; null — заходу немає.</summary>
+    Task<TrainingEventAudience?> TrainingAudience(Guid eventId, CancellationToken ct = default);
+
+    /// <summary>Адресат нагадування; null — заходу немає або особа вже не учасник і не відповідальний.</summary>
+    Task<TrainingEventRecipient?> TrainingRecipient(Guid eventId, Guid personId, CancellationToken ct = default);
 
     /// <summary>ІПР для листів <c>development.idp-*</c>; null — плану немає.</summary>
     Task<LearningPlanNotice?> Plan(Guid idpId, CancellationToken ct = default);
@@ -229,4 +259,7 @@ public interface IDevelopmentJobs
 
     /// <summary><c>development-need</c> (ТЗ 8, PR 2): розрахунок річної потреби для запитів у черзі (<c>need_calc.status = running</c>). Повертає кількість оброблених розрахунків; тогл <c>development.events</c> вимкнено — 0.</summary>
     Task<int> RunNeed(CancellationToken ct = default);
+
+    /// <summary><c>development-events</c> (ТЗ 8, PR 4): «заплановано» → «триває» в час початку й нагадування за 7 днів, 1 день, 1 годину. Тогл <c>development.events</c> вимкнено — 0.</summary>
+    Task<int> RunEvents(CancellationToken ct = default);
 }

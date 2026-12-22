@@ -126,6 +126,8 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<AssessmentAnswers>();
         services.AddScoped<AssessmentTeam>();
         services.AddScoped<AssessmentLatest>();
+        services.AddScoped<TrainingEventWorker>();
+        services.AddScoped<MyTrainingEvents>();
         services.AddScoped<ILearningOverview, LearningOverview>();
         services.AddScoped<ILearningNoticeDirectory, LearningNoticeDirectory>();
         services.AddScoped<ITrainingIntakeLookup, TrainingIntakeLookup>();
