@@ -48,7 +48,7 @@ export function safeUrl(v: string | null | undefined): string | null {
               <dd>{{ date(e.startsAt) }}, {{ time(e.startsAt) }} – @if (date(e.endsAt) !== date(e.startsAt)) { {{ date(e.endsAt) }}, }{{ time(e.endsAt) }}</dd>
               @if (e.location) { <dt>{{ 'development.events.f.location' | transloco }}</dt><dd>{{ e.location }}</dd> }
               @if (e.onlineLinkText) {
-                <dt>{{ 'development.events.f.link' | transloco }}</dt>
+                <dt>{{ 'development.mine.link' | transloco }}</dt>
                 <dd>@if (url(e.onlineLinkText); as u) { <a [href]="u" target="_blank" rel="noopener noreferrer" data-test="mine-next-link">{{ u }}</a> } @else { {{ e.onlineLinkText }} }</dd>
               }
               @if (e.responsibleName) { <dt>{{ 'development.events.f.responsible' | transloco }}</dt><dd>{{ e.responsibleName }}</dd> }
@@ -103,7 +103,7 @@ export function safeUrl(v: string | null | undefined): string | null {
           <section>
             <h2>{{ 'development.mine.completed' | transloco }}</h2>
             <table class="grid" data-test="mine-completed">
-              <thead><tr><th scope="col">{{ 'development.need.col.course' | transloco }}</th><th scope="col">{{ 'development.mine.last' | transloco }}</th>
+              <thead><tr><th scope="col">{{ 'development.work.course' | transloco }}</th><th scope="col">{{ 'development.mine.last' | transloco }}</th>
                 <th scope="col" class="n">{{ 'development.mine.hours' | transloco }}</th><th scope="col" class="n">{{ 'development.mine.score' | transloco }}</th></tr></thead>
               <tbody>
                 @for (c of d.completed; track c.id) {
@@ -120,7 +120,7 @@ export function safeUrl(v: string | null | undefined): string | null {
       <section>
         <h2>{{ 'development.mine.' + key | transloco }}</h2>
         <table class="grid" [attr.data-test]="'mine-' + key">
-          <thead><tr><th scope="col">{{ 'development.need.col.course' | transloco }}</th><th scope="col">{{ 'development.mine.state' | transloco }}</th>
+          <thead><tr><th scope="col">{{ 'development.work.course' | transloco }}</th><th scope="col">{{ 'development.mine.state' | transloco }}</th>
             <th scope="col">{{ 'development.mine.dueOn' | transloco }}</th><th scope="col"><span class="sr">{{ 'development.mine.actions' | transloco }}</span></th></tr></thead>
           <tbody>
             @for (a of rows(items); track a.id) {

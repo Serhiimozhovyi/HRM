@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningMonthlyReportDto, LearningMonthlyReportListDto } from 'api';
-import { UiButton, UiEmptyState, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { UiButton, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { kyivDay } from './kyiv-time';
 
@@ -13,7 +13,7 @@ import { kyivDay } from './kyiv-time';
  */
 @Component({
   selector: 'app-monthly-reports',
-  imports: [TranslocoPipe, RouterLink, KyivDatePipe, UiPageHeader, UiEmptyState, UiButton, UiStatusBadge],
+  imports: [TranslocoPipe, RouterLink, KyivDatePipe, UiFormField, UiPageHeader, UiEmptyState, UiButton, UiStatusBadge],
   template: `
     <ui-page-header [title]="'development.reports.title' | transloco" [subtitle]="'development.reports.subtitle' | transloco">
       <a routerLink="/development/dashboard">{{ 'development.dashboard.title' | transloco }}</a>
@@ -25,9 +25,9 @@ import { kyivDay } from './kyiv-time';
     } @else if (list(); as l) {
       @if (l.canGenerate) {
         <form class="bar" (submit)="$event.preventDefault(); generate()">
-          <label>{{ 'development.reports.month' | transloco }}
-            <select (change)="month.set($any($event.target).value)" data-test="mr-month">@for (m of months; track m) { <option [value]="m" [selected]="m === month()">{{ label(m) }}</option> }</select>
-          </label>
+          <ui-form-field #fld1 [label]="'development.reports.month' | transloco">
+            <select [id]="fld1.controlId" (change)="month.set($any($event.target).value)" data-test="mr-month">@for (m of months; track m) { <option [value]="m" [selected]="m === month()">{{ label(m) }}</option> }</select>
+          </ui-form-field>
           <button uiButton type="submit" [disabled]="busy()" data-test="mr-generate">{{ 'development.reports.generate' | transloco }}</button>
         </form>
       }
@@ -60,7 +60,6 @@ import { kyivDay } from './kyiv-time';
   `,
   styles: `
     .bar { display: flex; gap: 12px; align-items: end; margin-bottom: 16px; }
-    .bar label { display: grid; gap: 4px; font-size: 13px; }
     .muted { color: var(--ui-mute); }
     .grid { width: 100%; border-collapse: collapse; font-size: 13px; }
     .grid th, .grid td { padding: 8px 10px; border-bottom: 1px solid var(--ui-line); text-align: left; }

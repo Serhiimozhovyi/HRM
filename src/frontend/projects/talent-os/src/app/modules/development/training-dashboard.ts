@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { NgTemplateOutlet } from '@angular/common';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { DevelopmentService, LearningDashboardDto, LearningDashboardRowDto } from 'api';
-import { UiEmptyState, UiPageHeader } from 'ui';
+import { UiEmptyState, UiFormField, UiPageHeader } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { kyivDay } from './kyiv-time';
 
@@ -17,7 +17,7 @@ interface Cut { key: string; rows: LearningDashboardRowDto[]; need: boolean }
  */
 @Component({
   selector: 'app-training-dashboard',
-  imports: [TranslocoPipe, RouterLink, NgTemplateOutlet, KyivDatePipe, UiPageHeader, UiEmptyState],
+  imports: [TranslocoPipe, RouterLink, NgTemplateOutlet, KyivDatePipe, UiFormField, UiPageHeader, UiEmptyState],
   template: `
     <ui-page-header [title]="'development.dashboard.title' | transloco" [subtitle]="'development.dashboard.subtitle' | transloco">
       <a routerLink="/development/needs">{{ 'development.need.open' | transloco }}</a>
@@ -27,41 +27,41 @@ interface Cut { key: string; rows: LearningDashboardRowDto[]; need: boolean }
       <ui-empty-state icon="graduation" [title]="'development.dashboard.title' | transloco" [description]="'development.events.off' | transloco" data-test="db-off" />
     } @else {
       <div class="bar">
-        <label>{{ 'development.need.year' | transloco }}
-          <select (change)="set({ year: +$any($event.target).value })" data-test="db-year">@for (y of years; track y) { <option [value]="y" [selected]="y === filter().year">{{ y }}</option> }</select>
-        </label>
-        <label>{{ 'development.dashboard.period' | transloco }}
-          <select (change)="set({ period: $any($event.target).value })" data-test="db-period">
+        <ui-form-field #fld1 [label]="'development.need.year' | transloco">
+          <select [id]="fld1.controlId" (change)="set({ year: +$any($event.target).value })" data-test="db-year">@for (y of years; track y) { <option [value]="y" [selected]="y === filter().year">{{ y }}</option> }</select>
+        </ui-form-field>
+        <ui-form-field #fld2 [label]="'development.dashboard.period' | transloco">
+          <select [id]="fld2.controlId" (change)="set({ period: $any($event.target).value })" data-test="db-period">
             <option value="" [selected]="!filter().period">{{ 'development.dashboard.wholeYear' | transloco }}</option>
             @for (q of quarters; track q) { <option [value]="'q' + q" [selected]="filter().period === 'q' + q">{{ 'development.dashboard.quarter' | transloco: { n: q } }}</option> }
             @for (m of months; track m) { <option [value]="'m' + m" [selected]="filter().period === 'm' + m">{{ 'development.dashboard.month.' + m | transloco }}</option> }
           </select>
-        </label>
+        </ui-form-field>
         @if (data(); as d) {
-          <label>{{ 'development.need.col.enterprise' | transloco }}
-            <select (change)="set({ enterpriseId: $any($event.target).value })" data-test="db-enterprise">
+          <ui-form-field #fld3 [label]="'development.need.col.enterprise' | transloco">
+            <select [id]="fld3.controlId" (change)="set({ enterpriseId: $any($event.target).value })" data-test="db-enterprise">
               <option value="">{{ 'development.dashboard.all' | transloco }}</option>
               @for (e of d.options.enterprises; track e.id) { <option [value]="e.id" [selected]="e.id === filter().enterpriseId">{{ e.name }}</option> }
             </select>
-          </label>
-          <label>{{ 'development.dashboard.function' | transloco }}
-            <select (change)="set({ function: $any($event.target).value })" data-test="db-function">
+          </ui-form-field>
+          <ui-form-field #fld4 [label]="'development.dashboard.function' | transloco">
+            <select [id]="fld4.controlId" (change)="set({ function: $any($event.target).value })" data-test="db-function">
               <option value="">{{ 'development.dashboard.all' | transloco }}</option>
               @for (v of d.options.functions; track v) { <option [value]="v" [selected]="v === filter().function">{{ v }}</option> }
             </select>
-          </label>
-          <label>{{ 'development.dashboard.category' | transloco }}
-            <select (change)="set({ category: $any($event.target).value })" data-test="db-category">
+          </ui-form-field>
+          <ui-form-field #fld5 [label]="'development.dashboard.category' | transloco">
+            <select [id]="fld5.controlId" (change)="set({ category: $any($event.target).value })" data-test="db-category">
               <option value="">{{ 'development.dashboard.all' | transloco }}</option>
               @for (v of d.options.categories; track v) { <option [value]="v" [selected]="v === filter().category">{{ v }}</option> }
             </select>
-          </label>
-          <label>{{ 'development.need.col.course' | transloco }}
-            <select (change)="set({ courseId: $any($event.target).value })" data-test="db-course">
+          </ui-form-field>
+          <ui-form-field #fld6 [label]="'development.need.col.course' | transloco">
+            <select [id]="fld6.controlId" (change)="set({ courseId: $any($event.target).value })" data-test="db-course">
               <option value="">{{ 'development.dashboard.all' | transloco }}</option>
               @for (c of d.options.courses; track c.id) { <option [value]="c.id" [selected]="c.id === filter().courseId">{{ c.name }}</option> }
             </select>
-          </label>
+          </ui-form-field>
         }
       </div>
 
@@ -123,8 +123,7 @@ interface Cut { key: string; rows: LearningDashboardRowDto[]; need: boolean }
   `,
   styles: `
     .bar { display: flex; gap: 12px; align-items: end; margin-bottom: 12px; flex-wrap: wrap; }
-    .bar label { display: grid; gap: 4px; font-size: 13px; }
-    .bar select { max-width: 240px; }
+    .bar ui-form-field { min-width: 130px; max-width: 240px; }
     .muted { color: var(--ui-mute); }
     .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 12px 0 20px; }
     .tiles > div { border: 1px solid var(--ui-line); border-radius: var(--ui-r); padding: 12px 14px; }
