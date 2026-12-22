@@ -79,8 +79,12 @@ import { getPsychGroup } from '../fn/psychology/get-psych-group';
 import { GetPsychGroup$Params } from '../fn/psychology/get-psych-group';
 import { getPsychGroupFeedback } from '../fn/psychology/get-psych-group-feedback';
 import { GetPsychGroupFeedback$Params } from '../fn/psychology/get-psych-group-feedback';
+import { getPsychHrReport } from '../fn/psychology/get-psych-hr-report';
+import { GetPsychHrReport$Params } from '../fn/psychology/get-psych-hr-report';
 import { getPsychSchedule } from '../fn/psychology/get-psych-schedule';
 import { GetPsychSchedule$Params } from '../fn/psychology/get-psych-schedule';
+import { getPsychServiceReport } from '../fn/psychology/get-psych-service-report';
+import { GetPsychServiceReport$Params } from '../fn/psychology/get-psych-service-report';
 import { getPsychStats } from '../fn/psychology/get-psych-stats';
 import { GetPsychStats$Params } from '../fn/psychology/get-psych-stats';
 import { GroupEventDto } from '../models/group-event-dto';
@@ -149,6 +153,7 @@ import { registerMyPsychGroup } from '../fn/psychology/register-my-psych-group';
 import { RegisterMyPsychGroup$Params } from '../fn/psychology/register-my-psych-group';
 import { removePsychGroupParticipant } from '../fn/psychology/remove-psych-group-participant';
 import { RemovePsychGroupParticipant$Params } from '../fn/psychology/remove-psych-group-participant';
+import { ReportDto } from '../models/report-dto';
 import { reschedulePsychBooking } from '../fn/psychology/reschedule-psych-booking';
 import { ReschedulePsychBooking$Params } from '../fn/psychology/reschedule-psych-booking';
 import { savePsychGroupAttendance } from '../fn/psychology/save-psych-group-attendance';
@@ -1379,6 +1384,68 @@ export class PsychologyService extends BaseService {
     const resp = this.getPsychStats$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<StatsDto>): StatsDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getPsychServiceReport()` */
+  static readonly GetPsychServiceReportPath = '/api/v1/psych/reports/{code}';
+
+  /**
+   * Звіт служби: головному психологу — уся служба (малі групи приховано) або власна діяльність (mine=true), психологу — лише власна. code: consultations, diagnostics, interviews, bst, trainings, activity. period: month, quarter, year; для власної діяльності ще week і custom (from, to). Перегляд пишеться в журнал доступу до відповіді: збій — 503 access_log_unavailable.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getPsychServiceReport()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPsychServiceReport$Response(params: GetPsychServiceReport$Params, context?: HttpContext): Observable<StrictHttpResponse<ReportDto>> {
+    const obs = getPsychServiceReport(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Звіт служби: головному психологу — уся служба (малі групи приховано) або власна діяльність (mine=true), психологу — лише власна. code: consultations, diagnostics, interviews, bst, trainings, activity. period: month, quarter, year; для власної діяльності ще week і custom (from, to). Перегляд пишеться в журнал доступу до відповіді: збій — 503 access_log_unavailable.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getPsychServiceReport$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPsychServiceReport(params: GetPsychServiceReport$Params, context?: HttpContext): Observable<ReportDto> {
+    const resp = this.getPsychServiceReport$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ReportDto>): ReportDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getPsychHrReport()` */
+  static readonly GetPsychHrReportPath = '/api/v1/psych/stats/reports/{code}';
+
+  /**
+   * Звіт для HR і керівництва: агрегати підприємств області (підрозділи — лише в консультаціях) з порогом малих груп; без психологів, вакансій і етапів ветерана. Перегляд пишеться в журнал доступу до відповіді: збій — 503 access_log_unavailable.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getPsychHrReport()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPsychHrReport$Response(params: GetPsychHrReport$Params, context?: HttpContext): Observable<StrictHttpResponse<ReportDto>> {
+    const obs = getPsychHrReport(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Звіт для HR і керівництва: агрегати підприємств області (підрозділи — лише в консультаціях) з порогом малих груп; без психологів, вакансій і етапів ветерана. Перегляд пишеться в журнал доступу до відповіді: збій — 503 access_log_unavailable.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getPsychHrReport$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPsychHrReport(params: GetPsychHrReport$Params, context?: HttpContext): Observable<ReportDto> {
+    const resp = this.getPsychHrReport$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ReportDto>): ReportDto => r.body)
     );
   }
 

@@ -127,6 +127,9 @@ public static class AccessEntityTypes
 
     /// <summary>Результати опитування заходу: <c>entity_ids</c> — лише id заходу (без id відповідей).</summary>
     public const string GroupFeedback = "group_feedback";
+
+    /// <summary>Перегляд звіту (БВ-19): <c>entity_ids</c> порожній, <c>reason</c> — код звіту, профіль і період.</summary>
+    public const string Report = "report";
 }
 
 /// <summary>Стан картки кандидата: чернетка або передана (висновок видно назовні).</summary>

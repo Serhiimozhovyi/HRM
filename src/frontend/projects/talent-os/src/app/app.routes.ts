@@ -132,6 +132,11 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/psych/stats/psych-stats').then((m) => m.PsychStats),
       },
       {
+        path: 'reports/psych-reports', data: { profile: 'hr' },
+        canActivate: [permissionGuard(PERMISSIONS.psychStatsRead)],
+        loadComponent: () => import('./modules/psych/stats/psych-reports').then((m) => m.PsychReports),
+      },
+      {
         path: 'org/import',
         canActivate: [permissionGuard(PERMISSIONS.orgImport)],
         loadComponent: () => import('./modules/org/org-import').then((m) => m.OrgImport),

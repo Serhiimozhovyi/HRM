@@ -587,12 +587,12 @@ public sealed class PsychReadService(
         if (entityType is not null) query = query.Where(a => a.EntityType == entityType);
         var rows = await query.OrderByDescending(a => a.OccurredAt).Take(300).ToListAsync(ct);
         // Ім'я зовнішнього читача висновку (рекрутер, керівник): психолог бачить, хто дивився висновок.
-        var external = rows.Where(a => a.StaffKind == PsychAccessLogger.RecruitingKind && a.UserId is not null).Select(a => a.UserId!.Value).Distinct().ToList();
+        var external = rows.Where(a => a.StaffKind is PsychAccessLogger.RecruitingKind or PsychAccessLogger.HrKind && a.UserId is not null).Select(a => a.UserId!.Value).Distinct().ToList();
         var names = external.Count == 0 ? [] : (await access.GetUsers(external, ct)).ToDictionary(u => u.UserId, u => u.Name);
         return rows.Select(a => new AccessLogDto(a.Id, a.UserId, a.StaffKind, a.Action, a.EntityType,
             // Дія над процедурою — один об'єкт: другий id (картки) потрібен лише для пошуку.
             a.EntityType == AccessEntityTypes.Assessment && AccessActions.OfProcedure.Contains(a.Action) ? a.EntityIds[..1]
                 : mineIds is null ? a.EntityIds : a.EntityIds.Where(mineIds.Contains).ToArray(), a.Reason, a.OccurredAt,
-            a.StaffKind == PsychAccessLogger.RecruitingKind && a.UserId is { } u ? names.GetValueOrDefault(u) : null)).ToList();
+            a.StaffKind is PsychAccessLogger.RecruitingKind or PsychAccessLogger.HrKind && a.UserId is { } u ? names.GetValueOrDefault(u) : null)).ToList();
     }
 }

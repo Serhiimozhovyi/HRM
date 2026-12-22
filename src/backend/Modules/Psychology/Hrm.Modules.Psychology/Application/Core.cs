@@ -235,6 +235,9 @@ public sealed class PsychAccessLogger(PsychDbContext db, PsychCrypto crypto, ICu
     /// </summary>
     public const string RecruitingKind = "recruiting";
 
+    /// <summary>HR чи керівництво, що дивиться звіт-агрегат (<c>psych.stats.read</c>): <c>user_id</c> і IP відкриті, як у <see cref="RecruitingKind"/>.</summary>
+    public const string HrKind = "hr";
+
     public void Add(string staffKind, string action, string entityType, IEnumerable<Guid> ids, string? reason = null)
     {
         var client = staffKind == ClientKind;

@@ -43,6 +43,24 @@ internal static class PsychEndpoints
             .WithName("getPsychStats")
             .RequirePermission(PsychologyPermissions.StatsRead)
             .RequirePsych(PsychologyModule.Stats.Key);
+
+        // Звіти (БВ-12, БВ-19): два шляхи — два права; профіль визначає сервер, а не клієнт.
+        g.MapGet("/reports/{code}", (string code, string? period, DateOnly? from, DateOnly? to, bool? mine, ReportsService s, CancellationToken ct) =>
+                s.ForService(code, period, from, to, mine == true, ct))
+            .WithName("getPsychServiceReport")
+            .WithDescription("Звіт служби: головному психологу — уся служба (малі групи приховано) або власна діяльність (mine=true), психологу — лише власна. " +
+                             "code: consultations, diagnostics, interviews, bst, trainings, activity. period: month, quarter, year; для власної діяльності ще week і custom (from, to). " +
+                             "Перегляд пишеться в журнал доступу до відповіді: збій — 503 access_log_unavailable.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(PsychologyPermissions.Workspace)
+            .RequirePsych(PsychologyModule.Reports.Key);
+        g.MapGet("/stats/reports/{code}", (string code, string? period, DateOnly? from, ReportsService s, CancellationToken ct) => s.ForHr(code, period, from, ct))
+            .WithName("getPsychHrReport")
+            .WithDescription("Звіт для HR і керівництва: агрегати підприємств області (підрозділи — лише в консультаціях) з порогом малих груп; без психологів, вакансій і етапів ветерана. " +
+                             "Перегляд пишеться в журнал доступу до відповіді: збій — 503 access_log_unavailable.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(PsychologyPermissions.StatsRead)
+            .RequirePsych(PsychologyModule.Stats.Key, PsychologyModule.Reports.Key);
     }
 
     private static void MapSelf(RouteGroupBuilder g)
