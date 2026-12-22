@@ -15,6 +15,9 @@ public interface ILetterRenderer
 {
     /// <summary>Відтворює email-шаблон; null, якщо шаблону з таким кодом немає.</summary>
     Task<RenderedLetter?> Render(string templateCode, LetterModel model, CancellationToken ct = default);
+
+    /// <summary>Те саме для шаблонів зі своїм набором змінних.</summary>
+    Task<RenderedLetter?> Render(string templateCode, IReadOnlyDictionary<string, string> model, CancellationToken ct = default);
 }
 
 /// <summary>Шаблони листів, якими користується Candidate Portal (сідяться міграцією Notifications).</summary>
@@ -38,6 +41,9 @@ public interface IExternalEmailQueue
     Task<bool> Enqueue(
         string templateCode, string toEmail, IReadOnlyDictionary<string, string> model, string dedupeKey, bool containsSecret = false,
         CancellationToken ct = default);
+
+    /// <summary>Стан листа зовнішньому одержувачу за ключем: <c>queued</c>, <c>sent</c>, <c>failed</c>; <c>null</c> — у черзі такого немає.</summary>
+    Task<string?> Status(string dedupeKey, CancellationToken ct = default);
 
     /// <summary>Видаляє з черги листи зовнішнім одержувачам за ключами дедуплікації (ретенція модуля-джерела). Повертає кількість.</summary>
     Task<int> Forget(IReadOnlyCollection<string> dedupeKeys, CancellationToken ct = default);

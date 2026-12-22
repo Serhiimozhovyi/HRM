@@ -29,11 +29,12 @@ public static class RecruitingPermissions
     public const string ShortlistWrite = "recruiting.shortlist.write";
     public const string InterviewQuestionsWrite = "recruiting.interview-questions.write";
 
-    // Офер (TDD offer-approval). approve / approve_salary діють із PR 2 (погодження через Processes).
+    // Офер (TDD offer-approval). approve — крок керівника вакансії, approve_salary — C&B, approve_hrbp — HRBP (за правилом підрозділу).
     public const string OfferRead = "recruiting.offer.read";
     public const string OfferWrite = "recruiting.offer.write";
     public const string OfferApprove = "recruiting.offer.approve";
     public const string OfferApproveSalary = "recruiting.offer.approve_salary";
+    public const string OfferApproveHrbp = "recruiting.offer.approve_hrbp";
 
     /// <summary>
     /// Висновок психолога в карті найму, перехід на офер чи найм заявки з переданою карткою, прийняття відповідальності (разом із
@@ -75,7 +76,7 @@ public sealed class RecruitingModule : ModuleBase
 
     public static readonly FeatureDefinition OfferFeature = new(
         RecruitingFeatureKeys.Offer, "—", "Офер кандидату",
-        "Вмикає офер як окремий документ за заявкою кандидата: умови з версіями (посада, дата виходу, оклад, випробувальний строк, умови), вкладка «Офер» у картці кандидата. Вимкнено — ендпоінти оферу 404, етап «офер» працює як раніше.");
+        "Вмикає офер як окремий документ за заявкою кандидата: умови з версіями (посада, дата виходу, оклад, випробувальний строк, умови), погодження, лист кандидату й відповідь. Перевести на «Прийнятий» можна лише з прийнятим офером (вимикається для вакансії), а лист етапу «Офер» замінює лист погодженого оферу. Вимкнено — ендпоінти оферу 404, етапи працюють як раніше.");
 
     public override string Name => "Recruiting";
     public override string Schema => "recruit";
@@ -87,7 +88,8 @@ public sealed class RecruitingModule : ModuleBase
     public override IReadOnlyList<SettingDefinition> Settings =>
     [
         new("recruiting.bulk-max", "Найм: максимум записів у масовій дії", SettingValueType.Int, "500", 1, 500),
-        new("recruiting.views-max-per-user", "Найм: максимум збережених видів списку кандидатів на користувача", SettingValueType.Int, "30", 1, 100)
+        new("recruiting.views-max-per-user", "Найм: максимум збережених видів списку кандидатів на користувача", SettingValueType.Int, "30", 1, 100),
+        new(RecruitingActionSource.OfferApprovalDays, "Найм: строк погодження оферу, днів", SettingValueType.Int, "2", 0, 30, Permission: SettingDefinition.HrPolicyPermission)
     ];
 
     public override IReadOnlyList<Permission> Permissions =>
@@ -109,9 +111,10 @@ public sealed class RecruitingModule : ModuleBase
         new(RecruitingPermissions.ShortlistWrite, "Позначка short list на заявці кандидата"),
         new(RecruitingPermissions.InterviewQuestionsWrite, "Набір питань до інтерв'ю й критеріїв оцінки"),
         new(RecruitingPermissions.OfferRead, "Перегляд оферу кандидату (оклад — лише з org.salary.read)"),
-        new(RecruitingPermissions.OfferWrite, "Створення й редагування чернетки оферу, скасування оферу"),
-        new(RecruitingPermissions.OfferApprove, "Погодження оферу (керівник найму, HRBP)"),
+        new(RecruitingPermissions.OfferWrite, "Створення й редагування чернетки оферу, подання на погодження, скасування оферу"),
+        new(RecruitingPermissions.OfferApprove, "Погодження оферу керівником найму (лише його вакансії)"),
         new(RecruitingPermissions.OfferApproveSalary, "Погодження окладу в офері (C&B)"),
+        new(RecruitingPermissions.OfferApproveHrbp, "Погодження оферу HRBP (якщо ввімкнено для підрозділу)"),
         new(RecruitingPermissions.PsychConclusionRead, "Висновок психолога про кандидата в карті найму й прийняття відповідальності за «умовно рекомендовано»",
             Isolated: true, GrantedWithRole: true)
     ];
@@ -122,6 +125,8 @@ public sealed class RecruitingModule : ModuleBase
         services.AddIntegrationEvents(typeof(Contracts.RequisitionSubmitted).Assembly);
         services.AddScoped<Application.Visibility>();
         services.AddScoped<Application.OfferAccess>();
+        services.AddScoped<Application.OfferApprovals>();
+        services.AddScoped<IOfferNoticeDirectory, Application.OfferNoticeDirectory>();
         services.AddScoped<Application.CandidateViews>();
         services.AddScoped<Application.CandidateSearchEngine>();
         services.TryAddSingleton(new Application.SearchBudgets());
@@ -137,6 +142,7 @@ public sealed class RecruitingModule : ModuleBase
         // Вакансії для знімків HR-метрик (Reports): без окладу.
         services.AddScoped<IVacancyFacts, VacancyFacts>();
         services.AddScoped<IPendingActionSource, RecruitingActionSource>();
+        services.AddScoped<IOfferLetterDirectory, Application.OfferLetterDirectory>();
         services.AddScoped<IRecruitingJobs, Application.RecruitingJobs>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ResumeParseTaskType>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ShortlistTaskType>();

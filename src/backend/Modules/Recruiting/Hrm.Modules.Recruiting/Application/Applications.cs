@@ -183,6 +183,8 @@ internal sealed partial class ApplicationMover(
             throw new AppException("psych_check_disabled", "Перевірку психолога вимкнено: перевести кандидата на цей етап не можна.");
         await CheckPsych(application, target, bulkOperationId is not null, ct);
         var vacancy = await db.Vacancies.FirstAsync(v => v.Id == application.VacancyId, ct);
+        var offers = await toggles.IsEnabled(RecruitingFeatureKeys.Offer, ct);
+        if (offers && target.Code == StageCodes.Hired && application.Status == ApplicationStatus.Active && vacancy.IsOpen) await CheckOffer(application, vacancy, ct);
         var candidateHasEmail = await db.Candidates.AsNoTracking().AnyAsync(c => c.Id == application.CandidateId && c.Email != null, ct);
         var now = time.GetUtcNow();
         var from = application.StageCode;
@@ -194,7 +196,9 @@ internal sealed partial class ApplicationMover(
 
         // Лист ставимо в чергу лише коли тогл recruiting.letters увімкнено: історія відображає фактичний стан.
         var toggleOn = await toggles.IsEnabled(RecruitingModule.LettersFeature.Key, ct);
-        var letters = sendLetter && toggleOn;
+        // З модулем оферу пропозицію кандидат отримує лише листом погодженого оферу (БВ-ОФ-5), а не автолистом етапу.
+        var template = offers && target.Code == StageCodes.Offer ? null : target.CandidateTemplate;
+        var letters = sendLetter && toggleOn && template is not null;
 
         var closesVacancy = false;
         if (active && target.Code == StageCodes.Hired)
@@ -205,6 +209,9 @@ internal sealed partial class ApplicationMover(
         application.SetBulkOperation(bulkOperationId);
         transition.SetBulkOperation(bulkOperationId);
         db.Transitions.Add(transition);
+
+        if (application.Status == ApplicationStatus.Hired) await OfferClosing.CancelUnfinished(db, application.Id, now, ct);
+        if (application.Status == ApplicationStatus.Rejected) await OfferClosing.Cancel(db, [application.Id], now, ct);
 
         if (closesVacancy)
         {
@@ -219,14 +226,23 @@ internal sealed partial class ApplicationMover(
                 withdrawn.SetBulkOperation(bulkOperationId);
                 db.Transitions.Add(withdrawn);
             }
+            await OfferClosing.Cancel(db, others.Select(o => o.Id).ToList(), now, ct);
         }
         await db.SaveChangesAsync(ct);
-        return new MoveOutcome(application, target, transition, LetterStatuses.Of(sendLetter, toggleOn, target.CandidateTemplate, candidateHasEmail));
+        return new MoveOutcome(application, target, transition, LetterStatuses.Of(sendLetter, toggleOn, template, candidateHasEmail));
     }
 }
 
 internal sealed partial class ApplicationMover
 {
+    /// <summary>«Прийнятий» — лише з прийнятим офером (БВ-ОФ-8); блок вимикається для вакансії (Q-303).</summary>
+    private async Task CheckOffer(JobApplication application, Vacancy vacancy, CancellationToken ct)
+    {
+        if (!vacancy.OfferRequired) return;
+        if (!await db.Offers.AnyAsync(o => o.ApplicationId == application.Id && o.Status == OfferStatuses.Accepted, ct))
+            throw new AppException("offer_not_accepted", "Спершу кандидат має прийняти офер: внесіть його відповідь у картці найму.", 409);
+    }
+
     /// <summary>
     /// Висновок психолога на переході до офера чи найму (ADR-0024, TDD «Психологія, зріз 2»). Лише для заявки, що проходила <c>psych_check</c>: інакше
     /// порт не викликається й 503 бути не може. Окремий перехід: (1) чи є передана картка; (2) без <c>recruiting.psych-conclusion.read</c> в області
@@ -414,7 +430,7 @@ internal sealed class GetHiringCardHandler(
 
 public sealed record LetterPreviewQuery(Guid ApplicationId, string Stage) : IQuery<LetterPreviewDto>;
 
-internal sealed class LetterPreviewHandler(RecruitingDbContext db, Visibility visibility, ILetterRenderer renderer)
+internal sealed class LetterPreviewHandler(RecruitingDbContext db, Visibility visibility, ILetterRenderer renderer, IFeatureToggles toggles)
     : IQueryHandler<LetterPreviewQuery, LetterPreviewDto>
 {
     public async Task<LetterPreviewDto> Handle(LetterPreviewQuery query, CancellationToken ct)
@@ -424,7 +440,8 @@ internal sealed class LetterPreviewHandler(RecruitingDbContext db, Visibility vi
             ?? throw new NotFoundException("stage_not_found", "Етап не знайдено.");
         var candidate = await db.Candidates.AsNoTracking().FirstAsync(c => c.Id == application.CandidateId, ct);
         var hasEmail = candidate.Email is not null;
-        if (stage.CandidateTemplate is null) return new LetterPreviewDto(stage.Code, stage.Name, false, hasEmail, null, null);
+        if (stage.CandidateTemplate is null || (stage.Code == StageCodes.Offer && await toggles.IsEnabled(RecruitingFeatureKeys.Offer, ct)))
+            return new LetterPreviewDto(stage.Code, stage.Name, false, hasEmail, null, null);
 
         var vacancy = await db.Vacancies.AsNoTracking().FirstAsync(v => v.Id == application.VacancyId, ct);
         var letter = await renderer.Render(stage.CandidateTemplate,

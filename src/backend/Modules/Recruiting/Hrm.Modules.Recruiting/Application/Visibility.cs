@@ -84,6 +84,12 @@ internal sealed class Visibility(RecruitingDbContext db, IDataScope scope, ICurr
     public async Task<bool> RunsOrManagesVacancy(JobApplication application, CancellationToken ct)
     {
         if (await Allows(application, RecruitingPermissions.ApplicationMove, ct)) return true;
+        return await ManagesVacancy(application, ct);
+    }
+
+    /// <summary>Керівник саме цієї вакансії: автор заявки на підбір або керівник штатної одиниці. Ведення воронки права керівника не дає.</summary>
+    public async Task<bool> ManagesVacancy(JobApplication application, CancellationToken ct)
+    {
         if (user.UserId is not { } me) return false;
         var person = user.EmployeeId;
         return await (from v in db.Vacancies.AsNoTracking()

@@ -16,6 +16,12 @@ internal sealed class LetterRenderer(NotificationsDbContext db) : ILetterRendere
         var template = await db.Templates.AsNoTracking().FirstOrDefaultAsync(t => t.Code == templateCode && t.Channel == Channels.Email, ct);
         return template is null ? null : new RenderedLetter(Scribe.Render(template.Subject, model), Scribe.Render(template.Body, model));
     }
+
+    public async Task<RenderedLetter?> Render(string templateCode, IReadOnlyDictionary<string, string> model, CancellationToken ct = default)
+    {
+        var template = await db.Templates.AsNoTracking().FirstOrDefaultAsync(t => t.Code == templateCode && t.Channel == Channels.Email, ct);
+        return template is null ? null : new RenderedLetter(Scribe.Render(template.Subject, model), Scribe.Render(template.Body, model));
+    }
 }
 
 internal static class Scribe

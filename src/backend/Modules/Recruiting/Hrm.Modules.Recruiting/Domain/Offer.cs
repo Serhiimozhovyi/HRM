@@ -1,9 +1,10 @@
+using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Security;
 
 namespace Hrm.Modules.Recruiting.Domain;
 
-/// <summary>Стани оферу (TDD offer-approval). PR 1 використовує лише <see cref="Draft"/> і <see cref="Cancelled"/>; решту вводять PR 2–3.</summary>
+/// <summary>Стани оферу (TDD offer-approval): чернетка → погодження → погоджено чи повернуто; → надіслано → відповідь кандидата чи сплив строку.</summary>
 public static class OfferStatuses
 {
     public const string Draft = "draft";
@@ -30,6 +31,7 @@ public sealed class Offer : Entity
 {
     public const int ConditionsMax = 2000;
     public const int MaxProbationMonths = 6;
+    public const int DeclineReasonMax = 1000;
 
     public Guid ApplicationId { get; private set; }
     public int Version { get; private set; }
@@ -47,6 +49,25 @@ public sealed class Offer : Entity
     [Sensitive] public string? Conditions { get; private set; }
     public DateOnly? RespondBy { get; private set; }
     public DateTimeOffset? CancelledAt { get; private set; }
+
+    /// <summary>Хто й коли подав версію на погодження; він же не погоджує її сам (<c>self_approval</c>).</summary>
+    public DateTimeOffset? SubmittedAt { get; private set; }
+    public Guid? SubmittedBy { get; private set; }
+
+    /// <summary>Коли погодження завершилося (погоджено чи повернуто).</summary>
+    public DateTimeOffset? DecidedAt { get; private set; }
+
+    public DateTimeOffset? SentAt { get; private set; }
+    public Guid? SentBy { get; private set; }
+
+    /// <summary>Скільки разів ставили лист кандидату (повтор — після зміни адреси чи збою); 0 — рекрутер передав умови сам, система лише відлічує строк.</summary>
+    public int LetterNumber { get; private set; }
+
+    /// <summary>Коли рекрутер вніс відповідь кандидата (БВ-ОФ-6).</summary>
+    public DateTimeOffset? RespondedAt { get; private set; }
+
+    /// <summary>Причина відмови словами кандидата; може містити особисте, тож у журнал не йде.</summary>
+    [Sensitive] public string? DeclineReason { get; private set; }
 
     private Offer() { }
 
@@ -89,6 +110,101 @@ public sealed class Offer : Entity
         RespondBy = previous.RespondBy;
     }
 
+    /// <summary>
+    /// Подає чернетку на погодження й повертає кроки раунду. Умови мають бути повними: погоджувачі й кандидат бачать саме цю версію, а офер без
+    /// окладу обійшов би C&amp;B (Q-300).
+    /// </summary>
+    public IReadOnlyList<OfferApprovalStep> Submit(IEnumerable<string> kinds, Guid by, DateTimeOffset now, DateOnly today)
+    {
+        EnsureDraft();
+        var missing = new List<string>();
+        if (PositionName.Length == 0) missing.Add("посада");
+        if (StartDate is null) missing.Add("дата виходу");
+        if (SalaryAmount is null) missing.Add("оклад");
+        if (RespondBy is null) missing.Add("строк відповіді кандидата");
+        if (missing.Count > 0)
+            throw new AppException("offer_incomplete", $"Перед погодженням заповніть умови: {string.Join(", ", missing)}.");
+        if (RespondBy < today) throw new AppException("offer_respond_by_passed", "Строк відповіді кандидата вже минув: змініть його перед погодженням.");
+        Status = OfferStatuses.OnApproval;
+        SubmittedAt = now;
+        SubmittedBy = by;
+        Raise(new OfferSubmitted(Id, ApplicationId, DepartmentId));
+        return kinds.Select(k => new OfferApprovalStep(Id, k)).ToList();
+    }
+
+    /// <summary>
+    /// Застосовує рішення за кроком: усі погодили — офер погоджено; будь-яке повернення закриває решту кроків раунду. <c>false</c> — крок чи
+    /// офер уже закрито (повтор події, скасований офер): нічого не змінено.
+    /// </summary>
+    public bool ApplyDecision(IReadOnlyCollection<OfferApprovalStep> steps, OfferApprovalStep step, bool approved, Guid? by, DateTimeOffset at)
+    {
+        if (Status != OfferStatuses.OnApproval || step.OfferId != Id || !step.IsPending) return false;
+        step.Decide(approved, by, at);
+        if (!approved)
+        {
+            foreach (var other in steps) other.Cancel();
+            Finish(OfferStatuses.Returned, at);
+        }
+        else if (steps.All(s => s.Status == OfferStepStatuses.Approved)) Finish(OfferStatuses.Approved, at);
+        return true;
+    }
+
+    private void Finish(string status, DateTimeOffset at)
+    {
+        Status = status;
+        DecidedAt = at;
+        Raise(new OfferDecided(Id, ApplicationId, DepartmentId, status == OfferStatuses.Approved));
+    }
+
+    /// <summary>Фіксує передачу умов кандидату: лише погоджена версія (БВ-ОФ-2) і поки строк відповіді не минув.</summary>
+    public void Send(bool letter, Guid? by, DateTimeOffset now, DateOnly today)
+    {
+        // Ту саму погоджену версію можна надіслати ще раз: лист не дійшов, адресу виправлено.
+        var again = letter && Status == OfferStatuses.Sent;
+        if (Status != OfferStatuses.Approved && !again)
+            throw new AppException("offer_not_approved", "Надіслати можна лише погоджений офер.", 409);
+        if (RespondBy < today)
+            throw new AppException("offer_respond_by_passed", "Строк відповіді кандидата вже минув: скасуйте офер і погодьте нову версію з новим строком.");
+        Status = OfferStatuses.Sent;
+        SentAt = now;
+        SentBy = by;
+        if (letter) LetterNumber++;
+        Raise(new OfferSent(Id, ApplicationId, DepartmentId, letter ? LetterNumber : 0));
+    }
+
+    /// <summary>
+    /// Відповідь кандидата. Після спливу строку теж приймається: кандидат міг відповісти вчасно, а рекрутер внести пізніше. Внесену відповідь можна
+    /// змінити на протилежну (помилка чи кандидат передумав), доки заявка відкрита.
+    /// </summary>
+    public void Respond(bool accepted, string? reason, DateTimeOffset now)
+    {
+        if (Status is not (OfferStatuses.Sent or OfferStatuses.Expired) && Status != (accepted ? OfferStatuses.Declined : OfferStatuses.Accepted))
+            throw new AppException("offer_not_sent", "Відповідь можна внести лише на надісланий офер.", 409);
+        if (!accepted && string.IsNullOrWhiteSpace(reason))
+            throw new AppException("offer_decline_reason_required", "Вкажіть причину відмови кандидата.");
+        Status = accepted ? OfferStatuses.Accepted : OfferStatuses.Declined;
+        RespondedAt = now;
+        DeclineReason = accepted ? null : reason!.Trim();
+        Raise(new OfferResponded(Id, ApplicationId, DepartmentId, Status));
+    }
+
+    /// <summary>Строк відповіді минув (останній день — включно). <c>false</c> — ще не час або відповідь уже є.</summary>
+    public bool Expire(DateOnly today)
+    {
+        if (Status != OfferStatuses.Sent || RespondBy is not { } due || due >= today) return false;
+        Status = OfferStatuses.Expired;
+        Raise(new OfferResponded(Id, ApplicationId, DepartmentId, OfferStatuses.Expired));
+        return true;
+    }
+
+    /// <summary>Скасовує офер разом із незавершеними кроками погодження (запуски процесів закриває обробник <see cref="OfferCancelled"/>).</summary>
+    public void Cancel(DateTimeOffset now, IEnumerable<OfferApprovalStep> steps)
+    {
+        Cancel(now);
+        foreach (var step in steps) step.Cancel();
+        Raise(new OfferCancelled(Id, ApplicationId, DepartmentId));
+    }
+
     public void Cancel(DateTimeOffset now)
     {
         if (OfferStatuses.Closed.Contains(Status) || Status is OfferStatuses.Accepted)
@@ -101,4 +217,77 @@ public sealed class Offer : Entity
     {
         if (!IsDraft) throw new AppException("offer_not_draft", "Змінювати можна лише чернетку оферу.", 409);
     }
+}
+
+/// <summary>Кроки погодження (Q-300): керівник найму й C&amp;B — завжди, HRBP — за налаштуванням підрозділу. Паралельно (Q-304).</summary>
+public static class OfferStepKinds
+{
+    public const string Manager = "manager";
+    public const string Salary = "salary";
+    public const string Hrbp = "hrbp";
+
+    public static readonly IReadOnlyList<string> All = [Manager, Salary, Hrbp];
+}
+
+public static class OfferStepStatuses
+{
+    public const string Pending = "pending";
+    public const string Approved = "approved";
+    public const string Rejected = "rejected";
+    public const string Cancelled = "cancelled";
+}
+
+/// <summary>
+/// Крок погодження версії оферу. Id кроку — кореляція запуску в Processes, тож повторний запуск ідемпотентний. Коментар рішення живе
+/// зашифрованим лише в запуску (<c>ProcessRunInfo.DecisionComment</c>).
+/// </summary>
+public sealed class OfferApprovalStep : Entity
+{
+    public Guid OfferId { get; private set; }
+    public string Kind { get; private set; } = "";
+    public string Status { get; private set; } = OfferStepStatuses.Pending;
+    public Guid? ProcessRunId { get; private set; }
+    public Guid? DecidedBy { get; private set; }
+    public DateTimeOffset? DecidedAt { get; private set; }
+
+    private OfferApprovalStep() { }
+
+    public OfferApprovalStep(Guid offerId, string kind)
+    {
+        OfferId = offerId;
+        Kind = kind;
+    }
+
+    public bool IsPending => Status == OfferStepStatuses.Pending;
+
+    public void Started(Guid runId) => ProcessRunId = runId;
+
+    internal void Decide(bool approved, Guid? by, DateTimeOffset at)
+    {
+        Status = approved ? OfferStepStatuses.Approved : OfferStepStatuses.Rejected;
+        DecidedBy = by;
+        DecidedAt = at;
+    }
+
+    internal void Cancel()
+    {
+        if (IsPending) Status = OfferStepStatuses.Cancelled;
+    }
+}
+
+/// <summary>Правила оферу підрозділу (Q-300): чинне — найближче вгору по дереву підрозділів; без запису HRBP не погоджує.</summary>
+public sealed class OfferDepartmentRule : Entity
+{
+    public Guid DepartmentId { get; private set; }
+    public bool HrbpApproval { get; private set; }
+
+    private OfferDepartmentRule() { }
+
+    public OfferDepartmentRule(Guid departmentId, bool hrbpApproval)
+    {
+        DepartmentId = departmentId;
+        HrbpApproval = hrbpApproval;
+    }
+
+    public void Set(bool hrbpApproval) => HrbpApproval = hrbpApproval;
 }

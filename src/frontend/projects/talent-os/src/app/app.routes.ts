@@ -42,6 +42,12 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/recruiting/applications/hiring-card').then((m) => m.HiringCard),
       },
       {
+        // Погоджувач оферу (C&B, HRBP) не має права на картку кандидата — окрема сторінка лише з умовами й кроками.
+        path: 'recruiting/offers/:applicationId',
+        canActivate: [permissionGuard(PERMISSIONS.offerRead)],
+        loadComponent: () => import('./modules/recruiting/applications/offer-page').then((m) => m.OfferPage),
+      },
+      {
         path: 'onboarding',
         canActivate: [anyPermissionGuard(PERMISSIONS.onboardingCaseRead, PERMISSIONS.onboardingTaskExecute, PERMISSIONS.onboardingTemplateRead)],
         loadChildren: () => import('./modules/onboarding/onboarding.routes').then((m) => m.ONBOARDING_ROUTES),
