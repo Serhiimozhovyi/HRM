@@ -181,3 +181,25 @@ public class JobApplicationTests
         Hrm.Platform.Messaging.IntegrationEventRegistry.NameOf(typeof(VacancyAgeThresholdReached)).ShouldBe("recruiting.vacancy-age-threshold");
     }
 }
+
+public class StageRulesTests
+{
+    [Theory]
+    [InlineData("received,screening,hr_interview,manager_interview,security_check,psych_check,offer", true)]
+    [InlineData("received,custom_a,screening,hr_interview,manager_interview,psych_check,custom_b,security_check,offer", true)]
+    [InlineData("screening,received,hr_interview,manager_interview,security_check,psych_check,offer", false)]
+    [InlineData("received,hr_interview,screening,manager_interview,security_check,psych_check,offer", false)]
+    [InlineData("received,screening,security_check,hr_interview,manager_interview,psych_check,offer", false)]
+    [InlineData("received,screening,hr_interview,manager_interview,security_check,psych_check,offer,custom_a", false)]
+    public void Order_keeps_the_stages_the_logic_reads(string codes, bool valid) =>
+        (StageRules.OrderError(codes.Split(',')) is null).ShouldBe(valid);
+
+    [Fact]
+    public void Switched_off_stage_counts_as_the_previous_active_one()
+    {
+        var off = new PipelineStage("custom_a", "Тест", 20, null, false, null, false);
+        off.SwitchOff(0);
+        var index = StageRules.FunnelIndex([new("received", "А", 10, null, false, null, false), off, new("offer", "Б", 30, null, false, null, false)]);
+        (index["received"], index["custom_a"], index["offer"]).ShouldBe((0, 0, 1));
+    }
+}

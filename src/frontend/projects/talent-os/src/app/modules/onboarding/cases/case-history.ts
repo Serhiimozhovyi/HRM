@@ -18,7 +18,7 @@ import { ONBOARDING_STYLES } from '../common';
         @for (e of items(); track e.id) {
           <li>
             <span class="ui-mono when">{{ e.at | kyivDate: true }}</span>
-            <span><strong>{{ label(e.kind) }}</strong>@if (decisionOf(e); as d) { <span data-test="history-decision"> · {{ 'onboarding.history.decisionValue' | transloco: { value: ('onboarding.decision.' + d | transloco) } }}</span> }@if (e.actorName) { <span class="ui-mute"> · {{ e.actorName }}</span> }</span>
+            <span><strong>{{ label(e.kind) }}</strong>@if (decisionOf(e); as d) { <span data-test="history-decision"> · {{ 'onboarding.history.decisionValue' | transloco: { value: ('onboarding.decision.' + d | transloco) } }}</span> }@if (reasonOf(e); as r) { <span data-test="history-reason"> · {{ 'onboarding.automation.reasonValue' | transloco: { reason: r } }}</span> }@if (e.actorName) { <span class="ui-mute"> · {{ e.actorName }}</span> }</span>
           </li>
         } @empty { <li class="ui-mute">{{ 'onboarding.history.empty' | transloco }}</li> }
       </ol>
@@ -38,6 +38,13 @@ export class CaseHistory implements OnInit {
   protected decisionOf(e: HistoryItemDto): string | null {
     if (e.kind !== 'decision') return null;
     const v = (e.data as Record<string, unknown> | null)?.['decision'];
+    return typeof v === 'string' ? v : null;
+  }
+
+  /** Причину виключення з автоматизації бекенд віддає лише кадровику й керівнику справи. */
+  protected reasonOf(e: HistoryItemDto): string | null {
+    if (e.kind !== 'automation_excluded') return null;
+    const v = (e.data as Record<string, unknown> | null)?.['reason'];
     return typeof v === 'string' ? v : null;
   }
 

@@ -79,6 +79,15 @@ public static class DevelopmentSettings
     public const string AssessmentRetentionYears = "development.assessment.retention-years";
     public const int DefaultAssessmentRetentionYears = 3;
 
+    // ---- Оцінка навчання (БВ-3) ----
+    public const string RatingWindowDays = "development.rating.window-days";
+    public const int DefaultRatingWindowDays = 30;
+    public const string RatingReminderDays = "development.rating.reminder-days";
+    public const int DefaultRatingReminderDays = 1;
+    public const string RatingMinCount = "development.rating.min-count";
+    public const int DefaultRatingMinCount = Domain.RatingRules.MinCountFloor;
+    public const int RatingRetentionYears = 3;
+
     /// <summary>Закриті номінації з переглядами зберігаються 3 роки після закриття (припущення, Q-183).</summary>
     public const int ClosedNominationRetentionYears = 3;
 
@@ -127,6 +136,10 @@ internal sealed class LearningCrypto(IFieldProtector protector)
     public string Nomination(Guid id, string field, string value) => string.IsNullOrEmpty(value) ? "" : protector.Unprotect(value, NominationContext(id, field));
     public string ProtectReviewComment(Guid id, string? text) => string.IsNullOrWhiteSpace(text) ? "" : protector.Protect(text.Trim(), NominationReviewContext(id));
     public string ReviewComment(Guid id, string value) => string.IsNullOrEmpty(value) ? "" : protector.Unprotect(value, NominationReviewContext(id));
+
+    public static string RatingContext(Guid id) => $"develop.event_rating:{id}:comment";
+    public string ProtectRating(Guid id, string? text) => string.IsNullOrWhiteSpace(text) ? "" : protector.Protect(text.Trim(), RatingContext(id));
+    public string Rating(Guid id, string value) => string.IsNullOrEmpty(value) ? "" : protector.Unprotect(value, RatingContext(id));
 
     public static string IdpContext(string table, Guid id, string field) => $"develop.{table}:{id}:{field}";
 

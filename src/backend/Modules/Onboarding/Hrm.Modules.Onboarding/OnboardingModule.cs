@@ -76,6 +76,14 @@ public sealed class OnboardingModule : ModuleBase
         "onboarding.newcomer-cabinet", "—", "«Мій план» новачка й наставника",
         "Вмикає ендпоінти «Мій план» і «Мої підопічні» та автоматичну прив'язку облікового запису новачка за підтвердженим робочим email. Вимкнено — вони повертають 404.");
 
+    public static readonly FeatureDefinition AutomationExclusionFeature = new(
+        "onboarding.automation-exclusion", "—", "Виключення новачка з автоматизації",
+        "Кадровик може виключити новачка з автоматизації навчання й адаптації із зазначенням причини: нагадування йому й автопризначення курсів зупиняються, пункти плану лишаються. Якщо вимкнено, дії немає, а наявні виключення не діють.");
+
+    public static readonly FeatureDefinition WorkplaceReminderFeature = new(
+        "onboarding.workplace-reminder", "—", "Нагадування керівнику про робоче місце новачка",
+        "Керівник отримує нагадування підготувати робоче місце за кілька днів до виходу новачка (Settings onboarding.workplace-remind-days). Працює разом із нагадуваннями адаптації. Якщо вимкнено, цього нагадування немає.");
+
     public static readonly FeatureDefinition RetentionFeature = new(
         "onboarding.retention", "—", "Ретенція скасованих справ",
         "Вмикає щоденну джобу onboarding-retention: знеособлює скасовані справи («не вийшов») старші за строк Settings onboarding.retention-days і видаляє файли їхніх задач. Завершені справи не чіпає. Вимкнено — джоба нічого не робить.");
@@ -101,7 +109,7 @@ public sealed class OnboardingModule : ModuleBase
     public override Type DbContextType => typeof(OnboardingDbContext);
 
     public override IReadOnlyList<FeatureDefinition> Features =>
-        [ModuleFeature, AutoCreateFeature, WelcomeAutoSendFeature, RemindersFeature, ProbationFeature, NewcomerCabinetFeature, RetentionFeature,
+        [ModuleFeature, AutoCreateFeature, WelcomeAutoSendFeature, RemindersFeature, ProbationFeature, NewcomerCabinetFeature, AutomationExclusionFeature, WorkplaceReminderFeature, RetentionFeature,
          OffboardingFeature, ExitInterviewFeature, DeactivateAccountFeature, OrgReconcileFeature];
 
     /// <summary>
@@ -117,7 +125,9 @@ public sealed class OnboardingModule : ModuleBase
             OffboardingSettings.DefaultRemindCooldownHours.ToString(), OffboardingSettings.RemindCooldownMinHours, OffboardingSettings.RemindCooldownMaxHours,
             Permission: SettingDefinition.HrPolicyPermission),
         new("onboarding.remind-before-days", "Адаптація й звільнення: за скільки днів нагадувати про строк пункту", SettingValueType.Int, "2", 0, 30, Permission: SettingDefinition.HrPolicyPermission),
-        new("onboarding.escalate-after-days", "Адаптація й звільнення: через скільки днів прострочення ескалювати до HRBP", SettingValueType.Int, "3", 1, 30, Permission: SettingDefinition.HrPolicyPermission)
+        new("onboarding.escalate-after-days", "Адаптація й звільнення: через скільки днів прострочення ескалювати до HRBP", SettingValueType.Int, "3", 1, 30, Permission: SettingDefinition.HrPolicyPermission),
+        new(OnboardingSettings.WorkplaceRemindDays, "Адаптація: за скільки днів до виходу новачка нагадати керівнику підготувати робоче місце (0 означає не нагадувати)", SettingValueType.Int,
+            OnboardingSettings.DefaultWorkplaceRemindDays.ToString(), 0, 30, Permission: SettingDefinition.HrPolicyPermission)
     ];
 
     public override IReadOnlyList<Permission> Permissions =>
@@ -174,6 +184,7 @@ public sealed class OnboardingModule : ModuleBase
         services.AddScoped<IOnboardingOverview, OnboardingOverview>();
         // Звільнення для знімків HR-метрик (Reports): категорія й коди без ПІБ.
         services.AddScoped<IExitFacts, ExitFacts>();
+        services.AddScoped<IAutomationExclusions, AutomationExclusions>();
         services.AddScoped<IPendingActionSource, OnboardingActionSource>();
         // Порт HR Admin: hr-requests-sync перевіряє, чи стало погоджене звільнення справою (HR Admin про Onboarding не знає).
         services.AddScoped<Hrm.Modules.HrAdmin.Contracts.IDismissalCaseLookup, Hrm.Modules.Onboarding.Application.DismissalCaseLookup>();

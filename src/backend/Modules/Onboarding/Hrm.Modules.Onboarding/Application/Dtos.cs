@@ -42,7 +42,16 @@ public sealed record CaseCardDto(
 {
     /// <summary>Кадрова подія прийому (HR Admin), що веде наказ справи; null — немає (TDD «hr-events-orders», PR 4).</summary>
     public OnboardingHrEventDto? HrEvent { get; init; }
+
+    /// <summary>Чинне виключення з автоматизації (БВ-7); null — автоматизація працює.</summary>
+    public AutomationExclusionDto? AutomationExclusion { get; init; }
+
+    /// <summary>Кадровик справи може виключити людину з автоматизації чи повернути (тогл <c>onboarding.automation-exclusion</c>, справа активна).</summary>
+    public bool CanExcludeFromAutomation { get; init; }
 }
+
+/// <summary><c>Reason</c> — лише кадровику й керівнику справи. <c>LearningLinked</c> = false: картки працівника в Org ще немає, тож навчання не зупинено.</summary>
+public sealed record AutomationExclusionDto(string? Reason, DateTimeOffset ExcludedAt, bool LearningLinked);
 
 public sealed record HistoryItemDto(Guid Id, string Kind, Guid? ActorUserId, string? ActorName, DateTimeOffset At, JsonElement Data);
 

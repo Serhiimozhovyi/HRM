@@ -56,6 +56,29 @@ internal sealed class TrainingEventWorker(DevelopmentDbContext db, LearningPeopl
         return true;
     }
 
+    /// <summary>Одне прохання оцінити проведений захід (БВ-3): присутнім, хто ще не оцінив. Рядок записується й тоді, коли надіслати нікому, — повтору немає.</summary>
+    public async Task<bool> AskRating(Guid id, CancellationToken ct)
+    {
+        var e = await db.TrainingEvents.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.Status == TrainingEventStatuses.Done, ct);
+        if (e is null) return false;
+        var persons = await db.TrainingParticipants.AsNoTracking().Where(p => p.EventId == id && p.Attended == true && p.PersonId != e.ResponsiblePersonId
+                && !db.EventRatings.Any(r => r.EventId == id && r.PersonId == p.PersonId)
+                && !db.EventReminders.Any(r => r.EventId == id && r.PersonId == p.PersonId && r.Step == EventReminderSteps.Rate))
+            .Select(p => p.PersonId).ToListAsync(ct);
+        if (persons.Count == 0) return false;
+        var now = time.GetUtcNow();
+        var (users, dismissed) = await people.Reach(persons, ct);
+        var remindersOn = await toggles.IsEnabled(DevelopmentFeatureKeys.Reminders, ct);
+        foreach (var person in persons)
+        {
+            var status = Status(person, users, dismissed, remindersOn);
+            db.EventReminders.Add(new EventReminder(id, person, EventReminderSteps.Rate, EventReminderSteps.RateVersion, status, now));
+            if (status == ReminderStatuses.Sent) db.Publish(new TrainingRatingRequested(id, person), time);
+        }
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
     /// <summary>
     /// Рядки кроку <c>rescheduled</c> чи <c>cancelled</c> для всіх адресатів (без збереження): з них видно, кому повідомлення не дійде. Після перенесення кроки,
     /// що за новою датою вже настали, записуються пропущеними — повідомлення про перенесення їх замінює.

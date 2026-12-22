@@ -33,11 +33,13 @@ public class DevelopmentRulesRules
     }
 
     [Fact]
-    public void Reserve_and_mentor_triggers_are_reserved_and_cannot_be_used()
+    public void Reserve_and_mentor_triggers_only_propose_and_never_assign()
     {
-        LearningTriggers.Supported.ShouldBe(["hire", "transfer", "manager"]);
-        LearningTriggers.Supported.ShouldNotContain(LearningTriggers.Reserve);
-        LearningTriggers.Supported.ShouldNotContain(LearningTriggers.Mentor);
+        LearningTriggers.Supported.ShouldBe(["hire", "transfer", "manager", "reserve", "mentor"]);
+        LearningTriggers.Proposed.ShouldBe(["reserve", "mentor"]);
+        LearningTriggers.Guarded.Intersect(LearningTriggers.Proposed).ShouldBeEmpty();
+        // Рішення не посилається на призначення, а призначення — на рішення: причину-резерв із навчання людини не видно.
+        typeof(ReserveProposalDecision).GetProperties().Select(p => p.Name).ShouldNotContain(n => n.Contains("Assignment") || n.Contains("Enrolment"));
     }
 
     [Fact]

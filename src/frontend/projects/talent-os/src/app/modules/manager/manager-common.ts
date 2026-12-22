@@ -1,6 +1,6 @@
 import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { AbsenceFreshnessDto, InboxDto, ManagerCabinetService, ScopeDto } from 'api';
+import { AbsenceFreshnessDto, InboxDto, ManagerCabinetService, ScopeDto, SectionFlagsDto } from 'api';
 import { Observable, firstValueFrom, shareReplay, tap } from 'rxjs';
 import { SILENT_ERRORS } from '../../core/http/error.interceptor';
 
@@ -55,7 +55,7 @@ export class ManagerScope {
   /** Обраний підрозділ; `null` — уся область. */
   readonly departmentId = signal<string | null>(null);
 
-  readonly sections = computed(() => this.scope()?.sections ?? { vacancies: false, newcomers: false, team: false, turnover: false, absences: false });
+  readonly sections = computed<SectionFlagsDto>(() => this.scope()?.sections ?? { vacancies: false, newcomers: false, team: false, turnover: false, absences: false });
   readonly rootName = computed(() => {
     const s = this.scope();
     const id = this.departmentId();

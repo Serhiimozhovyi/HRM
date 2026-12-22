@@ -38,6 +38,7 @@ internal static class PsychEndpoints
         MapStaff(g);
         MapAssessments(g.MapGroup("/assessments"));
         MapGroups(g.MapGroup("/groups"));
+        MapMaterials(g);
 
         g.MapGet("/stats", (string? period, DateOnly? from, StatsService s, CancellationToken ct) => s.Get(period, from, ct))
             .WithName("getPsychStats")
@@ -81,6 +82,9 @@ internal static class PsychEndpoints
 
     private static IResult File(ReportFile file) => Results.File(file.Content, file.ContentType, file.Name);
 
+    private static IResult Calendar(string ics) =>
+        Results.File(System.Text.Encoding.UTF8.GetBytes(ics), Hrm.Platform.Calendar.CalendarFile.ContentType, CareCalendar.FileName);
+
     private static void MapSelf(RouteGroupBuilder g)
     {
         const string perm = PsychologyPermissions.BookingSelf;
@@ -109,6 +113,14 @@ internal static class PsychEndpoints
                 return TypedResults.NoContent();
             })
             .WithName("cancelMyPsychBooking").RequirePermission(perm).RequirePsych(self);
+        const string calendar = "Файл календаря (.ics) з нейтральною назвою: лише час, без слів про службу, назви, місця й посилання. Рядок журналу (дія клієнта) " +
+                                "зберігається до відповіді: збій — 503 access_log_unavailable. ";
+        g.MapGet("/bookings/{id:guid}/calendar", async (Guid id, SelfBookingService s, CancellationToken ct) => Calendar(await s.Calendar(id, ct)))
+            .WithName("getMyPsychBookingCalendar")
+            .WithDescription(calendar + "404 — чужий запис; 409 booking_not_active.")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(self);
 
         // Самозапис на групові заходи (TDD «Психологія, зріз 3», PR 3): тогли psych.groups і psych.groups.self-registration.
         var groups = new[] { PsychologyModule.Groups.Key, PsychologyModule.GroupsSelfRegistration.Key };
@@ -137,6 +149,12 @@ internal static class PsychEndpoints
             .WithDescription("Скасувати власний самозапис, вийти з листа очікування чи відмовитися від запропонованого місця (місце — наступному в черзі). " +
                              "404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).")
             .RequirePermission(perm).RequirePsych(groups);
+        g.MapGet("/groups/{id:guid}/calendar", async (Guid id, SelfGroupService s, CancellationToken ct) => Calendar(await s.Calendar(id, ct)))
+            .WithName("getMyPsychGroupCalendar")
+            .WithDescription(calendar + "404 — немає підтвердженого місця; 409 group_closed.")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(groups);
         g.MapPost("/groups/{id:guid}/accept-offer", (Guid id, SelfGroupService s, CancellationToken ct) => s.AcceptOffer(id, ct))
             .WithName("acceptMyPsychGroupOffer")
             .WithDescription("Прийняти запропоноване місце до offerExpiresAt. 404 — немає участі; 409 no_offer, offer_expired, group_closed.")
@@ -159,6 +177,70 @@ internal static class PsychEndpoints
                              "404 — не учасник; 409 feedback_done; 422 feedback_closed, comments_disabled, validation.")
             .RequirePermission(perm).RequirePsych(feedback);
     }
+
+    /// <summary>
+    /// Бібліотека матеріалів (БВ-16). Id матеріалу для файлу — у тілі POST, не в шляху: інакше журнал запитів показував би, хто що
+    /// відкрив (як у ADR-0027). Перегляд працівником не пишеться нікуди.
+    /// </summary>
+    private static void MapMaterials(RouteGroupBuilder g)
+    {
+        var feature = PsychologyModule.Materials.Key;
+        const string read = PsychologyPermissions.BookingSelf;
+        g.MapGet("/my/materials", (MaterialService s, CancellationToken ct) => s.Published(ct))
+            .WithName("listMyPsychMaterials").WithDescription("Опубліковані матеріали. Читання не фіксується.")
+            .RequirePermission(read).RequirePsych(feature);
+        g.MapPost("/my/materials/file", async (MaterialFileRequest r, MaterialService s, CancellationToken ct) => File(await s.OpenPublished(r, ct)))
+            .WithName("downloadMyPsychMaterialFile")
+            .WithDescription("Файл опублікованого матеріалу; id — у тілі, щоб не потрапляв у журнали запитів. Читання не фіксується. 404 — не опубліковано або без файлу.")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .RequirePermission(read).RequirePsych(feature);
+
+        const string perm = PsychologyPermissions.Workspace;
+        var m = g.MapGroup("/materials");
+        m.MapGet("", (MaterialService s, CancellationToken ct) => s.List(ct))
+            .WithName("listPsychMaterials").RequirePermission(perm).RequirePsych(feature);
+        m.MapPost("", async (MaterialRequest r, MaterialService s, CancellationToken ct) =>
+            {
+                var created = await s.Create(r, ct);
+                return TypedResults.Created($"/api/v1/psych/materials/{created.Id}", created);
+            })
+            .WithName("createPsychMaterial").RequirePermission(perm).RequirePsych(feature);
+        m.MapPut("/{id:guid}", (Guid id, MaterialRequest r, MaterialService s, CancellationToken ct) => s.Update(id, r, ct))
+            .WithName("updatePsychMaterial")
+            .WithDescription("Змінити матеріал (version обов'язкова). 409 — змінено іншим або в архіві; 422 material_empty, topic_inactive.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(perm).RequirePsych(feature);
+        m.MapPost("/{id:guid}/publish", (Guid id, MaterialService s, CancellationToken ct) => s.Publish(id, ct))
+            .WithName("publishPsychMaterial").WithDescription("Показати працівникам, зокрема повернути з архіву. 409 — вже опубліковано; 422 material_empty.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(perm).RequirePsych(feature);
+        m.MapPost("/{id:guid}/archive", (Guid id, MaterialService s, CancellationToken ct) => s.Archive(id, ct))
+            .WithName("archivePsychMaterial").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(perm).RequirePsych(feature);
+        m.MapPost("/{id:guid}/file", async (Guid id, IFormFile? file, MaterialService s, CancellationToken ct) =>
+            {
+                if (file is null) throw new AppException("file_required", "Додайте файл.", StatusCodes.Status400BadRequest);
+                await using var stream = file.OpenReadStream();
+                return await s.Upload(id, stream, file.FileName, file.ContentType, ct);
+            })
+            .WithName("uploadPsychMaterialFile")
+            .WithDescription("Додати або замінити файл: pdf, docx, jpg, png з перевіркою антивірусом.")
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaterialUploadLimit))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaterialUploadLimit })
+            .Accepts<IFormFile>("multipart/form-data")
+            .DisableAntiforgery()
+            .RequirePermission(perm).RequirePsych(feature);
+        m.MapDelete("/{id:guid}/file", (Guid id, MaterialService s, CancellationToken ct) => s.RemoveFile(id, ct))
+            .WithName("deletePsychMaterialFile").RequirePermission(perm).RequirePsych(feature);
+        m.MapPost("/file", async (MaterialFileRequest r, MaterialService s, CancellationToken ct) => File(await s.OpenForStaff(r, ct)))
+            .WithName("downloadPsychMaterialFile")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .RequirePermission(perm).RequirePsych(feature);
+    }
+
+    private const long MaterialUploadLimit = 32L * 1024 * 1024;
+
+    private static IResult File(Hrm.Modules.Files.Contracts.FileContent file) => Results.File(file.Content, file.ContentType, file.Name);
 
     private static void MapWorkspace(RouteGroupBuilder g)
     {
@@ -188,6 +270,20 @@ internal static class PsychEndpoints
                 return TypedResults.NoContent();
             })
             .WithName("cancelPsychBookingByStaff").RequirePermission(perm).RequirePsych();
+        g.MapGet("/bookings/{id:guid}/move-slots", (Guid id, ScheduleService s, CancellationToken ct) => s.MoveSlots(id, ct))
+            .WithName("listPsychMoveSlots")
+            .WithDescription("Вільні слоти психолога цього запису з тим самим форматом (власник запису або головний; іншим — 404).")
+            .RequirePermission(perm).RequirePsych();
+        g.MapPost("/bookings/{id:guid}/move", async (Guid id, MoveBookingRequest r, ScheduleService s, CancellationToken ct) =>
+            {
+                await s.Move(id, r, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("movePsychBookingByStaff")
+            .WithDescription("Перенести запис на інший вільний слот того самого психолога; працівник отримує нейтральне повідомлення про новий час. " +
+                             "404 — чужий запис чи слот; 409 booking_not_active, booking_started, slot_taken; 422 same_slot, slot_in_past, format_not_offered.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(perm).RequirePsych();
         g.MapPost("/bookings/{id:guid}/no-show", async (Guid id, ScheduleService s, CancellationToken ct) =>
             {
                 await s.NoShow(id, ct);

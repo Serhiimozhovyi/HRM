@@ -43,7 +43,7 @@ export class AccessLog implements OnInit {
   private readonly i18n = inject(TranslocoService);
   protected readonly rows = signal<AccessLogDto[]>([]);
   protected readonly unavailable = signal(false);
-  protected readonly types = ['consultation', 'client', 'assessment', 'booking', 'group_event', 'report'];
+  protected readonly types = ['consultation', 'client', 'assessment', 'booking', 'group_event', 'material', 'report'];
   private filter: Record<string, string> = {};
   protected readonly columns: UiColumn[] = ['occurredAt', 'action', 'entityType', 'count', 'staffKind', 'reason']
     .map((key) => ({ key, header: this.i18n.translate(`psych.log.col.${key}`) }));

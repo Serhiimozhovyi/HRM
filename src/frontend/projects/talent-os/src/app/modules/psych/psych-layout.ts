@@ -24,6 +24,7 @@ import { PsychFeatures } from './psych-features';
         <a routerLink="/psych/consultations" routerLinkActive="on">{{ 'psych.nav.consultations' | transloco }}</a>
         <a routerLink="/psych/assessments" routerLinkActive="on" data-test="tab-assessments">{{ 'psych.nav.assessments' | transloco }}</a>
         <a routerLink="/psych/groups" routerLinkActive="on" data-test="tab-groups">{{ 'psych.nav.groups' | transloco }}</a>
+        <a routerLink="/psych/materials" routerLinkActive="on" data-test="tab-materials">{{ 'psych.nav.materials' | transloco }}</a>
         <a routerLink="/psych/reports" routerLinkActive="on" data-test="tab-reports">{{ 'psych.nav.reports' | transloco }}</a>
         <a routerLink="/psych/access-log" routerLinkActive="on">{{ 'psych.nav.accessLog' | transloco }}</a>
         <a routerLink="/psych/profile" routerLinkActive="on">{{ 'psych.nav.profile' | transloco }}</a>

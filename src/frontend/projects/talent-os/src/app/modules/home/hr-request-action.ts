@@ -5,7 +5,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { HrRequestCardDto, HrRequestsService } from 'api';
 import { Observable, firstValueFrom } from 'rxjs';
 import { UiButton, UiFormField, UiStatusBadge, UiToastService } from 'ui';
-import { REQUEST_STATUS_TONE, quiet, showProblem } from '../hr-requests/hr-requests-common';
+import { REQUEST_STATUS_TONE, isPayReviewProblem, quiet, showProblem } from '../hr-requests/hr-requests-common';
 import { RequestDialog } from '../hr-requests/request-dialog';
 import { RequestEventLine } from '../hr-requests/request-event-line';
 import { ManagerInbox } from '../manager/manager-common';
@@ -207,7 +207,7 @@ export class HrRequestAction {
       this.changed.emit();
       this.focus('[data-test="hra-result"]');
     } catch (e) {
-      if (e instanceof HttpErrorResponse && e.status === 409) {
+      if (e instanceof HttpErrorResponse && e.status === 409 && !isPayReviewProblem(e)) {
         // Запит уже взяв чи вирішив інший: перечитуємо саме запит дії й лічильники, текст користувача лишається.
         void this.counter.refresh();
         this.changed.emit();

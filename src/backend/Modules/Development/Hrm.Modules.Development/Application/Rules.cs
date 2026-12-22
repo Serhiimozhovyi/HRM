@@ -3,6 +3,7 @@ using Hrm.Modules.Development.Domain;
 using Hrm.Modules.Development.Infrastructure;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Platform.Domain;
+using Hrm.Platform.Features;
 using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
 
@@ -48,7 +49,7 @@ public sealed record LearningTriggerEventPageDto(IReadOnlyList<LearningTriggerEv
 /// <c>development.rule.manage</c>; порожній фільтр («усі») — лише область «все». Чуже правило — 404. Проходи — лише область «все» (інакше 403).
 /// </summary>
 internal sealed class LearningRules(
-    DevelopmentDbContext db, LearningAccess access, LearningPeople people, CursorProtector cursors, IOrgDirectory org, IEmploymentFacts facts, TimeProvider time)
+    DevelopmentDbContext db, LearningAccess access, LearningPeople people, CursorProtector cursors, IOrgDirectory org, IEmploymentFacts facts, IFeatureToggles toggles, TimeProvider time)
 {
     private sealed record IdCursor(Guid Id);
 
@@ -147,9 +148,11 @@ internal sealed class LearningRules(
     {
         var title = b.Title?.Trim() ?? "";
         if (title.Length == 0 || title.Length > 200) throw new AppException("rule_title_invalid", "Назва правила — від 1 до 200 символів.");
-        // reserve і mentor зарезервовані (Q-178): автопризначення розкрило б номінацію працівнику й наставнику.
+        // reserve і mentor дають лише пропозицію координатору (ReserveProposals): автопризначення розкрило б номінацію працівнику й наставнику.
         if (b.Trigger is not { } trigger || !LearningTriggers.Supported.Contains(trigger))
-            throw new AppException("rule_trigger_invalid", "Тригер правила: hire, transfer або manager.");
+            throw new AppException("rule_trigger_invalid", "Оберіть, коли спрацьовує правило.");
+        if (LearningTriggers.Proposed.Contains(trigger) && !await toggles.IsEnabled(DevelopmentFeatureKeys.ReserveProposals, ct))
+            throw new AppException("rule_trigger_invalid", "Правила для резерву й наставників вимкнено.");
         var target = b.Target ?? "";
         var valid = target switch
         {

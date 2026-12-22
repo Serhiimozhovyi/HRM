@@ -14,7 +14,7 @@ import { UiButton, UiDialog, UiFormField } from 'ui';
       @if (message()) { <p class="msg">{{ message() }}</p> }
       @if (withText()) {
         <ui-form-field #f [label]="label()" [required]="required()" [error]="missing() ? ('app.required' | transloco) : ''">
-          <textarea [id]="f.controlId" rows="3" maxlength="2000" (input)="text.set($any($event.target).value)" data-test="reason-text"></textarea>
+          <textarea [id]="f.controlId" rows="3" [attr.maxlength]="maxLength()" (input)="text.set($any($event.target).value)" data-test="reason-text"></textarea>
         </ui-form-field>
       }
       <ng-container uiDialogActions>
@@ -34,6 +34,7 @@ export class ReasonDialog {
   readonly withText = input(true);
   readonly required = input(true);
   readonly danger = input(false);
+  readonly maxLength = input(2000);
 
   readonly confirmed = output<string>();
   readonly closed = output<void>();

@@ -42,6 +42,16 @@ public static class HrEventStepStatuses
     public static bool IsClosed(string status) => status is Done or Skipped;
 }
 
+/// <summary>
+/// Задача ІТ «змінити доступи» після наказу про переведення (БВ-2). null у події — задачі немає (інший вид, наказу ще немає або його зареєстровано до
+/// появи задач).
+/// </summary>
+public static class HrEventAccessStates
+{
+    public const string Open = "open";
+    public const string Done = "done";
+}
+
 public static class HrEventDoneOrigins
 {
     public const string Manual = "manual";
@@ -63,6 +73,9 @@ public static class HrEventLogKinds
     public const string Reconciled = "reconciled";
     public const string Cancelled = "cancelled";
     public const string Done = "done";
+
+    /// <summary>ІТ змінив доступи працівника після переведення.</summary>
+    public const string AccessChanged = "access_changed";
 
     /// <summary>Стрічка приєднала справу Onboarding до ручної події (PR 4).</summary>
     public const string SourceAttached = "source_attached";
@@ -171,6 +184,9 @@ public sealed record HrEventTerms(IReadOnlyDictionary<string, int> Sla, IReadOnl
 
     public static readonly IReadOnlyDictionary<string, int> DefaultLead =
         new Dictionary<string, int> { [HrEventSteps.Prepare] = 5, [HrEventSteps.OneC] = 3, [HrEventSteps.DocNet] = 1 };
+
+    /// <summary>Робочі дні на зміну доступів після дати переведення чи реєстрації наказу (Settings <c>hr-events.access-days</c>).</summary>
+    public int AccessDays { get; init; } = 1;
 
     public static readonly HrEventTerms Default = new(DefaultSla, DefaultLead);
 
@@ -299,6 +315,13 @@ public sealed class HrEvent : Entity
 
     /// <summary>Те саме для «підписано в DocNet» (<c>hr-events.order-signed</c>, пункти кроку 5 справи адаптації). Раз на подію.</summary>
     public DateTimeOffset? SignedPropagatedAt { get; private set; }
+
+    /// <summary>Стан задачі ІТ «змінити доступи» (<see cref="HrEventAccessStates"/>).</summary>
+    public string? AccessStatus { get; private set; }
+
+    public DateOnly? AccessDueOn { get; private set; }
+    public DateTimeOffset? AccessDoneAt { get; private set; }
+    public Guid? AccessDoneBy { get; private set; }
 
     [Sensitive] public string Note { get; private set; } = "";
     [Sensitive] public string CancelReason { get; private set; } = "";
@@ -530,11 +553,40 @@ public sealed class HrEvent : Entity
         step.Complete(origin, by, now, reference, referenceDate, noteCipher);
         if (code == HrEventSteps.Confirm) MismatchCode = null;
         AddLog(now, by, HrEventLogKinds.StepDone, code, new { origin, referenceDate });
+        if (code == HrEventSteps.OneC) OpenAccessChange(today, terms);
         // Наказ, внесений у події (не з джерела), — у джерело (Onboarding): «наказ оформлено», пункти кроку 4; підписання — пункти кроку 5.
         if (code == HrEventSteps.OneC && origin is HrEventDoneOrigins.Manual or HrEventDoneOrigins.Adapter && referenceDate is { } registeredOn)
             Raise(new HrEventOrderRegistered(Id, Kind, SourceRef, registeredOn));
         if (code == HrEventSteps.DocNet) Raise(new HrEventOrderSigned(Id, Kind, SourceRef, false));
         Advance(now, today, terms, by);
+    }
+
+    /// <summary>
+    /// Наказ про переведення зареєстровано: ІТ має змінити доступи. Строк — робочі дні після дати переведення або реєстрації, що пізніше. Уже виконана задача
+    /// після повернення й повторного закриття кроку не відкривається знову.
+    /// </summary>
+    private void OpenAccessChange(DateOnly today, HrEventTerms terms)
+    {
+        if (Kind != HrEventKinds.Transfer || AccessStatus is not null) return;
+        AccessStatus = HrEventAccessStates.Open;
+        AccessDueOn = WorkingDays.Add(EffectiveDate > today ? EffectiveDate : today, terms.AccessDays);
+    }
+
+    private void DropAccessChange()
+    {
+        if (AccessStatus != HrEventAccessStates.Open) return;
+        AccessStatus = null;
+        AccessDueOn = null;
+    }
+
+    /// <summary>ІТ змінив доступи. Подію могли вже завершити: задача від цього не залежить.</summary>
+    public void CompleteAccessChange(Guid by, DateTimeOffset now)
+    {
+        if (AccessStatus != HrEventAccessStates.Open) throw new AppException("access_change_closed", "Доступи вже позначено як змінені або наказ повернуто.", 409);
+        AccessStatus = HrEventAccessStates.Done;
+        AccessDoneAt = now;
+        AccessDoneBy = by;
+        AddLog(now, by, HrEventLogKinds.AccessChanged, null, null);
     }
 
     /// <summary>Номер і дата закриття кроку не проходять правил <see cref="CompleteStep"/>: помилка (не кидається) або null. Адаптер перевіряє відповідь до змін.</summary>
@@ -582,6 +634,7 @@ public sealed class HrEvent : Entity
             if (current.Code == HrEventSteps.Confirm) MismatchCode = null;
             current.Deactivate();
         }
+        if (last.Code == HrEventSteps.OneC) DropAccessChange();
         last.Reopen(now, today, terms.DueOn(last.Code, today, EffectiveDate));
         AddLog(now, by, HrEventLogKinds.StepReopened, code, null);
         Recalc(now);
@@ -601,6 +654,7 @@ public sealed class HrEvent : Entity
     private void CloseCancelled(Guid? by, DateTimeOffset now, string? reason)
     {
         Active?.Deactivate();
+        DropAccessChange();
         Status = HrEventStatuses.Cancelled;
         CancelledAt = now;
         CurrentStep = null;

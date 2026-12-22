@@ -6,6 +6,7 @@ import { HrRequestCommentDto } from '../models/hr-request-comment-dto';
 import { HrRequestEventDto } from '../models/hr-request-event-dto';
 import { HrRequestFileDto } from '../models/hr-request-file-dto';
 import { HrRequestHrEventDto } from '../models/hr-request-hr-event-dto';
+import { HrRequestPayReviewDto } from '../models/hr-request-pay-review-dto';
 import { HrRequestProcessDto } from '../models/hr-request-process-dto';
 import { JsonElement } from '../models/json-element';
 export interface HrRequestCardDto {
@@ -40,6 +41,7 @@ export interface HrRequestCardDto {
   number: string;
   outcome: (string | null);
   overdue: boolean;
+  payReview: (null | HrRequestPayReviewDto);
   personNames: {
 [key: string]: string;
 };

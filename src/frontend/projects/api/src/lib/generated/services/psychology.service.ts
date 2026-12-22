@@ -23,6 +23,8 @@ import { amendPsychAssessment } from '../fn/psychology/amend-psych-assessment';
 import { AmendPsychAssessment$Params } from '../fn/psychology/amend-psych-assessment';
 import { announcePsychGroup } from '../fn/psychology/announce-psych-group';
 import { AnnouncePsychGroup$Params } from '../fn/psychology/announce-psych-group';
+import { archivePsychMaterial } from '../fn/psychology/archive-psych-material';
+import { ArchivePsychMaterial$Params } from '../fn/psychology/archive-psych-material';
 import { cancelMyPsychBooking } from '../fn/psychology/cancel-my-psych-booking';
 import { CancelMyPsychBooking$Params } from '../fn/psychology/cancel-my-psych-booking';
 import { cancelMyPsychGroup } from '../fn/psychology/cancel-my-psych-group';
@@ -46,6 +48,8 @@ import { createPsychConsultation } from '../fn/psychology/create-psych-consultat
 import { CreatePsychConsultation$Params } from '../fn/psychology/create-psych-consultation';
 import { createPsychGroup } from '../fn/psychology/create-psych-group';
 import { CreatePsychGroup$Params } from '../fn/psychology/create-psych-group';
+import { createPsychMaterial } from '../fn/psychology/create-psych-material';
+import { CreatePsychMaterial$Params } from '../fn/psychology/create-psych-material';
 import { createPsychSlot } from '../fn/psychology/create-psych-slot';
 import { CreatePsychSlot$Params } from '../fn/psychology/create-psych-slot';
 import { createPsychSlotPattern } from '../fn/psychology/create-psych-slot-pattern';
@@ -55,8 +59,14 @@ import { deactivatePsychStaff } from '../fn/psychology/deactivate-psych-staff';
 import { DeactivatePsychStaff$Params } from '../fn/psychology/deactivate-psych-staff';
 import { deletePsychAssessment } from '../fn/psychology/delete-psych-assessment';
 import { DeletePsychAssessment$Params } from '../fn/psychology/delete-psych-assessment';
+import { deletePsychMaterialFile } from '../fn/psychology/delete-psych-material-file';
+import { DeletePsychMaterialFile$Params } from '../fn/psychology/delete-psych-material-file';
 import { deletePsychSlot } from '../fn/psychology/delete-psych-slot';
 import { DeletePsychSlot$Params } from '../fn/psychology/delete-psych-slot';
+import { downloadMyPsychMaterialFile } from '../fn/psychology/download-my-psych-material-file';
+import { DownloadMyPsychMaterialFile$Params } from '../fn/psychology/download-my-psych-material-file';
+import { downloadPsychMaterialFile } from '../fn/psychology/download-psych-material-file';
+import { DownloadPsychMaterialFile$Params } from '../fn/psychology/download-psych-material-file';
 import { EmployeeHitDto } from '../models/employee-hit-dto';
 import { exportPsychHrReport } from '../fn/psychology/export-psych-hr-report';
 import { ExportPsychHrReport$Params } from '../fn/psychology/export-psych-hr-report';
@@ -67,6 +77,10 @@ import { FinalizePsychAssessment$Params } from '../fn/psychology/finalize-psych-
 import { finalizePsychConsultation } from '../fn/psychology/finalize-psych-consultation';
 import { FinalizePsychConsultation$Params } from '../fn/psychology/finalize-psych-consultation';
 import { FreeSlotDto } from '../models/free-slot-dto';
+import { getMyPsychBookingCalendar } from '../fn/psychology/get-my-psych-booking-calendar';
+import { GetMyPsychBookingCalendar$Params } from '../fn/psychology/get-my-psych-booking-calendar';
+import { getMyPsychGroupCalendar } from '../fn/psychology/get-my-psych-group-calendar';
+import { GetMyPsychGroupCalendar$Params } from '../fn/psychology/get-my-psych-group-calendar';
 import { getMyPsychProfile } from '../fn/psychology/get-my-psych-profile';
 import { GetMyPsychProfile$Params } from '../fn/psychology/get-my-psych-profile';
 import { getPsychAssessment } from '../fn/psychology/get-psych-assessment';
@@ -100,6 +114,8 @@ import { listMyPsychGroupFeedback } from '../fn/psychology/list-my-psych-group-f
 import { ListMyPsychGroupFeedback$Params } from '../fn/psychology/list-my-psych-group-feedback';
 import { listMyPsychGroups } from '../fn/psychology/list-my-psych-groups';
 import { ListMyPsychGroups$Params } from '../fn/psychology/list-my-psych-groups';
+import { listMyPsychMaterials } from '../fn/psychology/list-my-psych-materials';
+import { ListMyPsychMaterials$Params } from '../fn/psychology/list-my-psych-materials';
 import { listPsychAccessLog } from '../fn/psychology/list-psych-access-log';
 import { ListPsychAccessLog$Params } from '../fn/psychology/list-psych-access-log';
 import { listPsychAssessmentQueue } from '../fn/psychology/list-psych-assessment-queue';
@@ -118,6 +134,10 @@ import { listPsychGroupParticipants } from '../fn/psychology/list-psych-group-pa
 import { ListPsychGroupParticipants$Params } from '../fn/psychology/list-psych-group-participants';
 import { listPsychGroups } from '../fn/psychology/list-psych-groups';
 import { ListPsychGroups$Params } from '../fn/psychology/list-psych-groups';
+import { listPsychMaterials } from '../fn/psychology/list-psych-materials';
+import { ListPsychMaterials$Params } from '../fn/psychology/list-psych-materials';
+import { listPsychMoveSlots } from '../fn/psychology/list-psych-move-slots';
+import { ListPsychMoveSlots$Params } from '../fn/psychology/list-psych-move-slots';
 import { listPsychRetentionPending } from '../fn/psychology/list-psych-retention-pending';
 import { ListPsychRetentionPending$Params } from '../fn/psychology/list-psych-retention-pending';
 import { listPsychStaff } from '../fn/psychology/list-psych-staff';
@@ -130,6 +150,10 @@ import { listPsychTopics } from '../fn/psychology/list-psych-topics';
 import { ListPsychTopics$Params } from '../fn/psychology/list-psych-topics';
 import { markPsychBookingNoShow } from '../fn/psychology/mark-psych-booking-no-show';
 import { MarkPsychBookingNoShow$Params } from '../fn/psychology/mark-psych-booking-no-show';
+import { MaterialDto } from '../models/material-dto';
+import { movePsychBookingByStaff } from '../fn/psychology/move-psych-booking-by-staff';
+import { MovePsychBookingByStaff$Params } from '../fn/psychology/move-psych-booking-by-staff';
+import { MoveSlotDto } from '../models/move-slot-dto';
 import { MyBookingDto } from '../models/my-booking-dto';
 import { MyGroupDto } from '../models/my-group-dto';
 import { MyGroupFeedbackDto } from '../models/my-group-feedback-dto';
@@ -145,6 +169,9 @@ import { PsychAssessmentQueueItemDto } from '../models/psych-assessment-queue-it
 import { PsychClientNameDto } from '../models/psych-client-name-dto';
 import { PsychEnterpriseDto } from '../models/psych-enterprise-dto';
 import { PublicStaffDto } from '../models/public-staff-dto';
+import { PublishedMaterialDto } from '../models/published-material-dto';
+import { publishPsychMaterial } from '../fn/psychology/publish-psych-material';
+import { PublishPsychMaterial$Params } from '../fn/psychology/publish-psych-material';
 import { readPsychAssessmentCandidate } from '../fn/psychology/read-psych-assessment-candidate';
 import { ReadPsychAssessmentCandidate$Params } from '../fn/psychology/read-psych-assessment-candidate';
 import { readPsychAssessmentComment } from '../fn/psychology/read-psych-assessment-comment';
@@ -189,8 +216,12 @@ import { updatePsychConsultation } from '../fn/psychology/update-psych-consultat
 import { UpdatePsychConsultation$Params } from '../fn/psychology/update-psych-consultation';
 import { updatePsychGroup } from '../fn/psychology/update-psych-group';
 import { UpdatePsychGroup$Params } from '../fn/psychology/update-psych-group';
+import { updatePsychMaterial } from '../fn/psychology/update-psych-material';
+import { UpdatePsychMaterial$Params } from '../fn/psychology/update-psych-material';
 import { updatePsychStaff } from '../fn/psychology/update-psych-staff';
 import { UpdatePsychStaff$Params } from '../fn/psychology/update-psych-staff';
+import { uploadPsychMaterialFile } from '../fn/psychology/upload-psych-material-file';
+import { UploadPsychMaterialFile$Params } from '../fn/psychology/upload-psych-material-file';
 
 @Injectable({ providedIn: 'root' })
 export class PsychologyService extends BaseService {
@@ -387,6 +418,37 @@ export class PsychologyService extends BaseService {
     );
   }
 
+  /** Path part for operation `getMyPsychBookingCalendar()` */
+  static readonly GetMyPsychBookingCalendarPath = '/api/v1/psych/my/bookings/{id}/calendar';
+
+  /**
+   * Файл календаря (.ics) з нейтральною назвою: лише час, без слів про службу, назви, місця й посилання. Рядок журналу (дія клієнта) зберігається до відповіді: збій — 503 access_log_unavailable. 404 — чужий запис; 409 booking_not_active.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getMyPsychBookingCalendar()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyPsychBookingCalendar$Response(params: GetMyPsychBookingCalendar$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = getMyPsychBookingCalendar(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Файл календаря (.ics) з нейтральною назвою: лише час, без слів про службу, назви, місця й посилання. Рядок журналу (дія клієнта) зберігається до відповіді: збій — 503 access_log_unavailable. 404 — чужий запис; 409 booking_not_active.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getMyPsychBookingCalendar$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyPsychBookingCalendar(params: GetMyPsychBookingCalendar$Params, context?: HttpContext): Observable<string> {
+    const resp = this.getMyPsychBookingCalendar$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
+    );
+  }
+
   /** Path part for operation `listMyPsychGroups()` */
   static readonly ListMyPsychGroupsPath = '/api/v1/psych/my/groups';
 
@@ -477,6 +539,37 @@ export class PsychologyService extends BaseService {
     const resp = this.cancelMyPsychGroup$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `getMyPsychGroupCalendar()` */
+  static readonly GetMyPsychGroupCalendarPath = '/api/v1/psych/my/groups/{id}/calendar';
+
+  /**
+   * Файл календаря (.ics) з нейтральною назвою: лише час, без слів про службу, назви, місця й посилання. Рядок журналу (дія клієнта) зберігається до відповіді: збій — 503 access_log_unavailable. 404 — немає підтвердженого місця; 409 group_closed.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getMyPsychGroupCalendar()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyPsychGroupCalendar$Response(params: GetMyPsychGroupCalendar$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = getMyPsychGroupCalendar(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Файл календаря (.ics) з нейтральною назвою: лише час, без слів про службу, назви, місця й посилання. Рядок журналу (дія клієнта) зберігається до відповіді: збій — 503 access_log_unavailable. 404 — немає підтвердженого місця; 409 group_closed.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getMyPsychGroupCalendar$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyPsychGroupCalendar(params: GetMyPsychGroupCalendar$Params, context?: HttpContext): Observable<string> {
+    const resp = this.getMyPsychGroupCalendar$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
     );
   }
 
@@ -730,6 +823,68 @@ export class PsychologyService extends BaseService {
    */
   cancelPsychBookingByStaff(params: CancelPsychBookingByStaff$Params, context?: HttpContext): Observable<void> {
     const resp = this.cancelPsychBookingByStaff$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `listPsychMoveSlots()` */
+  static readonly ListPsychMoveSlotsPath = '/api/v1/psych/bookings/{id}/move-slots';
+
+  /**
+   * Вільні слоти психолога цього запису з тим самим форматом (власник запису або головний; іншим — 404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listPsychMoveSlots()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychMoveSlots$Response(params: ListPsychMoveSlots$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<MoveSlotDto>>> {
+    const obs = listPsychMoveSlots(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Вільні слоти психолога цього запису з тим самим форматом (власник запису або головний; іншим — 404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listPsychMoveSlots$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychMoveSlots(params: ListPsychMoveSlots$Params, context?: HttpContext): Observable<Array<MoveSlotDto>> {
+    const resp = this.listPsychMoveSlots$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<MoveSlotDto>>): Array<MoveSlotDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `movePsychBookingByStaff()` */
+  static readonly MovePsychBookingByStaffPath = '/api/v1/psych/bookings/{id}/move';
+
+  /**
+   * Перенести запис на інший вільний слот того самого психолога; працівник отримує нейтральне повідомлення про новий час. 404 — чужий запис чи слот; 409 booking_not_active, booking_started, slot_taken; 422 same_slot, slot_in_past, format_not_offered.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `movePsychBookingByStaff()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  movePsychBookingByStaff$Response(params: MovePsychBookingByStaff$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = movePsychBookingByStaff(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Перенести запис на інший вільний слот того самого психолога; працівник отримує нейтральне повідомлення про новий час. 404 — чужий запис чи слот; 409 booking_not_active, booking_started, slot_taken; 422 same_slot, slot_in_past, format_not_offered.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `movePsychBookingByStaff$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  movePsychBookingByStaff(params: MovePsychBookingByStaff$Params, context?: HttpContext): Observable<void> {
+    const resp = this.movePsychBookingByStaff$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<void>): void => r.body)
     );
@@ -1361,6 +1516,68 @@ export class PsychologyService extends BaseService {
     const resp = this.deactivatePsychStaff$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `listMyPsychMaterials()` */
+  static readonly ListMyPsychMaterialsPath = '/api/v1/psych/my/materials';
+
+  /**
+   * Опубліковані матеріали. Читання не фіксується.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listMyPsychMaterials()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyPsychMaterials$Response(params?: ListMyPsychMaterials$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<PublishedMaterialDto>>> {
+    const obs = listMyPsychMaterials(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Опубліковані матеріали. Читання не фіксується.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listMyPsychMaterials$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyPsychMaterials(params?: ListMyPsychMaterials$Params, context?: HttpContext): Observable<Array<PublishedMaterialDto>> {
+    const resp = this.listMyPsychMaterials$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<PublishedMaterialDto>>): Array<PublishedMaterialDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `downloadMyPsychMaterialFile()` */
+  static readonly DownloadMyPsychMaterialFilePath = '/api/v1/psych/my/materials/file';
+
+  /**
+   * Файл опублікованого матеріалу; id — у тілі, щоб не потрапляв у журнали запитів. Читання не фіксується. 404 — не опубліковано або без файлу.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `downloadMyPsychMaterialFile()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  downloadMyPsychMaterialFile$Response(params: DownloadMyPsychMaterialFile$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = downloadMyPsychMaterialFile(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Файл опублікованого матеріалу; id — у тілі, щоб не потрапляв у журнали запитів. Читання не фіксується. 404 — не опубліковано або без файлу.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `downloadMyPsychMaterialFile$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  downloadMyPsychMaterialFile(params: DownloadMyPsychMaterialFile$Params, context?: HttpContext): Observable<string> {
+    const resp = this.downloadMyPsychMaterialFile$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
     );
   }
 
@@ -2310,6 +2527,234 @@ export class PsychologyService extends BaseService {
     const resp = this.getPsychGroupFeedback$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<GroupFeedbackResultDto>): GroupFeedbackResultDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listPsychMaterials()` */
+  static readonly ListPsychMaterialsPath = '/api/v1/psych/materials';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listPsychMaterials()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychMaterials$Response(params?: ListPsychMaterials$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<MaterialDto>>> {
+    const obs = listPsychMaterials(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listPsychMaterials$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychMaterials(params?: ListPsychMaterials$Params, context?: HttpContext): Observable<Array<MaterialDto>> {
+    const resp = this.listPsychMaterials$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<MaterialDto>>): Array<MaterialDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `createPsychMaterial()` */
+  static readonly CreatePsychMaterialPath = '/api/v1/psych/materials';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `createPsychMaterial()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createPsychMaterial$Response(params: CreatePsychMaterial$Params, context?: HttpContext): Observable<StrictHttpResponse<MaterialDto>> {
+    const obs = createPsychMaterial(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `createPsychMaterial$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createPsychMaterial(params: CreatePsychMaterial$Params, context?: HttpContext): Observable<MaterialDto> {
+    const resp = this.createPsychMaterial$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MaterialDto>): MaterialDto => r.body)
+    );
+  }
+
+  /** Path part for operation `updatePsychMaterial()` */
+  static readonly UpdatePsychMaterialPath = '/api/v1/psych/materials/{id}';
+
+  /**
+   * Змінити матеріал (version обов'язкова). 409 — змінено іншим або в архіві; 422 material_empty, topic_inactive.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updatePsychMaterial()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updatePsychMaterial$Response(params: UpdatePsychMaterial$Params, context?: HttpContext): Observable<StrictHttpResponse<MaterialDto>> {
+    const obs = updatePsychMaterial(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Змінити матеріал (version обов'язкова). 409 — змінено іншим або в архіві; 422 material_empty, topic_inactive.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updatePsychMaterial$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updatePsychMaterial(params: UpdatePsychMaterial$Params, context?: HttpContext): Observable<MaterialDto> {
+    const resp = this.updatePsychMaterial$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MaterialDto>): MaterialDto => r.body)
+    );
+  }
+
+  /** Path part for operation `publishPsychMaterial()` */
+  static readonly PublishPsychMaterialPath = '/api/v1/psych/materials/{id}/publish';
+
+  /**
+   * Показати працівникам, зокрема повернути з архіву. 409 — вже опубліковано; 422 material_empty.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `publishPsychMaterial()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  publishPsychMaterial$Response(params: PublishPsychMaterial$Params, context?: HttpContext): Observable<StrictHttpResponse<MaterialDto>> {
+    const obs = publishPsychMaterial(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Показати працівникам, зокрема повернути з архіву. 409 — вже опубліковано; 422 material_empty.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `publishPsychMaterial$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  publishPsychMaterial(params: PublishPsychMaterial$Params, context?: HttpContext): Observable<MaterialDto> {
+    const resp = this.publishPsychMaterial$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MaterialDto>): MaterialDto => r.body)
+    );
+  }
+
+  /** Path part for operation `archivePsychMaterial()` */
+  static readonly ArchivePsychMaterialPath = '/api/v1/psych/materials/{id}/archive';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `archivePsychMaterial()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  archivePsychMaterial$Response(params: ArchivePsychMaterial$Params, context?: HttpContext): Observable<StrictHttpResponse<MaterialDto>> {
+    const obs = archivePsychMaterial(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `archivePsychMaterial$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  archivePsychMaterial(params: ArchivePsychMaterial$Params, context?: HttpContext): Observable<MaterialDto> {
+    const resp = this.archivePsychMaterial$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MaterialDto>): MaterialDto => r.body)
+    );
+  }
+
+  /** Path part for operation `uploadPsychMaterialFile()` */
+  static readonly UploadPsychMaterialFilePath = '/api/v1/psych/materials/{id}/file';
+
+  /**
+   * Додати або замінити файл: pdf, docx, jpg, png з перевіркою антивірусом.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `uploadPsychMaterialFile()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  uploadPsychMaterialFile$Response(params: UploadPsychMaterialFile$Params, context?: HttpContext): Observable<StrictHttpResponse<MaterialDto>> {
+    const obs = uploadPsychMaterialFile(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Додати або замінити файл: pdf, docx, jpg, png з перевіркою антивірусом.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `uploadPsychMaterialFile$Response()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  uploadPsychMaterialFile(params: UploadPsychMaterialFile$Params, context?: HttpContext): Observable<MaterialDto> {
+    const resp = this.uploadPsychMaterialFile$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MaterialDto>): MaterialDto => r.body)
+    );
+  }
+
+  /** Path part for operation `deletePsychMaterialFile()` */
+  static readonly DeletePsychMaterialFilePath = '/api/v1/psych/materials/{id}/file';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `deletePsychMaterialFile()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  deletePsychMaterialFile$Response(params: DeletePsychMaterialFile$Params, context?: HttpContext): Observable<StrictHttpResponse<MaterialDto>> {
+    const obs = deletePsychMaterialFile(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `deletePsychMaterialFile$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  deletePsychMaterialFile(params: DeletePsychMaterialFile$Params, context?: HttpContext): Observable<MaterialDto> {
+    const resp = this.deletePsychMaterialFile$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MaterialDto>): MaterialDto => r.body)
+    );
+  }
+
+  /** Path part for operation `downloadPsychMaterialFile()` */
+  static readonly DownloadPsychMaterialFilePath = '/api/v1/psych/materials/file';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `downloadPsychMaterialFile()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  downloadPsychMaterialFile$Response(params: DownloadPsychMaterialFile$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = downloadPsychMaterialFile(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `downloadPsychMaterialFile$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  downloadPsychMaterialFile(params: DownloadPsychMaterialFile$Params, context?: HttpContext): Observable<string> {
+    const resp = this.downloadPsychMaterialFile$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
     );
   }
 

@@ -10,7 +10,7 @@ import { MyLearning, safeUrl } from './my-learning';
 
 async function render<T>(component: new () => T, api: Record<string, unknown>) {
   TestBed.configureTestingModule({
-    providers: [provideRouter([]), provideTestI18n(), provideFakeAuth(['development.learning.self', 'development.team.read']), { provide: DevelopmentService, useValue: api }],
+    providers: [provideRouter([]), provideTestI18n(), provideFakeAuth(['development.learning.self', 'development.team.read']), { provide: DevelopmentService, useValue: { listMyTrainingRatings: () => of([]), ...api } }],
   });
   const fixture = TestBed.createComponent(component);
   await fixture.whenStable();

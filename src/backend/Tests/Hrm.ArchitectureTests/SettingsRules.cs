@@ -54,7 +54,7 @@ public class SettingsRules
             registered.ShouldContain(d.RequiredPermission, $"{d.Key}: дозвіл не зареєстровано модулем");
         // Кадрова політика (звільнення, нагадування) змінюється дозволом кадровика, а не ІТ.
         foreach (var key in new[] { "platform.analytics-min-group", "offboarding.rehire-comment-required-on-no", "offboarding.remind-cooldown-hours",
-                     "onboarding.remind-before-days", "onboarding.escalate-after-days" })
+                     "onboarding.remind-before-days", "onboarding.escalate-after-days", "onboarding.workplace-remind-days" })
             All.Single(d => d.Key == key).RequiredPermission.ShouldBe(SettingDefinition.HrPolicyPermission, key);
     }
 }

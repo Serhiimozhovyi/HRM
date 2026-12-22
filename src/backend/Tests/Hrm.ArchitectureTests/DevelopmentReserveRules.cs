@@ -27,7 +27,7 @@ public class DevelopmentReserveRules
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => TestKeys.Apply(b));
         var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText!.StartsWith("/api/v1/development/reserve", StringComparison.Ordinal)).ToList();
-        endpoints.Count.ShouldBe(11);
+        endpoints.Count.ShouldBe(14);
         foreach (var e in endpoints)
         {
             var path = e.RoutePattern.RawText!;
@@ -70,7 +70,7 @@ public class DevelopmentReserveRules
             t.GetProperties().Select(p => p.Name).ShouldNotContain(n => n.Contains("Nomination") || n.Contains("KeyPosition") || n.Contains("Mentor"), t.Name);
         }
         // Сутності резерву не мають методів, що піднімають події (Raise — protected у Entity): у класах немає власних Raise*.
-        foreach (var t in new[] { typeof(KeyPosition), typeof(Nomination), typeof(NominationReview) })
+        foreach (var t in new[] { typeof(KeyPosition), typeof(Nomination), typeof(NominationReview), typeof(ReserveProposalDecision) })
             t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Select(m => m.Name).ShouldNotContain(n => n.StartsWith("Raise"), t.Name);
     }
 
@@ -79,7 +79,7 @@ public class DevelopmentReserveRules
     {
         // audit.change_log читають ролі з audit.read.all без області й без виключення себе: резерв туди не пишеться (власний слід змін — поля модуля).
         using var db = new DevelopmentDbContextFactory().CreateDbContext([]);
-        foreach (var type in new[] { typeof(KeyPosition), typeof(Nomination), typeof(NominationReview) })
+        foreach (var type in new[] { typeof(KeyPosition), typeof(Nomination), typeof(NominationReview), typeof(ReserveProposalDecision) })
             db.ShouldAudit(db.Entry(System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type))).ShouldBeFalse(type.Name);
         db.ShouldAudit(db.Entry(System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Course)))).ShouldBeTrue();
     }
@@ -92,7 +92,8 @@ public class DevelopmentReserveRules
         {
             ["key_position"] = ["status", "note"],
             ["nomination"] = ["readiness", "source", "status", "closed_reason", "justification", "close_comment"],
-            ["nomination_review"] = ["readiness", "comment"]
+            ["nomination_review"] = ["readiness", "comment"],
+            ["reserve_proposal_decision"] = ["decision"]
         };
         foreach (var (table, columns) in allowed)
         {

@@ -15,6 +15,7 @@ import { OffboardingFeatures } from '../modules/onboarding/offboarding/offboardi
 import { OnboardingFeatures } from '../modules/onboarding/onboarding-features';
 import { PayrollFeatures } from '../modules/payroll/payroll-features';
 import { PsychFeatures } from '../modules/psych/psych-features';
+import { RewardFeatures } from '../modules/rewards/reward-features';
 
 /** Дія «Створити»: меню «+» і пошук. */
 export interface CreateAction { key: string; label: string; icon: UiIconName; link: string }
@@ -42,13 +43,14 @@ export class NavModel {
   private readonly payroll = inject(PayrollFeatures);
   private readonly assessments = inject(AssessmentFeatures);
   private readonly psych = inject(PsychFeatures);
+  private readonly rewards = inject(RewardFeatures);
   private readonly interviews = inject(InterviewsFeatures);
   private readonly manager = inject(ManagerScope);
   private readonly inbox = inject(ManagerInbox);
 
   /** Стан функцій (тогли) й доступності AI — один раз після входу. */
   load(): void {
-    for (const f of [this.ai, this.onboarding, this.offboarding, this.hrRequests, this.hrEvents, this.control, this.assessments, this.psych, this.payroll, this.interviews]) void f.load();
+    for (const f of [this.ai, this.onboarding, this.offboarding, this.hrRequests, this.hrEvents, this.control, this.assessments, this.psych, this.payroll, this.interviews, this.rewards]) void f.load();
     if (this.auth.hasPermission(PERMISSIONS.managerCabinetRead)) void this.manager.load();
   }
 
@@ -74,7 +76,11 @@ export class NavModel {
         it(has(P.learningSelf), 'myLearning', 'book-open', '/me/learning'),
         // Свої анкети оцінки 360 чи відкритий результат: пункт є, лише коли є що показати.
         it(this.assessments.hasOwn(), 'myAssessments', 'star', '/me/assessments'),
+        // «Ваша загальна винагорода»: пункт є, лише коли її вже надіслано.
+        it(this.rewards.hasOwn(), 'myRewards', 'wallet', '/me/rewards'),
         it(this.psych.selfBookingOn() && has(P.psychBookingSelf), 'care', 'heart', '/care'),
+        // Самозапис вимкнено, а бібліотека працює: той самий пункт веде одразу до матеріалів.
+        it(!this.psych.selfBookingOn() && this.psych.materialsOn() && has(P.psychBookingSelf), 'care', 'heart', '/care/materials'),
         it(off && this.offboarding.hasMyExit() && has(P.offboardingMyExit), 'myExit', 'door-open', '/my-exit'),
       ),
       g('recruiting',

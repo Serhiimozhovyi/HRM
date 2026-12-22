@@ -486,6 +486,23 @@ namespace Hrm.Modules.HrAdmin.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("AccessDoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("access_done_at");
+
+                    b.Property<Guid?>("AccessDoneBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("access_done_by");
+
+                    b.Property<DateOnly?>("AccessDueOn")
+                        .HasColumnType("date")
+                        .HasColumnName("access_due_on");
+
+                    b.Property<string>("AccessStatus")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("access_status");
+
                     b.Property<bool>("Backfilled")
                         .HasColumnType("boolean")
                         .HasColumnName("backfilled");
@@ -657,6 +674,10 @@ namespace Hrm.Modules.HrAdmin.Migrations
 
                     b.HasIndex("TargetDepartmentId")
                         .HasDatabaseName("ix_hr_event_target_department_id");
+
+                    b.HasIndex("AccessStatus", "AccessDueOn")
+                        .HasDatabaseName("ix_hr_event_access_status_access_due_on")
+                        .HasFilter("access_status is not null");
 
                     b.HasIndex("HandlerUserId", "Status")
                         .HasDatabaseName("ix_hr_event_handler_user_id_status");
@@ -1083,6 +1104,24 @@ namespace Hrm.Modules.HrAdmin.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("outcome");
+
+                    b.Property<string>("PayReview")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("pay_review");
+
+                    b.Property<DateTimeOffset?>("PayReviewAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pay_review_at");
+
+                    b.Property<Guid?>("PayReviewBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pay_review_by");
+
+                    b.Property<string>("PayReviewComment")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("pay_review_comment");
 
                     b.Property<string>("Payload")
                         .IsRequired()

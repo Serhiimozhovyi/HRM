@@ -27,7 +27,7 @@ describe('CareBooking', () => {
         { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: { get: (k: string) => query[k] ?? null } } } },
         { provide: PsychologyService, useValue: {
           listPsychStaffPublic: () => of(staffList), getPsychConsent: () => of({ text: 'Тестовий текст згоди', version: 3 }),
-          listPsychFreeSlots: slots, createPsychBooking: created, reschedulePsychBooking: rescheduled, listMyPsychGroups: groups } }],
+          listPsychFreeSlots: slots, createPsychBooking: created, reschedulePsychBooking: rescheduled, listMyPsychGroups: groups, listMyPsychMaterials: () => of([]) } }],
     });
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(CareBooking);

@@ -20,7 +20,8 @@ internal sealed class UserNotifications(NotificationsDbContext db, IAccessDirect
         [CareTemplateCodes.Reminder] = "/care/bookings",
         [CareTemplateCodes.SeatOffered] = "/care/bookings",
         [CareTemplateCodes.StaffNewBooking] = "/psych/schedule",
-        [CareTemplateCodes.StaffBookingCancelled] = "/psych/schedule"
+        [CareTemplateCodes.StaffBookingCancelled] = "/psych/schedule",
+        [CareTemplateCodes.StaffDay] = "/psych/schedule"
     };
 
     public async Task<int> Send(

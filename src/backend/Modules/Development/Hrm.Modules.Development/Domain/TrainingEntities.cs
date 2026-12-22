@@ -34,6 +34,10 @@ public static class EventReminderSteps
     public const string H1 = "h1";
     public const string Rescheduled = "rescheduled";
     public const string Cancelled = "cancelled";
+
+    /// <summary>Прохання оцінити проведений захід (БВ-3): раз на людину й захід, тож версія завжди <see cref="RateVersion"/>, а не кількість перенесень.</summary>
+    public const string Rate = "rate";
+    public const int RateVersion = -1;
 }
 
 /// <summary>Розрахунок річної потреби (PR 2). <c>CourseId</c> null — усі обов'язкові види.</summary>

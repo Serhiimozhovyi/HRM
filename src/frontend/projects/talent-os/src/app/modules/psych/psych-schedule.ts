@@ -7,6 +7,7 @@ import { PsychologyService, ScheduleItemDto, TeamMemberDto } from 'api';
 import { UiButton, UiDialog, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { BOOKING_TONE, PSYCH_STYLES, addDays, isUnavailable, kyivDayShort, kyivHm, kyivInstant, kyivToday, kyivYmd, trimOrNull, weekStart } from './psych-common';
 import { PsychUnavailable } from './psych-unavailable';
+import { MoveBooking } from './move-booking';
 import { SlotDialog } from './slot-dialog';
 
 type Pending = { kind: 'cancel' | 'delete'; item: ScheduleItemDto } | null;
@@ -14,7 +15,7 @@ type Pending = { kind: 'cancel' | 'delete'; item: ScheduleItemDto } | null;
 /** Розклад на тиждень: слоти й записи з іменами клієнтів (кожне відкриття — запис у журналі доступу), дії над записом, шаблон слотів. */
 @Component({
   selector: 'app-psych-schedule',
-  imports: [TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiStatusBadge, UiDialog, SlotDialog, PsychUnavailable],
+  imports: [TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiStatusBadge, UiDialog, SlotDialog, MoveBooking, PsychUnavailable],
   template: `
     <ui-page-header [title]="'psych.schedule.title' | transloco" [subtitle]="'psych.schedule.subtitle' | transloco">
       <button uiButton type="button" (click)="dialog.set('slot')" data-test="add-slot">{{ 'psych.schedule.addSlot' | transloco }}</button>
@@ -93,6 +94,9 @@ type Pending = { kind: 'cancel' | 'delete'; item: ScheduleItemDto } | null;
             <div class="row">
               <button uiButton variant="primary" type="button" (click)="openCard(b.id, b.consultationId)" data-test="open-card">{{ 'psych.schedule.openCard' | transloco }}</button>
               @if (b.status === 'booked') {
+                @if (isFuture(it.startsAt)) {
+                  <button uiButton type="button" (click)="moving.set(it)" data-test="move-booking">{{ 'psych.move.open' | transloco }}</button>
+                }
                 <button uiButton type="button" (click)="noShow(b.id)" data-test="no-show">{{ 'psych.schedule.noShow' | transloco }}</button>
                 <button uiButton variant="danger" type="button" (click)="pending.set({ kind: 'cancel', item: it })" data-test="cancel-booking">{{ 'psych.schedule.cancelBooking' | transloco }}</button>
               }
@@ -108,6 +112,9 @@ type Pending = { kind: 'cancel' | 'delete'; item: ScheduleItemDto } | null;
 
     @if (dialog(); as mode) {
       <app-slot-dialog [mode]="mode" [staffId]="staffParam()" (closed)="dialog.set(null)" (saved)="dialog.set(null); load()" />
+    }
+    @if (moving(); as it) {
+      <app-move-booking [bookingId]="it.booking!.id" [startsAt]="it.startsAt" (closed)="moving.set(null)" (saved)="moving.set(null); load()" />
     }
     @if (pending(); as p) {
       <ui-dialog [title]="(p.kind === 'cancel' ? 'psych.schedule.cancelTitle' : 'psych.schedule.deleteTitle') | transloco"
@@ -172,6 +179,8 @@ export class PsychSchedule implements OnInit {
   }
   protected readonly dialog = signal<'slot' | 'pattern' | null>(null);
   protected readonly pending = signal<Pending>(null);
+  protected readonly moving = signal<ScheduleItemDto | null>(null);
+  protected readonly isFuture = (at: string): boolean => new Date(at).getTime() > Date.now();
   protected readonly unavailable = signal(false);
   protected readonly link = signal('');
 

@@ -7,6 +7,7 @@ import { DevelopmentService, LearningAssignmentDto, LearningMineDto } from 'api'
 import { UiButton, UiEmptyState, UiPageHeader, UiStatusBadge } from 'ui';
 import { SILENT_ERRORS } from '../../core/http/error.interceptor';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { MyRatings } from './my-ratings';
 import { kyivDate, kyivTime } from './kyiv-time';
 
 const TONES: Record<string, 'ok' | 'warn' | 'bad' | 'neutral'> = { expired: 'bad', missing: 'warn', expiring: 'warn', valid: 'ok', overdue: 'bad' };
@@ -25,7 +26,7 @@ export function safeUrl(v: string | null | undefined): string | null {
  */
 @Component({
   selector: 'app-my-learning',
-  imports: [TranslocoPipe, RouterLink, NgTemplateOutlet, KyivDatePipe, UiButton, UiPageHeader, UiEmptyState, UiStatusBadge],
+  imports: [TranslocoPipe, RouterLink, NgTemplateOutlet, KyivDatePipe, UiButton, UiPageHeader, UiEmptyState, UiStatusBadge, MyRatings],
   template: `
     <ui-page-header [title]="'development.mine.title' | transloco" [subtitle]="data()?.position ?? ''">
       <a routerLink="/me/idp" data-test="mine-plan">{{ 'devTeam.mine.title' | transloco }}</a>
@@ -58,6 +59,8 @@ export function safeUrl(v: string | null | undefined): string | null {
             </dl>
           </section>
         }
+
+        <app-my-ratings />
 
         @if (d.mandatoryTypes.length) {
           <section>

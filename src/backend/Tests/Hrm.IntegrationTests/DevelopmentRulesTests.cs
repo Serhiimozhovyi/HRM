@@ -171,6 +171,58 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
         }
     }
 
+    /// <summary>Активна справа адаптації особи з чинним виключенням з автоматизації (БВ-7); повертає id справи.</summary>
+    private async Task<Guid> Excluded(World w, Guid person)
+    {
+        var id = Guid.CreateVersion7();
+        await fx.Exec($"""
+            insert into onboard.onboarding_case (id, source, person_id, newcomer_name, department_id, department_name, position_name, template_id, status, paper_mode, position_check, welcome_version, decision_reminded_days, created_at)
+            values ('{id}', 'manual', '{person}', 'Вигаданий Новачок', '{w.Dept.Id}', 'Підрозділ', 'Посада', (select id from onboard.checklist_template where is_default and process = 'onboarding' limit 1), 'probation', false, false, 0, '', now());
+            insert into onboard.automation_exclusion (id, case_id, reason, excluded_at, created_at) values ('{Guid.CreateVersion7()}', '{id}', 'Вигадана причина', now(), now());
+            """);
+        return id;
+    }
+
+    [Fact]
+    public async Task Excluded_newcomer_gets_no_automatic_course_and_no_reminders_until_the_case_resumes()
+    {
+        await using var w = await NewWorld();
+        var course = await NewCourse(w.Admin, "Вигаданий курс прийому виключеного");
+        var manual = await NewCourse(w.Admin, "Вигаданий ручний курс");
+        try
+        {
+            var rule = await NewRule(w.Admin, "hire", course, [w.Dept.Id]);
+            await RunTriggers();
+            var paused = await w.Org.Person("Виключений", "Вигаданий");
+            var usual = await w.Org.Person("Звичайний", "Вигаданий");
+            var employment = await w.Org.Employ(paused, w.Unit, Today().AddDays(-2));
+            await w.Org.Employ(usual, w.Unit, Today().AddDays(-2));
+            await Account(new Employee(paused, employment));
+            var c = await Excluded(w, paused.Id);
+            await RunTriggers();
+            await Sync();
+            (await RuleAssignments(usual.Id, rule)).ShouldBe(1);
+            (await RuleAssignments(paused.Id, rule)).ShouldBe(0);
+            (await fx.Sql<string>($"select outcome from develop.rule_application a join develop.trigger_event e on e.id = a.trigger_event_id where e.person_id = '{paused.Id}'"))
+                .ShouldBe("skipped_excluded");
+
+            // Призначити вручну можна; нагадування про строк не надходить, доки виключення діє.
+            await Assign(w.Admin, manual, paused.Id, dueDays: 3);
+            await using (var scope = fx.Factory.Services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<IDevelopmentJobs>().RunDaily();
+            const string step = "select s.status from develop.reminder_step s join develop.assignment a on a.id = s.assignment_id where s.step = 'due_soon' and a.person_id = ";
+            (await fx.Sql<string>($"{step}'{paused.Id}'")).ShouldBe("skipped_excluded");
+
+            // Повернули — наступне призначення веде автоматика як звичайно.
+            await fx.Exec($"update onboard.automation_exclusion set resumed_at = now() where case_id = '{c}'");
+            await fx.Exec($"delete from develop.reminder_step where step = 'due_soon' and assignment_id in (select id from develop.assignment where person_id = '{paused.Id}')");
+            await using (var scope = fx.Factory.Services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<IDevelopmentJobs>().RunDaily();
+            (await fx.Sql<string>($"{step}'{paused.Id}'")).ShouldBe("sent");
+        }
+        finally { await Cleanup(); }
+    }
+
     [Fact]
     public async Task Transfer_creates_one_event_and_one_assignment_and_reruns_do_not_duplicate()
     {
@@ -453,7 +505,7 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
         var scoped = fx.ClientFor(await fx.CreateUser("learning_admin", ScopeKind.Subtree, w.Dept.Id));
         try
         {
-            foreach (var trigger in new[] { "reserve", "mentor", "promotion" })
+            foreach (var trigger in new[] { "promotion", "onboarding-mentor" })
             {
                 var r = await w.Admin.Post($"{Api}/rules", new { title = "Вигадане", trigger, target = "course", courseId = course, departmentIds = new[] { w.Dept.Id } });
                 r.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);

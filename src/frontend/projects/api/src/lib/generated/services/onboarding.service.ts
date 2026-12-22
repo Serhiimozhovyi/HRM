@@ -38,6 +38,8 @@ import { decideOnboardingProbation } from '../fn/onboarding/decide-onboarding-pr
 import { DecideOnboardingProbation$Params } from '../fn/onboarding/decide-onboarding-probation';
 import { editOnboardingTask } from '../fn/onboarding/edit-onboarding-task';
 import { EditOnboardingTask$Params } from '../fn/onboarding/edit-onboarding-task';
+import { excludeOnboardingFromAutomation } from '../fn/onboarding/exclude-onboarding-from-automation';
+import { ExcludeOnboardingFromAutomation$Params } from '../fn/onboarding/exclude-onboarding-from-automation';
 import { FeedbackDto } from '../models/feedback-dto';
 import { FormDto } from '../models/form-dto';
 import { getMyOnboardingPlan } from '../fn/onboarding/get-my-onboarding-plan';
@@ -87,6 +89,8 @@ import { rejectOnboardingTask } from '../fn/onboarding/reject-onboarding-task';
 import { RejectOnboardingTask$Params } from '../fn/onboarding/reject-onboarding-task';
 import { resetOnboardingDecision } from '../fn/onboarding/reset-onboarding-decision';
 import { ResetOnboardingDecision$Params } from '../fn/onboarding/reset-onboarding-decision';
+import { resumeOnboardingAutomation } from '../fn/onboarding/resume-onboarding-automation';
+import { ResumeOnboardingAutomation$Params } from '../fn/onboarding/resume-onboarding-automation';
 import { searchOnboardingPeople } from '../fn/onboarding/search-onboarding-people';
 import { SearchOnboardingPeople$Params } from '../fn/onboarding/search-onboarding-people';
 import { sendOnboardingWelcomeLetter } from '../fn/onboarding/send-onboarding-welcome-letter';
@@ -324,6 +328,68 @@ export class OnboardingService extends BaseService {
    */
   cancelOnboardingCase(params: CancelOnboardingCase$Params, context?: HttpContext): Observable<CaseCardDto> {
     const resp = this.cancelOnboardingCase$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CaseCardDto>): CaseCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `excludeOnboardingFromAutomation()` */
+  static readonly ExcludeOnboardingFromAutomationPath = '/api/v1/onboarding/cases/{id}/automation/exclude';
+
+  /**
+   * Зупинити нагадування новачку й автопризначення навчання; пункти плану лишаються. 409 — already_excluded, case_closed.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `excludeOnboardingFromAutomation()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  excludeOnboardingFromAutomation$Response(params: ExcludeOnboardingFromAutomation$Params, context?: HttpContext): Observable<StrictHttpResponse<CaseCardDto>> {
+    const obs = excludeOnboardingFromAutomation(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Зупинити нагадування новачку й автопризначення навчання; пункти плану лишаються. 409 — already_excluded, case_closed.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `excludeOnboardingFromAutomation$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  excludeOnboardingFromAutomation(params: ExcludeOnboardingFromAutomation$Params, context?: HttpContext): Observable<CaseCardDto> {
+    const resp = this.excludeOnboardingFromAutomation$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CaseCardDto>): CaseCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `resumeOnboardingAutomation()` */
+  static readonly ResumeOnboardingAutomationPath = '/api/v1/onboarding/cases/{id}/automation/resume';
+
+  /**
+   * Повернути автоматизацію. 409 — not_excluded, case_closed.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `resumeOnboardingAutomation()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  resumeOnboardingAutomation$Response(params: ResumeOnboardingAutomation$Params, context?: HttpContext): Observable<StrictHttpResponse<CaseCardDto>> {
+    const obs = resumeOnboardingAutomation(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Повернути автоматизацію. 409 — not_excluded, case_closed.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `resumeOnboardingAutomation$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  resumeOnboardingAutomation(params: ResumeOnboardingAutomation$Params, context?: HttpContext): Observable<CaseCardDto> {
+    const resp = this.resumeOnboardingAutomation$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<CaseCardDto>): CaseCardDto => r.body)
     );

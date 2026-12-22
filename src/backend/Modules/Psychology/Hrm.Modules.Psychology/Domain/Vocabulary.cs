@@ -93,6 +93,10 @@ public static class AccessActions
     public const string Amend = "amend";
     public const string Delete = "delete";
 
+    // Бібліотека матеріалів (БВ-16): лише дії психологів.
+    public const string Publish = "publish";
+    public const string Archive = "archive";
+
     /// <summary>Показ висновку в карті найму рекрутеру чи керівнику (порт Recruiting, PR 2).</summary>
     public const string ViewStatus = "view_status";
 
@@ -130,6 +134,9 @@ public static class AccessEntityTypes
 
     /// <summary>Результати опитування заходу: <c>entity_ids</c> — лише id заходу (без id відповідей).</summary>
     public const string GroupFeedback = "group_feedback";
+
+    /// <summary>Матеріал бібліотеки (БВ-16): лише зміни психологів; читання працівником не журналюється навмисно.</summary>
+    public const string Material = "material";
 
     /// <summary>Перегляд звіту (БВ-19): <c>entity_ids</c> порожній, <c>reason</c> — код звіту, профіль і період.</summary>
     public const string Report = "report";

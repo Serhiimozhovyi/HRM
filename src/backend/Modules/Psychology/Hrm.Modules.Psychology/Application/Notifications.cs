@@ -38,6 +38,18 @@ public sealed class PsychNotifier(PsychDbContext db, ClientService clients, Psyc
     }
 
     /// <summary>
+    /// Ранкове нагадування психологу про консультації дня: дата, кількість і час першої, без клієнтів і тем. Один раз на день (ключ — HMAC психолога
+    /// й дати).
+    /// </summary>
+    public Task<int> StaffDay(Guid staffId, Guid userId, DateOnly day, int count, DateTimeOffset first, CancellationToken ct) =>
+        notifications.Send([userId], CareTemplateCodes.StaffDay, new Dictionary<string, string>
+        {
+            ["date"] = day.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture),
+            ["count"] = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["time"] = BookingRules.KyivTimeText(first)
+        }, crypto.NotifyKey(staffId, $"staff-day-{day:yyyy-MM-dd}", StaffRecipient), ct);
+
+    /// <summary>
     /// Підтвердження реєстрації на захід — той самий шаблон, що й для консультації (<see cref="CareTemplateCodes.BookingConfirmed"/>):
     /// лише дата, час і формат, без виду, назви й теми заходу. Лише для учасника, що досі зареєстрований.
     /// </summary>
@@ -94,7 +106,10 @@ internal sealed class BookingRescheduledHandler(PsychDbContext db, PsychNotifier
     public async Task Handle(BookingRescheduled evt, CancellationToken ct)
     {
         await notifier.ToClient(evt.BookingId, CareTemplateCodes.BookingRescheduled, "created", ct);
-        await notifier.ToStaff(evt.BookingId, CareTemplateCodes.StaffNewBooking, "created", ct);
+        // Психолог, що сам переніс запис, повідомлення не потребує; за колегу (головний) — колезі обидва: старий час і новий.
+        if (evt.By == "lead")
+            await notifier.ToStaff(evt.FromBookingId, CareTemplateCodes.StaffBookingCancelled, "cancelled", ct, onlyIfBooked: false);
+        if (evt.By != "staff") await notifier.ToStaff(evt.BookingId, CareTemplateCodes.StaffNewBooking, "created", ct);
         await db.SaveChangesAsync(ct);
     }
 }

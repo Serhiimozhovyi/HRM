@@ -105,6 +105,39 @@ public class PsychBookingTests(HrmFixture fx)
     }
 
     [Fact]
+    public async Task Calendar_file_is_neutral_own_only_and_keeps_its_uid_after_reschedule()
+    {
+        var p = await _psych.NewPsychologist();
+        var (user, e) = await _psych.NewEmployee();
+        var (_, stranger) = await _psych.NewEmployee();
+        var first = await _psych.BookOk(e, await _psych.Slot(p, 165));
+        var url = $"{PsychHarness.Base}/my/bookings/{first}/calendar";
+        (await p.Client.Put($"{PsychHarness.Base}/bookings/{first}/meeting-link", new { link = "https://meet.example.test/private" })).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        var response = await e.Get(url);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("text/calendar");
+        response.Content.Headers.ContentDisposition!.FileName.ShouldBe("zustrich.ics");
+        var ics = (await response.Content.ReadAsStringAsync()).Replace("\r\n ", "");
+        ics.ShouldContain("SUMMARY:Зустріч\r\n");
+        ics.ShouldContain("CLASS:PRIVATE\r\n");
+        ics.ShouldNotContain("сихолог", Case.Insensitive);
+        ics.ShouldNotContain("psych", Case.Insensitive);
+        foreach (var hidden in new[] { p.Name, user.Name, PsychHarness.RequestText, "meet.example.test", first.ToString() }) ics.ShouldNotContain(hidden);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.access_log where action = 'export' and staff_kind = 'client' and user_id is null and '{first}' = any(entity_ids)")).ShouldBe(1);
+
+        (await stranger.Get(url)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        var moved = await e.Read<JsonNode>(await e.Post($"{PsychHarness.Base}/my/bookings/{first}/reschedule", new { slotId = await _psych.Slot(p, 166) }));
+        (await (await e.Get(url)).Code()).ShouldBe("booking_not_active");
+        var second = (await (await e.Get($"{PsychHarness.Base}/my/bookings/{moved["id"]!.GetValue<Guid>()}/calendar")).Content.ReadAsStringAsync()).Replace("\r\n ", "");
+        Line(second, "UID:").ShouldBe(Line(ics, "UID:"));
+        Line(second, "DTSTART:").ShouldNotBe(Line(ics, "DTSTART:"));
+
+        static string Line(string text, string prefix) => text.Split("\r\n").Single(l => l.StartsWith(prefix, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Schedule_pattern_slots_and_staff_actions()
     {
         var p = await _psych.NewPsychologist();
@@ -213,6 +246,84 @@ public class PsychBookingTests(HrmFixture fx)
     }
 
     [Fact]
+    public async Task Psychologist_moves_a_booking_and_the_employee_gets_one_neutral_notice()
+    {
+        var p = await _psych.NewPsychologist();
+        var stranger = await _psych.NewPsychologist();
+        var (user, e) = await _psych.NewEmployee();
+        var (_, other) = await _psych.NewEmployee();
+        var first = await _psych.Slot(p, 190);
+        var free = await _psych.Slot(p, 191);
+        var phoneOnly = await _psych.Slot(p, 192, formats: ["phone"]);
+        var taken = await _psych.Slot(p, 193);
+        var foreign = await _psych.Slot(stranger, 194);
+        await _psych.BookOk(other, taken);
+        var old = await _psych.BookOk(e, first);
+        (await p.Client.Put($"{PsychHarness.Base}/bookings/{old}/meeting-link", new { link = "https://meet.example.test/move" })).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await _psych.DispatchPsych();
+
+        var url = $"{PsychHarness.Base}/bookings/{old}";
+        (await stranger.Client.Get($"{url}/move-slots")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await stranger.Client.Post($"{url}/move", new { slotId = foreign })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await e.Post($"{url}/move", new { slotId = free })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var slots = (await p.Client.Read<JsonNode>(await p.Client.Get($"{url}/move-slots"))).AsArray().Select(s => s!["id"]!.GetValue<Guid>()).ToList();
+        slots.ShouldBe([free]);
+        (await (await p.Client.Post($"{url}/move", new { slotId = taken })).Code()).ShouldBe("slot_taken");
+        (await (await p.Client.Post($"{url}/move", new { slotId = phoneOnly })).Code()).ShouldBe("format_not_offered");
+        (await p.Client.Post($"{url}/move", new { slotId = foreign })).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        (await p.Client.Post($"{url}/move", new { slotId = free })).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await (await p.Client.Post($"{url}/move", new { slotId = await _psych.Slot(p, 195) })).Code()).ShouldBe("booking_not_active");
+        var mine = (await e.Read<JsonNode>(await e.Get($"{PsychHarness.Base}/my/bookings"))).AsArray().Single(b => b!["status"]!.GetValue<string>() == "booked")!;
+        var moved = mine["id"]!.GetValue<Guid>();
+        mine["request"]!.GetValue<string>().ShouldBe(PsychHarness.RequestText);
+        mine["meetingLink"]!.GetValue<string>().ShouldBe("https://meet.example.test/move");
+
+        await _psych.DispatchPsych();
+        (await _psych.Inbox(user.Id, moved, "created")).ShouldBe(1);
+        (await _psych.Inbox(user.Id, old, "cancelled")).ShouldBe(0);
+        (await _psych.Inbox(p.User.Id, moved, "created", PsychNotifier.StaffRecipient)).ShouldBe(0);
+        var text = await fx.Sql<string>($"select template_code || ' ' || title || ' ' || body as \"Value\" from notify.inbox_item where dedupe_key = '{_psych.Key(moved, "created")}'");
+        text.ShouldStartWith("care.booking-rescheduled");
+        foreach (var hidden in new[] { p.Name, user.Name, PsychHarness.RequestText, "сихолог" }) text.ShouldNotContain(hidden);
+
+        // Головний переносить запис колеги: колега дізнається про старий і новий час.
+        (await (await _psych.Lead()).Post($"{PsychHarness.Base}/bookings/{moved}/move", new { slotId = first })).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await _psych.DispatchPsych();
+        (await _psych.Inbox(p.User.Id, moved, "cancelled", PsychNotifier.StaffRecipient)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Psychologist_gets_one_neutral_reminder_about_the_day()
+    {
+        var p = await _psych.NewPsychologist();
+        var idle = await _psych.NewPsychologist();
+        var (user, e) = await _psych.NewEmployee();
+        var a = await _psych.BookOk(e, await _psych.Slot(p, 200));
+        var b = await _psych.BookOk(e, await _psych.Slot(p, 201));
+        var kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, kyiv).DateTime);
+        // Час нагадування вже настав (00:00), обидва записи — сьогодні до півночі, один зроблено після часу нагадування.
+        await fx.Exec("update settings.setting set value = '00:00' where key = 'psych.reminder.staff-time'");
+        await fx.Exec($"update psych.booking set created_at = now() - interval '2 days', starts_at = now() + (((date_trunc('day', now() at time zone 'Europe/Kyiv') + interval '1 day') at time zone 'Europe/Kyiv') - now()) / 2 where id = '{a}'");
+        await fx.Exec($"update psych.booking set starts_at = now() + (((date_trunc('day', now() at time zone 'Europe/Kyiv') + interval '1 day') at time zone 'Europe/Kyiv') - now()) / 3 where id = '{b}'");
+        try
+        {
+            await _psych.Jobs(j => j.RunStaffDay(CancellationToken.None));
+            await _psych.Jobs(j => j.RunStaffDay(CancellationToken.None));
+        }
+        finally { await fx.Exec("update settings.setting set value = '08:00' where key = 'psych.reminder.staff-time'"); }
+
+        var key = _psych.Key(p.StaffId, $"staff-day-{today:yyyy-MM-dd}", PsychNotifier.StaffRecipient);
+        (await _psych.Inbox(p.User.Id, key)).ShouldBe(1);
+        (await _psych.Inbox(idle.User.Id, _psych.Key(idle.StaffId, $"staff-day-{today:yyyy-MM-dd}", PsychNotifier.StaffRecipient))).ShouldBe(0);
+        var text = await fx.Sql<string>($"select title || ' ' || body as \"Value\" from notify.inbox_item where dedupe_key = '{key}'");
+        text.ShouldContain(": 1. Перша о ");
+        foreach (var hidden in new[] { user.Name, PsychHarness.RequestText, "сихолог", "онсультац" }) text.ShouldNotContain(hidden);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from notify.email_outbox where dedupe_key = '{key}'")).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Skipped_bookings_beyond_the_batch_do_not_starve_a_later_reminder()
     {
         var p = await _psych.NewPsychologist();
@@ -246,6 +357,6 @@ public class PsychBookingTests(HrmFixture fx)
         await _psych.DispatchPsych();
 
         (await _psych.Inbox(user.Id, later, "reminder-day")).ShouldBe(1);
-        (await fx.Sql<int>("select count(*)::int as \"Value\" from psych.booking where status = 'booked' and starts_at < now() + interval '2 hours' and (reminded_day_at is not null or reminded2h_at is not null)")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.booking where staff_id = '{p.StaffId}' and status = 'booked' and starts_at < now() + interval '2 hours' and (reminded_day_at is not null or reminded2h_at is not null)")).ShouldBe(0);
     }
 }

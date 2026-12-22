@@ -10,7 +10,7 @@ namespace Hrm.Modules.Recruiting.Infrastructure;
 internal sealed class RecruitingOverview(RecruitingDbContext db, ISettings settings, TimeProvider time) : IRecruitingOverview
 {
     /// <summary>Етап, з якого заявка вважається «фінальною»: співбесіда з керівником (TDD кабінету).</summary>
-    internal const string FinalistFromStage = "manager_interview";
+    internal const string FinalistFromStage = StageCodes.ManagerInterview;
 
     public async Task<IReadOnlyList<VacancyOverview>> ListVacancies(
         IReadOnlyCollection<Guid> departmentIds, Guid? requestedBy, Guid? managerPersonId = null, CancellationToken ct = default)

@@ -85,6 +85,7 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
             b.Property(x => x.Awaiting).HasMaxLength(16);
             b.Property(x => x.Outcome).HasMaxLength(16);
             b.Property(x => x.Handover).HasMaxLength(16);
+            b.Property(x => x.PayReview).HasMaxLength(16);
             // Шифротекст (SDR-0001): довжина залежить від тексту, тож колонки без обмеження (text).
             b.HasOne<RequestType>().WithMany().HasForeignKey(x => x.TypeCode).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.Number).IsUnique();
@@ -224,6 +225,8 @@ public sealed class HrAdminDbContext(DbContextOptions<HrAdminDbContext> options)
         modelBuilder.Entity<HrEvent>(b =>
         {
             b.ToTable("hr_event");
+            b.Property(x => x.AccessStatus).HasMaxLength(16);
+            b.HasIndex(x => new { x.AccessStatus, x.AccessDueOn }).HasFilter("access_status is not null");
             b.Property(x => x.Number).HasDefaultValueSql($"nextval('hradmin.{HrEventNumberSequence}')").ValueGeneratedOnAdd();
             b.Property(x => x.Kind).HasMaxLength(16);
             b.Property(x => x.Origin).HasMaxLength(16);
