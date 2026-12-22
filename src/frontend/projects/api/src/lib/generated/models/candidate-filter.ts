@@ -7,6 +7,7 @@ export interface CandidateFilter {
   cities?: (Array<string> | null);
   created?: (null | DateRangeFilter);
   hasActiveApplication?: (boolean | null);
+  inReserve?: (boolean | null);
   overdue?: (boolean | null);
   recruiterIds?: (Array<string> | null);
   shortlisted?: (boolean | null);

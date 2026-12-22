@@ -2,12 +2,12 @@ import { SuppressedValueDto } from 'api';
 import { num } from '../manager/manager-common';
 
 export type HrMetricValues = Record<string, SuppressedValueDto>;
-export type HrMetricUnit = 'pct' | 'int' | 'rate' | 'years' | 'days' | 'people';
+export type HrMetricUnit = 'pct' | 'int' | 'rate' | 'hours' | 'years' | 'days' | 'people';
 
 const UNIT: Record<string, HrMetricUnit> = {
   'staffing_rate.value': 'pct', 'staffing_rate.vacant_share': 'pct', turnover: 'pct', 'turnover.exits': 'int', 'turnover.avg_headcount': 'people',
-  early_turnover: 'pct', 'exit_reasons.known_share': 'pct', 'absence.rate': 'pct', 'military.quota_used': 'pct',
-  staffing_rate: 'rate', absent_rates: 'rate', fte: 'rate', headcount_avg: 'people', tenure: 'years', 'vacancies.avg_age_days': 'days',
+  early_turnover: 'pct', 'exit_reasons.known_share': 'pct', 'absence.rate': 'pct', 'military.quota_used': 'pct', 'military.quota_pct': 'pct',
+  staffing_rate: 'rate', absent_rates: 'rate', fte: 'rate', headcount_avg: 'people', tenure: 'years', overtime: 'hours', 'vacancies.avg_age_days': 'days',
 };
 
 export const metricUnit = (metric: string, comp: string): HrMetricUnit => UNIT[`${metric}.${comp}`] ?? UNIT[metric] ?? 'int';
@@ -23,6 +23,7 @@ export function formatMetric(value: number | string | null | undefined, unit: Hr
     case 'pct': return `${tenth.format(v)} %`;
     case 'years': return `${tenth.format(v)} р.`;
     case 'days': return `${whole.format(v)} дн.`;
+    case 'hours': return `${tenth.format(v)} год`;
     case 'rate': return hundredth.format(v);
     case 'people': return tenth.format(v);
     default: return whole.format(v);
@@ -57,11 +58,14 @@ export const HR_METRIC_GROUPS: HrMetricGroup[] = [
     { metric: 'absence', comp: 'rate', sub: 'absence' },
     { metric: 'absence', comp: 'long', sub: 'long' },
     { metric: 'absent_rates', comp: 'held', sub: 'held' },
+    { metric: 'overtime', comp: 'avg', sub: 'overtimeAvg' },
+    { metric: 'overtime', comp: 'sum', sub: 'overtimeSum' },
   ] },
   { key: 'military', tiles: [
     { metric: 'military', comp: 'quota_used', sub: 'quota', needs: ['reserved', 'liable'] },
     { metric: 'military', comp: 'quota_left', sub: 'quotaLeft' },
     { metric: 'military', comp: 'reserved_ending_60', sub: 'ending' },
+    { metric: 'military', comp: 'deferred', sub: 'endOfPeriod' },
     { metric: 'military', comp: 'mobilized', sub: 'endOfPeriod' },
     { metric: 'military', comp: 'demobilized_active', sub: 'endOfPeriod' },
   ] },

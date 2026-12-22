@@ -17,6 +17,7 @@ import { UiButton, UiEmptyState, UiFormField, UiPageHeader, UiToastService } fro
     <nav class="tabs" [attr.aria-label]="'orgImport.tabs.label' | transloco">
       <a routerLink="/org/import" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }">{{ 'orgImport.tabs.structure' | transloco }}</a>
       <a routerLink="/org/import/absences" routerLinkActive="on">{{ 'orgImport.tabs.absences' | transloco }}</a>
+      <a routerLink="/org/import/overtime" routerLinkActive="on">{{ 'orgImport.tabs.overtime' | transloco }}</a>
       <a routerLink="/org/import/dimensions" routerLinkActive="on">{{ 'orgImport.tabs.dimensions' | transloco }}</a>
     </nav>
     @if (failed(); as key) {
@@ -70,7 +71,7 @@ import { UiButton, UiEmptyState, UiFormField, UiPageHeader, UiToastService } fro
             <thead><tr>
               <th><input type="checkbox" [checked]="allPicked()" [disabled]="editable().length === 0" (change)="toggleAll()" [attr.aria-label]="'orgImport.dimensions.pickAll' | transloco" data-test="dim-pick-all" /></th>
               <th scope="col">{{ 'orgImport.dimensions.position' | transloco }}</th><th scope="col">{{ 'orgImport.dimensions.function' | transloco }}</th>
-              <th scope="col">{{ 'orgImport.dimensions.category' | transloco }}</th>
+              <th scope="col">{{ 'orgImport.dimensions.category' | transloco }}</th><th scope="col">{{ 'orgImport.dimensions.grade' | transloco }}</th>
             </tr></thead>
             <tbody>
               @for (p of d.positions; track p.id) {
@@ -78,6 +79,7 @@ import { UiButton, UiEmptyState, UiFormField, UiPageHeader, UiToastService } fro
                   <td>@if (p.editable) { <input type="checkbox" [checked]="picked().has(p.id)" (change)="toggle(p)" [attr.aria-label]="p.name" data-test="dim-pick" /> }</td>
                   <td>{{ p.name }}</td><td>{{ p.function ?? '—' }}</td>
                   <td>{{ p.category ?? ('orgImport.dimensions.none' | transloco) }}@if (!p.editable) { <span class="ui-mute"> · {{ 'orgImport.dimensions.from1c' | transloco }}</span> }</td>
+                  <td data-test="dim-grade">{{ p.grade ?? '—' }}</td>
                 </tr>
               }
             </tbody>

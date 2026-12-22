@@ -42,6 +42,8 @@ import { ListMemory } from '../../core/list-state';
             <dt>{{ 'military.record.reservedUntil' | transloco }}</dt><dd class="ui-mono" data-test="record-until">{{ c.record.reservedUntil ? (c.record.reservedUntil | kyivDate) : '—' }}</dd>
             <dt>{{ 'military.record.left' | transloco }}</dt>
             <dd>@if (c.record.daysLeft !== null) { <ui-status-badge [tone]="tone()">{{ 'hrControl.days' | transloco: { n: num(c.record.daysLeft) } }}</ui-status-badge> } @else { — }</dd>
+            <dt>{{ 'military.record.deferred' | transloco }}</dt><dd data-test="record-deferred">{{ (c.record.deferred ? 'military.deferredLabel.yes' : 'military.deferredLabel.no') | transloco }}</dd>
+            <dt>{{ 'military.record.deferredUntil' | transloco }}</dt><dd class="ui-mono" data-test="record-deferred-until">{{ c.record.deferredUntil ? (c.record.deferredUntil | kyivDate) : '—' }}</dd>
             <dt>{{ 'military.record.mobilizedOn' | transloco }}</dt><dd class="ui-mono">{{ c.mobilizedOn ? (c.mobilizedOn | kyivDate) : '—' }}</dd>
             <dt>{{ 'military.record.demobilizedOn' | transloco }}</dt><dd class="ui-mono">{{ c.demobilizedOn ? (c.demobilizedOn | kyivDate) : '—' }}</dd>
             <dt>{{ 'military.record.tcc' | transloco }}</dt><dd data-test="record-tcc">{{ c.tcc || '—' }}</dd>

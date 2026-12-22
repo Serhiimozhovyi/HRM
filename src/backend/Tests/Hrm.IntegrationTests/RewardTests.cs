@@ -33,7 +33,7 @@ public class RewardTests(HrmFixture fixture) : HrRequestHarness(fixture)
         {
             foreach (var (key, on) in was) await Toggle(key, on);
             await fx.Exec($"delete from comp.reward_statement where person_id in (select person_id from comp.salary_month where enterprise_id = '{w.Org.EnterpriseId}'); " +
-                          $"delete from comp.salary_month where enterprise_id = '{w.Org.EnterpriseId}'");
+                          $"delete from comp.salary_month where enterprise_id = '{w.Org.EnterpriseId}'; delete from comp.reward_line where enterprise_id = '{w.Org.EnterpriseId}'");
         }
     }
 
@@ -77,7 +77,7 @@ public class RewardTests(HrmFixture fixture) : HrRequestHarness(fixture)
             current["months"]!.GetValue<int>().ShouldBe(2);
             current["courses"]!.GetValue<int>().ShouldBe(1);
             current["learningMinutes"]!.GetValue<int>().ShouldBe(150);
-            current["missing"]!.AsArray().Select(m => m!.GetValue<string>()).ShouldBe(["bonus", "insurance", "benefits"]);
+            current["missing"]!.AsArray().Select(m => m!.GetValue<string>()).ShouldBe(["bonus", "insurance", "benefit"]);
             preview["sent"].ShouldBeNull();
 
             var (user, me) = await Account(e);
@@ -157,6 +157,59 @@ public class RewardTests(HrmFixture fixture) : HrRequestHarness(fixture)
             await Toggle("comp.rewards", false);
             (await w.Cnb.Get($"{Rewards}?year={Year}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
             (await w.Manager.Get(Mine)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        });
+    }
+
+    [Fact]
+    public async Task Bonus_insurance_and_benefits_come_from_a_file_and_reach_the_statement()
+    {
+        await using var w = await NewWorld();
+        await using var foreign = await NewWorld();
+        await WithRewards(w, async () =>
+        {
+            var e = await NewEmployee(w);
+            var stranger = await NewEmployee(foreign);
+            await Month(w, e, 1, 20_000m);
+            var enterprise = fx.ClientFor(await fx.CreateUser("cnb", ScopeKind.Enterprise, w.Dept.Id));
+            object Row(string person, string article, string name, decimal amount) => new { personExtRef = person, year = Year, article, name, amount };
+            async Task<HttpResponseMessage> Import(ApiClient client, string query, params object[] rows) =>
+                await client.PostFile($"{Rewards}/imports?source={w.Org.Source}{query}", System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(rows), "rewards.json");
+            var bonus = Row(e.Person.ExtRef, "bonus", "Річна премія", 12_345.5m);
+
+            // Область підрозділу й чужі ролі — 403: файл замінює дані всього підприємства.
+            (await Import(w.Cnb, "", bonus)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            foreach (var client in new[] { w.Hr, w.Manager, w.Hrbp }) (await Import(client, "", bonus)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+            // Помилка рядка (особа чужого підприємства — як відсутня): не застосовано нічого; у звіті й журналі сум немає.
+            var bad = await enterprise.Read<JsonNode>(await Import(enterprise, "", bonus, Row(stranger.Person.ExtRef + "x", "bonus", "Премія", 5m), Row(e.Person.ExtRef, "other", "Щось", 5m)));
+            bad["applied"]!.GetValue<bool>().ShouldBeFalse();
+            bad["errors"]!.AsArray().Select(x => x!["code"]!.GetValue<string>()).ShouldBe(["person_not_found", "unknown_article"]);
+            (await enterprise.Read<JsonNode>(await Import(enterprise, "&dryRun=true", bonus)))["applied"]!.GetValue<bool>().ShouldBeFalse();
+            (await fx.Sql<int>($"select count(*)::int as \"Value\" from comp.reward_line where person_id = '{e.Person.Id}'")).ShouldBe(0);
+
+            var done = await enterprise.Read<JsonNode>(await Import(enterprise, "", bonus, Row(e.Person.ExtRef, "insurance", "ДМС", 8000m)));
+            (done["applied"]!.GetValue<bool>(), done["rows"]!.GetValue<int>(), done["people"]!.GetValue<int>()).ShouldBe((true, 2, 1));
+            var log = await enterprise.GetJson($"{Rewards}/imports");
+            log["items"]!.AsArray().Count.ShouldBe(3);
+            log.ToJsonString().ShouldNotContain("12345");
+            (await w.Cnb.Get($"{Rewards}/imports")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+            var current = (await w.Cnb.GetJson($"{Rewards}/{e.Employment.Id}?year={Year}"))["current"]!;
+            current["parts"]!.AsArray().Select(p => p!["amount"]!.GetValue<decimal>()).ShouldBe([12_345.5m, 8000m]);
+            current["missing"]!.AsArray().Select(m => m!.GetValue<string>()).ShouldBe(["benefit"]);
+
+            // Надіслане — знімок: заміна файлу його не змінює. Заміна, що прибирає багато, — лише з підтвердженням.
+            (await Send(w.Cnb, e.Employment.Id)).EnsureSuccessStatusCode();
+            var benefit = Row(e.Person.ExtRef, "benefit", "Абонемент", 100m);
+            (await Import(enterprise, "", benefit)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await Import(enterprise, "&confirmDeletes=true", benefit)).EnsureSuccessStatusCode();
+            var (_, me) = await Account(e);
+            var id = (await me.GetJson(Mine)).AsArray().Single()!["id"]!.GetValue<Guid>();
+            var mine = await me.Read<JsonNode>(await me.Post($"{Mine}/{id}/open"));
+            mine["figures"]!["parts"]!.AsArray().Select(p => p!["article"]!.GetValue<string>()).ShouldBe(["bonus", "insurance"]);
+
+            await Toggle("comp.rewards", false);
+            (await Import(enterprise, "", bonus)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         });
     }
 

@@ -16,7 +16,7 @@ public static class ControlTaskRules
 {
     public static IReadOnlyList<string> Resolutions(string area, string kind, string permission)
     {
-        if (kind == ControlTaskKinds.Reservation) return ControlResolutions.ReservationResolutions;
+        if (kind is ControlTaskKinds.Reservation or ControlTaskKinds.Deferral) return ControlResolutions.ReservationResolutions;
         if (area == ControlAreas.Deadline) return ControlResolutions.DeadlineResolutions;
         if (permission == HrControlPermissionCodes.MilitaryHandle)
             return area == ControlAreas.Military ? [ControlResolutions.Returned, ControlResolutions.NotApplicable, ControlResolutions.Other]

@@ -14,6 +14,7 @@ public static class RecruitingActionKinds
     public const string RequisitionApproval = "recruiting.requisition-approval";
     public const string RequisitionRework = "recruiting.requisition-rework";
     public const string OfferApproval = "recruiting.offer-approval";
+    public const string OfferSalary = "recruiting.offer-salary";
 }
 
 /// <summary>
@@ -21,7 +22,7 @@ public static class RecruitingActionKinds
 /// тогл, так само як ендпоінт дії (<c>DecideHandler</c>, <c>ApproveRequisitionHandler</c>): показується лише те, що можна виконати.
 /// </summary>
 internal sealed class RecruitingActionSource(
-    RecruitingDbContext db, ICurrentUser user, IDataScope scope, IFeatureToggles toggles, ISettings settings, TimeProvider time) : IPendingActionSource
+    RecruitingDbContext db, ICurrentUser user, IDataScope scope, IFeatureToggles toggles, ISettings settings, OfferApprovals approvals, TimeProvider time) : IPendingActionSource
 {
     public const string ModuleName = "Recruiting";
     public const string RequisitionApprovalDays = "recruiting.requisition-approval-days";
@@ -36,7 +37,7 @@ internal sealed class RecruitingActionSource(
     {
         if (user.UserId is not { } me || max <= 0) return PendingActionPage.Empty;
         // Ліміт — на джерело, не на вид дії: кожен вид дає свої перші max і справжні кількості, ліміт застосовується після об'єднання.
-        return PendingActionOrder.Merge([await ManagerDecisions(me, max, ct), await RequisitionApprovals(me, max, ct), await RequisitionRework(me, max, ct), await OfferApprovals(me, max, ct)], max);
+        return PendingActionOrder.Merge([await ManagerDecisions(me, max, ct), await RequisitionApprovals(me, max, ct), await RequisitionRework(me, max, ct), await OfferApprovals(me, max, ct), await OfferSalaries(max, ct)], max);
     }
 
     private static DateOnly ToKyivDate(DateTimeOffset at) => KyivCalendar.DateOf(at);
@@ -138,13 +139,23 @@ internal sealed class RecruitingActionSource(
         var days = Math.Max(0, await settings.Get(OfferApprovalDays, DefaultOfferApprovalDays, ct));
         var today = ToKyivDate(time.GetUtcNow());
 
+        // Оклад вніс я сам, а в області є інший C&B (Q-340): крок не мій, тож і в кількості його немає.
+        var blocked = new List<Guid>();
+        if (asCnb)
+            foreach (var x in await (from s in db.OfferSteps.AsNoTracking()
+                                     join o in db.Offers.AsNoTracking() on s.OfferId equals o.Id
+                                     join a in db.Applications.AsNoTracking() on o.ApplicationId equals a.Id
+                                     where s.Status == OfferStepStatuses.Pending && s.Kind == OfferStepKinds.Salary && o.Status == OfferStatuses.OnApproval && o.SalarySetBy == me
+                                     select new { s.Id, Offer = o, a.VacancyId }).ToListAsync(ct))
+                if (await approvals.BlockedAsSalaryAuthor(OfferStepKinds.Salary, x.Offer, x.VacancyId, ct)) blocked.Add(x.Id);
+
         var query = from s in db.OfferSteps.AsNoTracking()
                     join o in db.Offers.AsNoTracking() on s.OfferId equals o.Id
                     join a in db.Applications.AsNoTracking() on o.ApplicationId equals a.Id
                     join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
                     join r in db.Requisitions.AsNoTracking() on v.RequisitionId equals r.Id
                     where s.Status == OfferStepStatuses.Pending && o.Status == OfferStatuses.OnApproval && o.SubmittedAt != null && o.SubmittedBy != me
-                          && a.Status == ApplicationStatus.Active && a.StageCode == StageCodes.Offer
+                          && a.Status == ApplicationStatus.Active && a.StageCode == StageCodes.Offer && !blocked.Contains(s.Id)
                           && ((asManager && s.Kind == OfferStepKinds.Manager && (manager.Unrestricted || managerIds.Contains(a.DepartmentId))
                                && (r.CreatedBy == me || (person != null && r.ManagerPersonId == person)))
                               || (asCnb && s.Kind == OfferStepKinds.Salary && (salary.Unrestricted || salaryIds.Contains(a.DepartmentId))
@@ -160,6 +171,39 @@ internal sealed class RecruitingActionSource(
             var due = ToKyivDate(x.SubmittedAt!.Value).AddDays(days);
             return new PendingAction($"{RecruitingActionKinds.OfferApproval}:{x.Id}", ModuleName, RecruitingActionKinds.OfferApproval,
                 "Погодити офер", x.PositionName, x.DepartmentName, due, due < today, OfferProcess.Link(x.ApplicationId));
+        }), total, overdue);
+    }
+
+    /// <summary>
+    /// Чернетки оферів, які чекають окладу від C&amp;B (Q-340): лише там, де він може його внести (<c>OfferAccess.SalaryWritable</c>). Строк — як на
+    /// погодження, від створення чернетки. Без ПІБ кандидата й суми.
+    /// </summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> OfferSalaries(int max, CancellationToken ct)
+    {
+        if (!user.Has(RecruitingPermissions.OfferSalary) || !user.Has(RecruitingPermissions.OfferRead)
+            || !await toggles.IsEnabled(RecruitingFeatureKeys.Candidates, ct) || !await toggles.IsEnabled(RecruitingFeatureKeys.Offer, ct)) return ([], 0, 0);
+        var write = await scope.DepartmentIds(RecruitingPermissions.OfferSalary, ct);
+        var offers = await scope.DepartmentIds(RecruitingPermissions.OfferRead, ct);
+        var read = await SalaryScope.Load(scope, ct);
+        List<Guid> writeIds = write.DepartmentIds.ToList(), offerIds = offers.DepartmentIds.ToList(), readIds = read.DepartmentIds.ToList();
+        var days = Math.Max(0, await settings.Get(OfferApprovalDays, DefaultOfferApprovalDays, ct));
+        var today = ToKyivDate(time.GetUtcNow());
+        var overdueBefore = KyivCalendar.StartOf(today.AddDays(-days));
+        var query = from o in db.Offers.AsNoTracking()
+                    join a in db.Applications.AsNoTracking() on o.ApplicationId equals a.Id
+                    join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
+                    where o.Status == OfferStatuses.Draft && o.SalaryAmount == null && a.Status == ApplicationStatus.Active
+                          && (write.Unrestricted || writeIds.Contains(a.DepartmentId)) && (offers.Unrestricted || offerIds.Contains(a.DepartmentId))
+                          && (read.Unrestricted || readIds.Contains(a.DepartmentId))
+                    select new { o.Id, o.ApplicationId, o.PositionName, v.DepartmentName, o.CreatedAt };
+        var total = await query.CountAsync(ct);
+        var overdue = await query.CountAsync(x => x.CreatedAt < overdueBefore, ct);
+        var rows = await query.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
+        return (rows.Select(x =>
+        {
+            var due = ToKyivDate(x.CreatedAt).AddDays(days);
+            return new PendingAction($"{RecruitingActionKinds.OfferSalary}:{x.Id}", ModuleName, RecruitingActionKinds.OfferSalary,
+                "Внести оклад в офер", x.PositionName, x.DepartmentName, due, due < today, OfferProcess.Link(x.ApplicationId));
         }), total, overdue);
     }
 }

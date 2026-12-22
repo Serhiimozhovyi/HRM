@@ -53,7 +53,7 @@ public static class CandidateFilterRules
     public static CandidateFilter Normalize(CandidateFilter? f) => new(
         Set(f?.VacancyIds, x => x.ToString()), Set(f?.Stages, x => x), Set(f?.ApplicationStatuses, x => x), Set(f?.Sources, x => x),
         Set(f?.RecruiterIds, x => x), f?.Overdue, f?.HasActiveApplication, f?.Shortlisted, Set(f?.Cities, x => x),
-        f?.Created is { From: null, To: null, Relative: null } ? null : f?.Created);
+        f?.Created is { From: null, To: null, Relative: null } ? null : f?.Created, f?.InReserve);
 
     private static List<T>? Set<T>(IReadOnlyList<T>? values, Func<T, string> key) =>
         values is { Count: > 0 } ? values.DistinctBy(key).OrderBy(key, StringComparer.Ordinal).ToList() : null;
@@ -63,7 +63,7 @@ public static class CandidateFilterRules
 public static class ViewColumns
 {
     public static readonly IReadOnlyList<string> Allowed =
-        ["number", "fullName", "contacts", "city", "source", "stage", "vacancy", "nextDueAt", "createdAt", "recruiter"];
+        ["number", "fullName", "contacts", "city", "source", "stage", "vacancy", "nextDueAt", "createdAt", "recruiter", "reserve"];
 
     public static readonly IReadOnlyList<string> Default = ["number", "fullName", "contacts", "stage", "vacancy", "nextDueAt", "createdAt"];
 

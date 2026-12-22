@@ -15,6 +15,7 @@ import { QuestionnaireCard } from '../../portal/questionnaire-card';
 import { InterviewQuestions } from '../ai/interview-questions';
 import { OnboardingCaseLink } from '../../onboarding/onboarding-case-link';
 import { PsychConclusionBlock } from './psych-conclusion-block';
+import { FormerEmployeeNote } from '../candidates/former-employee-note';
 import { OfferBlock } from './offer-block';
 import { ApplicationInterviews } from '../interviews/application-interviews';
 import { InterviewsFeatures } from '../interviews/interviews-features';
@@ -39,7 +40,7 @@ export function requirementSections(fields: unknown): RequirementSection[] {
 /** Карта найму: вимоги вакансії, етапи, оцінки, коментарі, рішення керівника. */
 @Component({
   selector: 'app-hiring-card',
-  imports: [
+  imports: [FormerEmployeeNote, 
     ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiStatusBadge, HasPermissionDirective,
     KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard, InterviewQuestions, UiIcon, UiTabs, OnboardingCaseLink, PsychConclusionBlock, OfferBlock, ApplicationInterviews,
   ],
@@ -60,6 +61,8 @@ export function requirementSections(fields: unknown): RequirementSection[] {
           </button>
         }
       </ui-page-header>
+
+      <app-former-employee-note [candidateId]="c.candidate.id" />
 
       <ui-tabs class="tabs" idPrefix="hc" [tabs]="tabs()" [selected]="tab()" [label]="c.candidate.fullName" (selectedChange)="setTab($event)" />
       <div class="grid">

@@ -197,6 +197,7 @@ internal sealed class CandidateSearchEngine(
         }
         if (p.CreatedFrom is { } from) q = q.Where(c => c.CreatedAt >= from);
         if (p.CreatedToExclusive is { } to) q = q.Where(c => c.CreatedAt < to);
+        if (p.Filter.InReserve is { } reserve) q = reserve ? q.Where(c => c.ReserveSince != null) : q.Where(c => c.ReserveSince == null);
         if (p.Filter.HasActiveApplication is { } hasActive)
         {
             var apps = p.VisibleApps;

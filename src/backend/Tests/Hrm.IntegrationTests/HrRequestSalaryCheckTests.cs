@@ -30,7 +30,7 @@ public class HrRequestSalaryCheckTests(HrmFixture fixture) : HrRequestHarness(fi
         {
             foreach (var (key, on) in was) await Toggle(key, on);
             await fx.Exec($"delete from comp.payroll_line where enterprise_id = '{w.Org.EnterpriseId}'; delete from comp.payroll_import where source = '{w.Org.Source}'; " +
-                          $"delete from comp.salary_month where enterprise_id = '{w.Org.EnterpriseId}'; delete from comp.salary_range where position_id = '{w.Pos.Id}'; delete from comp.import_run where source = '{w.Org.Source}'");
+                          $"delete from comp.salary_month where enterprise_id = '{w.Org.EnterpriseId}'; delete from comp.salary_range where source = '{w.Org.Source}'; delete from comp.import_run where source = '{w.Org.Source}'");
         }
     }
 
@@ -67,8 +67,14 @@ public class HrRequestSalaryCheckTests(HrmFixture fixture) : HrRequestHarness(fi
             var id = await Request(w, e, 31_000m);
             (await Check(w.Hr, id)).ShouldBe(("unknown", "unknown"));
 
+            // Діапазону посади немає — діє діапазон її грейду (Q-173).
+            await fx.Exec($"update org.position set grade = 'G7' where id = '{w.Pos.Id}'");
+            await Ok(Ranges(cnb, w, new { grade = "g7", validFrom = "2016-01-01", min = 32_000m, max = 40_000m }));
+            (await Check(w.Hr, id)).Range.ShouldBe("below");
+
             await Ok(Ranges(cnb, w, new { positionExtRef = w.Pos.ExtRef, validFrom = "2016-01-01", min = 25_017m, max = 31_000m },
-                new { positionExtRef = w.Pos.ExtRef, validFrom = "2099-01-01", min = 90_000m, max = 95_000m }));
+                new { positionExtRef = w.Pos.ExtRef, validFrom = "2099-01-01", min = 90_000m, max = 95_000m },
+                new { grade = "g7", validFrom = "2016-01-01", min = 32_000m, max = 40_000m }));
             (await Check(w.Hr, id)).ShouldBe(("within", "unknown"), "межа включно, майбутній діапазон ще не діє");
 
             // Бюджет 200 000, нараховано 195 000: +5 000 вміщується, +5 000,01 — ні.

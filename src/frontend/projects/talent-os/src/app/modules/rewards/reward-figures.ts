@@ -17,11 +17,14 @@ import { qty, uah } from '../payroll/payroll-common';
         @else if (num(figures().courses) === 0) { {{ 'rewards.figures.noLearning' | transloco }} }
         @else { {{ 'rewards.figures.learningValue' | transloco: { courses: num(figures().courses), hours: hours() } }} }
       </dd></div>
+      @for (p of figures().parts; track $index) {
+        <div><dt>{{ p.name }}<small>{{ 'rewards.figures.part.' + p.article | transloco }}</small></dt><dd data-test="reward-part">{{ uah(p.amount) }}</dd></div>
+      }
       @for (p of figures().missing; track p) {
         <div><dt>{{ 'rewards.figures.part.' + p | transloco }}</dt><dd class="mute" data-test="reward-missing">{{ 'rewards.figures.unknown' | transloco }}</dd></div>
       }
     </dl>
-    <p class="mute">{{ 'rewards.figures.note' | transloco }}</p>
+    <p class="mute">{{ 'rewards.figures.note' | transloco }}@if (figures().parts.length) { {{ 'rewards.figures.partsNote' | transloco }} }</p>
   `,
   styles: `
     dl { margin: 0; display: flex; flex-direction: column; }

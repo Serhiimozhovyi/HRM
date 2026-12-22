@@ -280,7 +280,8 @@ public sealed class HrmFixture : IAsyncLifetime
             // hr-events.requests змінює виконання погоджених переведень і змін окладу (подія замість ручного «Виконано»): тести кадрових подій вмикають його самі.
             // hr-events.onboarding змінює справи Onboarding (наказ, пункти кроків 4/5, вхідні): тести стрічки вмикають його самі.
             // recruiting.offer забороняє «Прийнятий» без прийнятого оферу й вимикає лист етапу «Офер»: тести воронки на це не розраховані, тести оферу вмикають його самі.
-            var enabled = f.Key is not ("portal.auto-send" or "psych.names-on-demand" or "hr-events.requests" or "hr-events.onboarding" or "recruiting.offer");
+            // recruiting.former-employee пише журнал доступу при кожному перегляді збігу: його тести вмикають самі.
+            var enabled = f.Key is not ("recruiting.former-employee" or "portal.auto-send" or "psych.names-on-demand" or "hr-events.requests" or "hr-events.onboarding" or "recruiting.offer");
             var row = rows.FirstOrDefault(r => r.Key == f.Key);
             if (row is null) db.FeatureToggles.Add(new FeatureToggle(f.Key, f.Ticket, f.Title, f.Purpose, enabled));
             else row.SetEnabled(enabled);

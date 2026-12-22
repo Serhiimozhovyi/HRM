@@ -35,6 +35,14 @@ public sealed class Candidate : Entity
         return true;
     }
 
+    /// <summary>Виводить із резерву (Q-120); не в резерві — <c>false</c>, нічого не змінено.</summary>
+    public bool LeaveReserve()
+    {
+        if (ReserveSince is null) return false;
+        ReserveSince = null;
+        return true;
+    }
+
     public static Candidate Create(string fullName, string? email, IEnumerable<string> phones, string? city, Guid sourceId, DateOnly consentGivenOn) => new()
     {
         FullName = CleanName(fullName),
@@ -196,6 +204,7 @@ public static class ReserveActions
 {
     public const string Added = "added";
     public const string ApplicationsClosed = "applications_closed";
+    public const string Removed = "removed";
 }
 
 public static class ReserveModes
@@ -211,7 +220,7 @@ public static class ReserveModes
 
 /// <summary>
 /// Історія кадрового резерву: кожен вхід і завершення наймів (хто — <c>CreatedBy</c>, коли — <c>CreatedAt</c>), режим, скільки наймів завершено
-/// й операція, у межах якої це зроблено. Без персональних даних: лише id й коди.
+/// й операція, у межах якої це зроблено. Вихід (<see cref="ReserveActions.Removed"/>) може мати причину: це вільний текст про людину, тож чутливий.
 /// </summary>
 public sealed class ReserveEntry : Entity
 {
@@ -221,7 +230,13 @@ public sealed class ReserveEntry : Entity
     public int ClosedApplications { get; private set; }
     public Guid? BulkOperationId { get; private set; }
 
+    public const int ReasonMax = 500;
+    [Sensitive] public string? Reason { get; private set; }
+
     private ReserveEntry() { }
+
+    public static ReserveEntry Leave(Guid candidateId, string? reason, Guid? bulkOperationId) =>
+        new(candidateId, ReserveActions.Removed, null, 0, bulkOperationId) { Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim() };
 
     public ReserveEntry(Guid candidateId, string action, string? mode, int closedApplications, Guid? bulkOperationId)
     {

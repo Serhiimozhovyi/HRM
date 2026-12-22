@@ -36,6 +36,15 @@ public class HrMetricsTests
     // ---------------- Знімок ----------------
 
     [Fact]
+    public void Function_names_ignore_codes_without_a_name_and_prefer_the_most_frequent_one()
+    {
+        static Hrm.Modules.Org.Contracts.MetricPosition P(string? code, string? name) => new(Guid.NewGuid(), "Посада", null, code, name);
+        var names = Hrm.Modules.Org.Contracts.MetricPositions.FunctionNames([P("prod", "Б"), P("prod", "Виробництво"), P("PROD", "Виробництво"), P("it", null), P(null, "Без коду")]);
+        names.Count.ShouldBe(1);
+        names["prod"].ShouldBe("Виробництво");
+    }
+
+    [Fact]
     public void A_transfer_is_neither_an_exit_nor_a_hire()
     {
         var person = Guid.NewGuid();

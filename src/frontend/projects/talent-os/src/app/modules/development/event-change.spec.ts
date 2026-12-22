@@ -90,14 +90,15 @@ describe('ТЗ 8: перенесення, скасування й захід в�
   });
 
   it('відповідальний першими бачить людей, яких HRM не сповістить', async () => {
-    const person = (personId: string, fullName: string, hasAccount: boolean, working = true) => ({ personId, fullName, departmentName: null, positionName: null, hasAccount, working });
-    const data: LearningMyEventDto = { event, withoutAccount: 1, participants: [person('p0', 'Вигаданий Звільнений', false, false), person('p1', 'Вигаданий Перший', true), person('p2', 'Вигаданий Другий', false)] };
+    const person = (personId: string, fullName: string, hasAccount: boolean, working = true, hasTelegram = false) => ({ personId, fullName, departmentName: null, positionName: null, hasAccount, working, hasTelegram });
+    const data: LearningMyEventDto = { event, withoutAccount: 1, participants: [person('p3', 'Вигаданий Телеграмний', false, true, true), person('p0', 'Вигаданий Звільнений', false, false), person('p1', 'Вигаданий Перший', true), person('p2', 'Вигаданий Другий', false)] };
     api.getMyTrainingEvent.mockReturnValue(of(data));
     const { el, open } = await page();
     expect(el.querySelector('[data-test="my-warn"]')).not.toBeNull();
     expect(el.querySelector('[data-test="my-person"]')?.textContent).toContain('Вигаданий Другий');
     expect(el.querySelector('[data-test="my-when"]')?.textContent).toContain('29.12.2026, 09:00–13:00');
     expect(el.textContent).toContain('Не працює');
+    expect([...el.querySelectorAll('[data-test="my-person"]')].find((r) => r.textContent.includes('Телеграмний'))!.textContent).toContain('у Telegram за день і за годину');
     // Перехід на інший захід тією ж сторінкою перечитує дані.
     await open('e2');
     expect(api.getMyTrainingEvent).toHaveBeenLastCalledWith({ id: 'e2' });

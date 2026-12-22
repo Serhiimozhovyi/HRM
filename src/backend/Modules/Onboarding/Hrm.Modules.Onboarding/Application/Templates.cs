@@ -228,7 +228,10 @@ internal sealed class GetReferenceHandler(OnboardingDbContext db, ISettings sett
             await settings.Get(OnboardingSettings.ProbationMaxDays, OnboardingSettings.DefaultProbationMaxDays, ct),
             await toggles.IsEnabled(OnboardingModule.ProbationFeature.Key, ct),
             await toggles.IsEnabled(OnboardingModule.NewcomerCabinetFeature.Key, ct),
-            await toggles.IsEnabled(OnboardingModule.WelcomeAutoSendFeature.Key, ct));
+            await toggles.IsEnabled(OnboardingModule.WelcomeAutoSendFeature.Key, ct))
+        {
+            TemplateProposals = await toggles.IsEnabled(OnboardingModule.TemplateProposalsFeature.Key, ct)
+        };
     }
 }
 

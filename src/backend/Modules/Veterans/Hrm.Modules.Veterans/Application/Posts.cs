@@ -251,7 +251,7 @@ internal sealed class VeteranPostService(
 
     /// <summary>
     /// «Погодити й опублікувати» — єдиний шлях до публікації. Канали з <c>telegram</c>, <c>email</c>, <c>inapp</c> (порожньо — 422 <c>validation</c>). Telegram:
-    /// <c>manual</c> → <c>pending</c> (текст для копіювання), <c>stub</c> → одразу <c>done</c>. Email і застосунок: потрібні тогли <c>veterans.distribution</c> і
+    /// <c>manual</c> → <c>pending</c> (текст для копіювання), підключений бот → <c>queued</c>. Email і застосунок: потрібні тогли <c>veterans.distribution</c> і
     /// <c>veterans.support</c> з юридичним замком (інакше 422 <c>veteran_channel_unavailable</c>), не більше <c>veterans.distribution-max-recipients</c> одержувачів
     /// (інакше 422 <c>veteran_distribution_too_large</c>); публікація <c>queued</c> і подія для Notifications.
     /// </summary>
@@ -275,25 +275,18 @@ internal sealed class VeteranPostService(
         var now = time.GetUtcNow();
         post.Approve(me, now);
         db.PostEvents.Add(new PostEvent(post.Id, now, me, PostEventKinds.Approved));
-        var publications = new List<Publication>();
         foreach (var channel in channels)
         {
             Publication publication;
             if (channel == PostChannels.Telegram)
             {
+                // Бот публікує через чергу Notifications: допис стане опублікованим після надсилання, а не зараз.
                 var adapter = await gate.TelegramAdapter(ct);
-                publication = new Publication(post.Id, channel, adapter, PublicationStatuses.Pending);
-                if (adapter == PublicationAdapters.Stub)
-                {
-                    publication.Done(null, now, null, null);
-                    db.PostEvents.Add(new PostEvent(post.Id, now, null, PostEventKinds.PublicationDone, channel));
-                }
+                publication = new Publication(post.Id, channel, adapter, adapter == PublicationAdapters.Manual ? PublicationStatuses.Pending : PublicationStatuses.Queued);
             }
             else publication = new Publication(post.Id, channel, PublicationAdapters.Notifications, PublicationStatuses.Queued);
             db.Publications.Add(publication);
-            publications.Add(publication);
         }
-        if (publications.All(p => p.IsDone)) post.MarkPublished(now);
         await Save(ct);
         return await Dto(post, ct);
     }
@@ -320,13 +313,13 @@ internal sealed class VeteranPostService(
         return new VeteranPostPreviewDto(c, MonitoringRules.Render(post.Content, post.SourceUrl));
     }
 
-    /// <summary>Ручна публікація в Telegram виконана: <c>pending</c> → <c>done</c> (інакше 409 <c>veteran_publication_not_pending</c>).</summary>
+    /// <summary>Публікація в Telegram виконана людиною: ручна <c>pending</c> чи невдала публікація бота <c>failed</c> → <c>done</c> (інакше 409 <c>veteran_publication_not_pending</c>).</summary>
     public async Task<VeteranPostDto> MarkDone(Guid publicationId, VeteranPublicationDoneRequest body, CancellationToken ct)
     {
         var publication = await db.Publications.FirstOrDefaultAsync(p => p.Id == publicationId, ct) ?? throw VeteransAccess.PublicationNotFound();
         var post = await Find(publication.PostId, ct);
-        if (publication.Channel != PostChannels.Telegram || publication.Status != PublicationStatuses.Pending)
-            throw new AppException("veteran_publication_not_pending", "Позначити «Опубліковано» можна лише ручну публікацію в Telegram, що очікує.", 409);
+        if (!publication.CanMarkDone)
+            throw new AppException("veteran_publication_not_pending", "Позначити «Опубліковано» можна лише публікацію в Telegram, що очікує або не вдалася.", 409);
         string? url = null;
         if (!string.IsNullOrWhiteSpace(body.ExternalUrl))
             url = MonitoringRules.NormalizeUrl(body.ExternalUrl) ?? throw VeteranRules.Invalid("Посилання: абсолютна https-адреса.");
@@ -471,6 +464,13 @@ internal sealed class VeteranPostDeliveryService(
         if (publication is null) return null;
         var post = await db.Posts.AsNoTracking().FirstOrDefaultAsync(p => p.Id == publication.PostId, ct);
         if (post is null) return null;
+        if (publication.Channel == PostChannels.Telegram)
+        {
+            // Канал публічний: одержувачів немає, журнал доступу не потрібен. Лише погоджений людиною допис, що чекає на бота.
+            var reason = publication.Status != PublicationStatuses.Queued ? "not_queued" : post.Status != PostStatuses.Approved ? "post_not_approved"
+                : await gate.TelegramAdapter(ct) == PublicationAdapters.Manual ? "telegram_disabled" : null;
+            return new VeteranPostDelivery(publication.Id, publication.Channel, reason is null, reason, post.Title, reason is null ? MonitoringRules.Render(post.Content, post.SourceUrl) : "", post.SourceUrl, []);
+        }
         VeteranPostDelivery Denied(string reason) => new(publication.Id, publication.Channel, false, reason, post.Title, "", post.SourceUrl, []);
         // done допускається: обробник Notifications міг позначити розсилку виконаною й не зберегти листи (повтор події) — дублі ловить ключ дедуплікації.
         if (!PostChannels.IsDistribution(publication.Channel) || publication.Status is not (PublicationStatuses.Queued or PublicationStatuses.Done))
@@ -522,14 +522,18 @@ internal sealed class VeteranPostDeliveryService(
         return new VeteranPostDelivery(publication.Id, publication.Channel, true, null, post.Title, MonitoringRules.Body(post.Content), post.SourceUrl, list);
     }
 
-    public async Task MarkQueued(Guid publicationId, int recipientsCount, CancellationToken ct = default)
+    public Task MarkQueued(Guid publicationId, int recipientsCount, CancellationToken ct = default) => Complete(publicationId, null, recipientsCount, ct);
+
+    public Task MarkPublished(Guid publicationId, string? externalUrl, CancellationToken ct = default) => Complete(publicationId, externalUrl, null, ct);
+
+    private async Task Complete(Guid publicationId, string? externalUrl, int? recipientsCount, CancellationToken ct)
     {
         var publication = await db.Publications.FirstOrDefaultAsync(p => p.Id == publicationId, ct);
         if (publication is null || publication.Status != PublicationStatuses.Queued) return;
         var post = await db.Posts.FirstOrDefaultAsync(p => p.Id == publication.PostId, ct);
         if (post is null) return;
         var now = time.GetUtcNow();
-        publication.Done(null, now, null, recipientsCount);
+        publication.Done(null, now, externalUrl, recipientsCount);
         db.PostEvents.Add(new PostEvent(post.Id, now, null, PostEventKinds.PublicationDone, publication.Channel));
         await db.SaveChangesAsync(ct);
         await PostPublishing.PublishIfAllDone(db, post.Id, now, ct);

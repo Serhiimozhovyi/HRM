@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Hrm.Modules.Compensation.Contracts;
 using Hrm.Platform.Domain;
 
@@ -6,6 +7,9 @@ namespace Hrm.Modules.Compensation.Domain;
 /// <summary>Розрахунок за рік: оклад останнього місяця, сума окладів за місяці, враховані місяці, навчання. Null — даних немає.</summary>
 public sealed record RewardFigures([property: Sensitive] decimal? MonthlySalary, [property: Sensitive] decimal? SalaryTotal, int Months, int? Courses, int? LearningMinutes)
 {
+    /// <summary>Премії, страхування й пільги за рік (файл C&amp;B, Q-365); порожньо — даних немає.</summary>
+    [Sensitive] public IReadOnlyList<RewardPart> Parts { get; init; } = [];
+
     // Автоматичний ToString запису надрукував би суми.
     private bool PrintMembers(System.Text.StringBuilder builder)
     {
@@ -42,6 +46,9 @@ public sealed class RewardStatement : Entity
     public int Months { get; private set; }
     public int? Courses { get; private set; }
     public int? LearningMinutes { get; private set; }
+    /// <summary>jsonb: масив <c>{article, name, amount}</c> на момент надсилання.</summary>
+    [Sensitive] public string Parts { get; private set; } = "[]";
+
     public int Version { get; private set; }
     public DateTimeOffset SentAt { get; private set; }
     public Guid SentBy { get; private set; }
@@ -56,12 +63,16 @@ public sealed class RewardStatement : Entity
         Year = year;
     }
 
-    public RewardFigures Figures => new(MonthlySalary, SalaryTotal, Months, Courses, LearningMinutes);
+    public RewardFigures Figures => new(MonthlySalary, SalaryTotal, Months, Courses, LearningMinutes)
+    {
+        Parts = JsonSerializer.Deserialize<List<RewardPart>>(Parts, JsonSerializerOptions.Web) ?? []
+    };
 
     public void Send(RewardFigures figures, Guid departmentId, Guid by, DateTimeOffset now)
     {
         if (figures.Months == 0) throw new AppException("reward_no_salary", "За цей рік немає окладу, тому надсилати нічого.", 422);
         (MonthlySalary, SalaryTotal, Months, Courses, LearningMinutes) = (figures.MonthlySalary, figures.SalaryTotal, figures.Months, figures.Courses, figures.LearningMinutes);
+        Parts = JsonSerializer.Serialize(figures.Parts, JsonSerializerOptions.Web);
         DepartmentId = departmentId;
         Version++;
         SentAt = now;

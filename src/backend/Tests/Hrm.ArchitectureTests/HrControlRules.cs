@@ -61,7 +61,7 @@ public class HrControlRules
         foreach (var (type, property) in new[]
                  {
                      ("MilitaryRecord", "RegistrationStatus"), ("MilitaryRecord", "ServiceStatus"), ("MilitaryRecord", "Reserved"), ("MilitaryRecord", "ReservedFrom"),
-                     ("MilitaryRecord", "ReservedUntil"), ("MilitaryRecord", "MobilizedOn"), ("MilitaryRecord", "DemobilizedOn"), ("MilitaryRecord", "Tcc"),
+                     ("MilitaryRecord", "ReservedUntil"), ("MilitaryRecord", "MobilizedOn"), ("MilitaryRecord", "DemobilizedOn"), ("MilitaryRecord", "Deferred"), ("MilitaryRecord", "DeferredUntil"), ("MilitaryRecord", "Tcc"),
                      ("MilitaryRecord", "ReservationRef"), ("MilitaryChange", "Values"), ("MilitaryChange", "Kind"), ("MilitaryChange", "Fields"), ("ControlTask", "Note")
                  })
             domain.Single(t => t.Name == type).GetProperty(property)!.GetCustomAttributes(sensitive, false).ShouldNotBeEmpty($"{type}.{property} має бути [Sensitive]");

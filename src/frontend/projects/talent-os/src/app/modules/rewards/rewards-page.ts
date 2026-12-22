@@ -2,19 +2,22 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { CompensationService, RewardPreviewDto, RewardRowDto } from 'api';
-import { UiButton, UiCell, UiColumn, UiDataTable, UiDialog, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiToastService } from 'ui';
+import { UiButton, UiCell, UiColumn, UiDataTable, UiDialog, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiTabs, UiToastService } from 'ui';
+import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { ListMemory, listState } from '../../core/list-state';
+import { PERMISSIONS } from '../../core/permissions';
 import { SearchField } from '../../core/search-field';
 import { num, quiet } from '../hr-control/control-common';
 import { RewardFigures } from './reward-figures';
+import { RewardImport } from './reward-import';
 
 const KEY = 'rewards';
 
 /** C&B переглядає «Вашу загальну винагороду» працівників за рік і надсилає її (`comp.salary.read`). */
 @Component({
   selector: 'app-rewards-page',
-  imports: [TranslocoPipe, KyivDatePipe, UiPageHeader, UiButton, UiCell, UiDataTable, UiDialog, UiDrawer, UiEmptyState, UiFormField, SearchField, RewardFigures],
+  imports: [TranslocoPipe, KyivDatePipe, UiPageHeader, UiButton, UiCell, UiDataTable, UiDialog, UiDrawer, UiEmptyState, UiFormField, UiTabs, SearchField, RewardFigures, RewardImport],
   template: `
     <ui-page-header [title]="'rewards.title' | transloco" [subtitle]="'rewards.subtitle' | transloco" />
     @if (failure(); as f) {
@@ -22,6 +25,9 @@ const KEY = 'rewards';
         @if (f !== 'off') { <button uiButton type="button" (click)="load(true)">{{ 'rewards.retry' | transloco }}</button> }
       </ui-empty-state>
     } @else {
+      <ui-tabs [tabs]="tabs" [selected]="tab()" idPrefix="rewards" (selectedChange)="pickTab($event)" />
+      <div role="tabpanel" [id]="'rewards-panel-' + tab()" [attr.aria-labelledby]="'rewards-tab-' + tab()">
+      @if (tab() === 'import') { <app-reward-import class="import" /> } @else {
       <div class="filters">
         <ui-form-field #y [label]="'rewards.year' | transloco">
           <select [id]="y.controlId" (change)="filter({ year: $any($event.target).value })" data-test="rewards-year">
@@ -47,6 +53,8 @@ const KEY = 'rewards';
         <ng-template uiCell="sentAt" let-r>{{ $any(r).sentAt ? ($any(r).sentAt | kyivDate) : ('rewards.notSent' | transloco) }}</ng-template>
         <ng-template uiCell="openedAt" let-r>{{ $any(r).openedAt ? ($any(r).openedAt | kyivDate) : '—' }}</ng-template>
       </ui-data-table>
+      }
+      </div>
     }
     @if (shown(); as r) {
       <ui-drawer [title]="r.fullName" [subtitle]="r.positionName + ' · ' + r.departmentName" (closed)="shown.set(null)">
@@ -79,6 +87,7 @@ const KEY = 'rewards';
   `,
   styles: `
     .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 14px 0 12px; }
+    .import { display: block; padding-top: 14px; }
     .link { background: none; border: 0; padding: 0; color: var(--ui-accent); cursor: pointer; font: inherit; text-align: left; }
     .mute { color: var(--ui-mute); }
   `,
@@ -96,6 +105,9 @@ export class RewardsPage {
   private readonly now = new Date();
   protected readonly years = [0, 1, 2, 3].map((n) => String(this.now.getFullYear() - n));
   protected readonly year = computed(() => (this.years.includes(this.ls.v('year')) ? this.ls.v('year') : this.years[this.now.getMonth() === 11 ? 0 : 1]));
+  private readonly canImport = inject(AuthService).hasPermission(PERMISSIONS.compImport);
+  protected readonly tabs = (['people', 'import'] as const).filter((key) => key !== 'import' || this.canImport).map((key) => ({ key, label: this.i18n.translate(`rewards.tabs.${key}`) }));
+  protected readonly tab = computed(() => (this.canImport && this.ls.v('tab') === 'import' ? 'import' : 'people'));
   /** ПІБ у пошуку — лише в пам'яті вкладки, не в адресі. */
   protected readonly query = signal(this.memory.text(KEY, 'q'));
 
@@ -111,7 +123,8 @@ export class RewardsPage {
   /** Нинішні цифри вже не ті, що отримав працівник. */
   protected readonly changed = computed(() => {
     const p = this.preview();
-    return !!p?.sent && (['monthlySalary', 'salaryTotal', 'months', 'courses', 'learningMinutes'] as const).some((k) => num(p.sent![k]) !== num(p.current[k]));
+    return !!p?.sent && ((['monthlySalary', 'salaryTotal', 'months', 'courses', 'learningMinutes'] as const).some((k) => num(p.sent![k]) !== num(p.current[k]))
+      || JSON.stringify(p.sent.parts) !== JSON.stringify(p.current.parts));
   });
   protected readonly confirming = signal<string[] | null>(null);
   protected readonly busy = signal(false);
@@ -123,6 +136,8 @@ export class RewardsPage {
   constructor() { this.load(true); }
 
   protected filter(p: Record<string, string>): void { void this.ls.set(p); this.load(true); }
+
+  protected pickTab(tab: string): void { void this.ls.set({ tab: tab === 'import' ? tab : '' }); }
 
   protected find(q: string): void {
     const text = q.length < 2 ? '' : q;

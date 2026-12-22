@@ -50,9 +50,10 @@ internal sealed class MetricService(
     {
         var config = await settings.Read(ct);
         var military = await toggles.IsEnabled(ReportsFeatureKeys.Military, ct);
+        var overtime = await toggles.IsEnabled(OrgFeatureKeys.Overtime, ct);
         return new HrMetricCatalogDto(
             MetricCatalog.All.Select(m => new HrMetricDefinitionDto(m.Code, m.Title, m.Formula, m.Components, m.Cuts, m.Filters, MetricCatalog.Periods, m.Sensitive,
-                user.Has(m.Permission) && (m.Code != "military" || military))).ToList(),
+                user.Has(m.Permission) && (m.Code != "military" || military) && (m.Code != "overtime" || overtime))).ToList(),
             config.MinGroup, config.EarlyLeaveDays, config.SensitiveDepths, config.EarlyLeaveDaysLong, config.StaffingMinPct, config.MilitaryQuotaPct);
     }
 
@@ -157,6 +158,9 @@ internal sealed class MetricService(
 
         var absentRates = user.Has(ReportsPermissionCodes.MetricsAbsence) ? await SensitiveTotal(MetricCatalog.Find("absent_rates")!, p, f, ctx, ct) : null;
 
+        var overtime = user.Has(ReportsPermissionCodes.MetricsAbsence) && await toggles.IsEnabled(OrgFeatureKeys.Overtime, ct)
+            ? await SensitiveTotal(MetricCatalog.Find("overtime")!, p, f, ctx, ct) : null;
+
         IReadOnlyDictionary<string, SuppressedValueDto>? military = null;
         if (user.Has(ReportsPermissionCodes.MetricsMilitary) && await toggles.IsEnabled(ReportsFeatureKeys.Military, ct) && departmentId is null)
         {
@@ -167,7 +171,7 @@ internal sealed class MetricService(
 
         var (status, builtAt, approximate) = Status(p, ctx);
         return new HrMetricSummaryDto(p.Name, p.Start.ToString("yyyy-MM", CultureInfo.InvariantCulture), status, builtAt, approximate, await Sources(p.Last, ct),
-            workforce, exits, absence, military) { AbsentRates = absentRates };
+            workforce, exits, absence, military) { AbsentRates = absentRates, Overtime = overtime };
     }
 
     /// <summary>
@@ -200,7 +204,7 @@ internal sealed class MetricService(
     {
         var def = MetricCatalog.Find(metric) ?? throw new AppException(HrMetricErrors.Unknown, "Невідома метрика.", StatusCodes.Status400BadRequest);
         if (!user.Has(def.Permission)) throw new AppException(HrMetricErrors.Forbidden, "Немає дозволу на цю метрику.", StatusCodes.Status403Forbidden);
-        if (def.Code == "military" && !await toggles.IsEnabled(ReportsFeatureKeys.Military, ct))
+        if ((def.Code == "military" && !await toggles.IsEnabled(ReportsFeatureKeys.Military, ct)) || (def.Code == "overtime" && !await toggles.IsEnabled(OrgFeatureKeys.Overtime, ct)))
             throw new NotFoundException("feature_disabled", "Функцію вимкнено.");
         return def;
     }
@@ -468,6 +472,22 @@ internal sealed class MetricService(
                 }
                 break;
             }
+            case "overtime":
+            {
+                // Поріг — за обома групами: тими, хто в табелі, і тими, хто має понаднормові; прихована одна — приховано й суму, і середнє.
+                async Task<List<CountRow>> People(RowSet set) => [.. await sql.SubjectCounts(set, "overtime", ct), .. await sql.SubjectCounts(set, "overtime_known", ct)];
+                var complement = f.Any
+                    ? Counts(await People(Set(MetricBase.Employment, p.Months, "none", complement: true)), null).GetValueOrDefault(GridSuppression.Total) ?? new Dictionary<string, SubjectCounts>(StringComparer.Ordinal)
+                    : null;
+                var hidden = HideGrid(p, min, Counts(await Both(c => People(Set(MetricBase.Employment, p.Months, c))), null), complement);
+                foreach (var (cell, hours, people) in await Both(c => sql.Overtime(Set(MetricBase.Employment, p.Months, c), ct)))
+                {
+                    var hide = hidden.Contains((cell, "with")) || hidden.Contains((cell, "known"));
+                    Put(cell, "avg", hide ? SuppressedValueDto.Hidden : V(Math.Round(hours / people, 1, MidpointRounding.AwayFromZero)));
+                    Put(cell, "sum", hide ? SuppressedValueDto.Hidden : V(hours));
+                }
+                break;
+            }
             case "tenure":
             {
                 var set = Set(MetricBase.Employment, p.Months, "none", complement: true);
@@ -676,6 +696,11 @@ internal sealed class MetricService(
                 var labels = CategoryLabels(await db.PositionMonths.AsNoTracking().Where(x => x.Month == month && x.Category != null).Select(x => x.Category!).ToListAsync(ct));
                 return keys.ToDictionary(k => k, k => k == "unknown" ? "Не вказано" : labels.GetValueOrDefault(k) ?? k, StringComparer.Ordinal);
             }
+            case "function":
+            {
+                var names = (await metricFacts.ListPositions(ct)).FunctionNames();
+                return keys.ToDictionary(k => k, k => k == "unknown" ? "Не вказано" : names.GetValueOrDefault(k) ?? k, StringComparer.Ordinal);
+            }
             default:
                 return keys.ToDictionary(k => k, k => k == "unknown" ? "Не вказано" : k, StringComparer.Ordinal);
         }
@@ -714,21 +739,26 @@ internal sealed class MetricService(
         if (state is null || !state.Military) return new Computed([], none);
 
         var rows = await db.MilitaryMonths.AsNoTracking().Where(m => m.Month == p.Last).ToDictionaryAsync(m => m.EnterpriseId, ct);
+        var quotas = await db.MilitaryQuotas.AsNoTracking().ToDictionaryAsync(q => q.EnterpriseId, q => q.Percent, ct);
+        IReadOnlySet<string> hiddenLiable = new HashSet<string>();
         string Segment(EnterpriseMonth e) => e.Segment ?? "unknown";
         var values = new Dictionary<string, Dictionary<string, SuppressedValueDto>>(StringComparer.Ordinal);
         var total = new Dictionary<string, SuppressedValueDto>(StringComparer.Ordinal);
         foreach (var comp in MetricCatalog.MilitaryComponents)
         {
+            // Місяць побудовано до появи відстрочок: даних немає, а не нуль.
+            var unknown = comp == "deferred" && rows.Count > 0 && rows.Values.All(r => r.Deferred is null);
             int Count(Guid id) => rows.TryGetValue(id, out var r) ? comp switch
             {
-                "liable" => r.Liable, "reserved" => r.Reserved, "reserved_ending_60" => r.ReservedEnding60, "mobilized" => r.Mobilized, _ => r.DemobilizedActive
+                "liable" => r.Liable, "reserved" => r.Reserved, "reserved_ending_60" => r.ReservedEnding60, "mobilized" => r.Mobilized, "deferred" => r.Deferred ?? 0, _ => r.DemobilizedActive
             } : 0;
             var counts = visible.ToDictionary(e => e.EnterpriseId, e => (Segment(e), Count(e.EnterpriseId)));
             var hidden = GridSuppression.HideMilitary(ctx.Config.MinGroup, counts);
+            if (comp == "liable") hiddenLiable = hidden;
             void Put(string cell, int value, bool isHidden)
             {
                 if (!values.TryGetValue(cell, out var d)) values[cell] = d = new Dictionary<string, SuppressedValueDto>(StringComparer.Ordinal);
-                d[comp] = isHidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(value, false);
+                d[comp] = unknown ? SuppressedValueDto.None : isHidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(value, false);
             }
             // Повна ієрархія (без фільтрів): значення вузлів, над якими рахувалось приховування.
             var segmentSums = visible.GroupBy(Segment).ToDictionary(g => g.Key, g => g.Sum(e => Count(e.EnterpriseId)), StringComparer.Ordinal);
@@ -749,9 +779,14 @@ internal sealed class MetricService(
             var totalHidden = f.EnterpriseId is { } fe ? HideNode(fe.ToString(), sum, Count(fe))
                 : f.Segment is { } fs ? HideNode("segment:" + fs, sum, segmentSums.GetValueOrDefault(fs))
                 : HideNode(GridSuppression.Total, sum, fullTotal);
-            total[comp] = totalHidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(sum, false);
+            total[comp] = unknown ? SuppressedValueDto.None : totalHidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(sum, false);
         }
-        foreach (var d in values.Values.Append(total)) AddQuota(d, ctx.Config.MilitaryQuotaPct);
+        void Quota(Dictionary<string, SuppressedValueDto> d, IEnumerable<EnterpriseMonth> covered) =>
+            AddQuota(d, covered.Select(e => (Percent: quotas.TryGetValue(e.EnterpriseId, out var own) ? own : ctx.Config.MilitaryQuotaPct,
+                Liable: rows.GetValueOrDefault(e.EnterpriseId)?.Liable ?? 0, Hidden: hiddenLiable.Contains(e.EnterpriseId.ToString()) || hiddenLiable.Contains("segment:" + Segment(e)))).ToList());
+        var filtered = visible.Where(e => (f.EnterpriseId is null || e.EnterpriseId == f.EnterpriseId) && (f.Segment is null || Segment(e) == f.Segment)).ToList();
+        Quota(total, filtered);
+        foreach (var (key, d) in values) Quota(d, filtered.Where(e => (cut == "enterprise" ? e.EnterpriseId.ToString() : Segment(e)) == key));
         var names = enterprises.ToDictionary(e => e.EnterpriseId.ToString(), e => e.Name, StringComparer.Ordinal);
         var cells = values.Select(v => new HrMetricCellDto(v.Key,
                 cut == "enterprise" ? names.GetValueOrDefault(v.Key) ?? v.Key : v.Key == "unknown" ? "Не вказано" : v.Key, v.Value))
@@ -760,13 +795,20 @@ internal sealed class MetricService(
         return new Computed(cells, total);
     }
 
-    /// <summary>Квота бронювання з уже показаних лічильників: прихований лічильник ховає обидві складові (інакше він обчислюється).</summary>
-    private static void AddQuota(Dictionary<string, SuppressedValueDto> d, int quotaPct)
+    /// <summary>
+    /// Квота бронювання з уже показаних лічильників: прихований лічильник ховає обидві складові (інакше він обчислюється). Квоти підприємств клітинки різні —
+    /// вільні місця рахуються за квотою кожного; тоді сума зважена, і за нею та «разом» прихований лічильник підприємства обчислювався б, тож за наявності
+    /// прихованого підприємства вона теж ховається.
+    /// </summary>
+    private static void AddQuota(Dictionary<string, SuppressedValueDto> d, IReadOnlyList<(int Percent, int Liable, bool Hidden)> enterprises)
     {
         var (liable, reserved) = (d["liable"], d["reserved"]);
         var hidden = liable.Suppressed || reserved.Suppressed;
+        var mixed = enterprises.Select(e => e.Percent).Distinct().Count() > 1;
         d["quota_used"] = hidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(MetricFormulas.Percent(reserved.Value ?? 0, liable.Value ?? 0), false);
-        d["quota_left"] = hidden ? SuppressedValueDto.Hidden : new SuppressedValueDto(Math.Floor((liable.Value ?? 0) * quotaPct / 100m) - (reserved.Value ?? 0), false);
+        d["quota_left"] = hidden || (mixed && enterprises.Any(e => e.Hidden)) ? SuppressedValueDto.Hidden
+            : new SuppressedValueDto(Math.Floor(enterprises.Sum(e => (decimal)e.Liable * e.Percent) / 100m) - (reserved.Value ?? 0), false);
+        d["quota_pct"] = mixed || enterprises.Count == 0 ? SuppressedValueDto.None : new SuppressedValueDto(enterprises[0].Percent, false);
     }
 
     // ---------------- Джерела, виміри, журнал побудов ----------------
@@ -814,7 +856,13 @@ internal sealed class MetricService(
             case "segment":
                 return Codes(kind, await db.EnterpriseMonths.AsNoTracking().Where(e => e.Month == m && e.Segment != null).Select(e => e.Segment!).Distinct().ToListAsync(ct), Match);
             case "function":
-                return Codes(kind, await db.PositionMonths.AsNoTracking().Where(e => e.Month == m && e.Function != null).Select(e => e.Function!).Distinct().ToListAsync(ct), Match);
+            {
+                // Значення фільтра — код, назва — з файлу оргструктури (Q-174); шукаємо за обома.
+                var names = (await metricFacts.ListPositions(ct)).FunctionNames();
+                return (await db.PositionMonths.AsNoTracking().Where(e => e.Month == m && e.Function != null).Select(e => e.Function!).Distinct().ToListAsync(ct))
+                    .Select(c => (Code: c, Name: names.GetValueOrDefault(c) ?? c)).Where(x => Match(x.Name) || Match(x.Code)).OrderBy(x => x.Name, StringComparer.CurrentCulture).Take(limit)
+                    .Select(x => new HrMetricDimensionValueDto(kind, x.Code, x.Name, null, null)).ToList();
+            }
             case "category":
                 // Ключ (значення фільтра й клітинки розрізу) — у нижньому регістрі, назва — як в імпорті.
                 return CategoryLabels(await db.PositionMonths.AsNoTracking().Where(e => e.Month == m && e.Category != null).Select(e => e.Category!).Distinct().ToListAsync(ct))

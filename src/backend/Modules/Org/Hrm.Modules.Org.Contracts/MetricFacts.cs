@@ -33,8 +33,23 @@ public sealed record MetricStaffingUnit(Guid Id, Guid DepartmentId, Guid Positio
 /// <summary>Підрозділ: підприємство, батьківський, назва й матеріалізований шлях (<c>/id/id/</c>, id без дефісів).</summary>
 public sealed record MetricDepartment(Guid Id, Guid EnterpriseId, Guid? ParentId, string Name, string Path);
 
-/// <summary>Посада: назва, категорія й функція (розрізи метрик).</summary>
-public sealed record MetricPosition(Guid Id, string Name, string? Category, string? Function);
+/// <summary>
+/// Посада: назва, категорія й функція (розрізи метрик). <see cref="FunctionName"/> — назва функції для показу (Q-174); <see cref="Grade"/> — грейд посади (Q-173).
+/// Обидва — якщо файл їх дав. <see cref="Source"/> — джерело посади: грейди різних джерел не зіставляються.
+/// </summary>
+public sealed record MetricPosition(Guid Id, string Name, string? Category, string? Function, string? FunctionName = null, string? Grade = null, string Source = "");
+
+public static class MetricPositions
+{
+    /// <summary>
+    /// Назви функцій за кодом: кодів без назви тут немає — показують код. Якщо файл дав одному коду різні назви, береться найчастіша (за рівної
+    /// частоти — перша за абеткою), щоб показ не залежав від порядку рядків.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> FunctionNames(this IEnumerable<MetricPosition> positions) =>
+        positions.Where(p => p.Function is { Length: > 0 } && p.FunctionName is { Length: > 0 }).GroupBy(p => p.Function!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.GroupBy(p => p.FunctionName!, StringComparer.Ordinal).OrderByDescending(n => n.Count()).ThenBy(n => n.Key, StringComparer.Ordinal).First().Key,
+                StringComparer.OrdinalIgnoreCase);
+}
 
 /// <summary>Підприємство: назва, сегмент і кластер (Q-291; null — «не визначено»).</summary>
 public sealed record MetricEnterprise(Guid Id, string Name, string? Segment, string? Cluster = null);

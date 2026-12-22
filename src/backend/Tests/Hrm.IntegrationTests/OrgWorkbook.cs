@@ -202,19 +202,23 @@ public static class MilitaryWorkbook
 {
     public sealed record Row(
         string ExtRef, string Person, string Registration, string Service, bool Reserved = false, string? ReservedFrom = null, string? ReservedUntil = null,
-        string? MobilizedOn = null, string? DemobilizedOn = null, string? Tcc = null, string? ReservationRef = null);
+        string? MobilizedOn = null, string? DemobilizedOn = null, string? Tcc = null, string? ReservationRef = null,
+        bool? Deferred = null, string? DeferredUntil = null);
 
     public static byte[] Build(IEnumerable<Row> rows)
     {
         using var wb = new ClosedXML.Excel.XLWorkbook();
         var ws = wb.AddWorksheet("military");
         string[] headers = ["ext_ref", "person_ext_ref", "registration_status", "service_status", "reserved", "reserved_from", "reserved_until", "mobilized_on", "demobilized_on", "tcc", "reservation_ref"];
+        // Колонки відстрочки необов'язкові: є лише тоді, коли їх заповнено.
+        rows = rows.ToList();
+        if (rows.Any(x => x.Deferred is not null)) headers = [.. headers, "deferred", "deferred_until"];
         for (var c = 0; c < headers.Length; c++) ws.Cell(1, c + 1).Value = headers[c];
         var r = 2;
         foreach (var x in rows)
         {
-            string?[] cells = [x.ExtRef, x.Person, x.Registration, x.Service, x.Reserved ? "так" : "ні", x.ReservedFrom, x.ReservedUntil, x.MobilizedOn, x.DemobilizedOn, x.Tcc, x.ReservationRef];
-            for (var c = 0; c < cells.Length; c++)
+            string?[] cells = [x.ExtRef, x.Person, x.Registration, x.Service, x.Reserved ? "так" : "ні", x.ReservedFrom, x.ReservedUntil, x.MobilizedOn, x.DemobilizedOn, x.Tcc, x.ReservationRef, x.Deferred is { } d ? d ? "так" : "ні" : null, x.DeferredUntil];
+            for (var c = 0; c < headers.Length; c++)
                 if (cells[c] is { } v) ws.Cell(r, c + 1).SetValue(v);
             r++;
         }
@@ -229,7 +233,8 @@ public static class MilitaryWorkbook
         System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(rows.Select(x => new
         {
             extRef = x.ExtRef, personExtRef = x.Person, registrationStatus = x.Registration, serviceStatus = x.Service, reserved = x.Reserved,
-            reservedFrom = x.ReservedFrom, reservedUntil = x.ReservedUntil, mobilizedOn = x.MobilizedOn, demobilizedOn = x.DemobilizedOn, tcc = x.Tcc, reservationRef = x.ReservationRef
+            reservedFrom = x.ReservedFrom, reservedUntil = x.ReservedUntil, mobilizedOn = x.MobilizedOn, demobilizedOn = x.DemobilizedOn, tcc = x.Tcc, reservationRef = x.ReservationRef,
+            deferred = x.Deferred == true, deferredUntil = x.DeferredUntil
         }), new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
     private static string At(int days) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv")).DateTime).AddDays(days).ToString("yyyy-MM-dd");

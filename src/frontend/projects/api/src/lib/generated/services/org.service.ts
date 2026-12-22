@@ -14,16 +14,24 @@ import { AbsenceImportReport } from '../models/absence-import-report';
 import { DepartmentDto } from '../models/department-dto';
 import { getOrgDimensions } from '../fn/org/get-org-dimensions';
 import { GetOrgDimensions$Params } from '../fn/org/get-org-dimensions';
+import { getOvertimeTemplate } from '../fn/org/get-overtime-template';
+import { GetOvertimeTemplate$Params } from '../fn/org/get-overtime-template';
 import { importAbsences } from '../fn/org/import-absences';
 import { ImportAbsences$Params } from '../fn/org/import-absences';
 import { importOrg } from '../fn/org/import-org';
 import { ImportOrg$Params } from '../fn/org/import-org';
+import { importOvertime } from '../fn/org/import-overtime';
+import { ImportOvertime$Params } from '../fn/org/import-overtime';
 import { ImportReport } from '../models/import-report';
 import { listDepartments } from '../fn/org/list-departments';
 import { ListDepartments$Params } from '../fn/org/list-departments';
+import { listOvertimeImports } from '../fn/org/list-overtime-imports';
+import { ListOvertimeImports$Params } from '../fn/org/list-overtime-imports';
 import { listStaffingUnits } from '../fn/org/list-staffing-units';
 import { ListStaffingUnits$Params } from '../fn/org/list-staffing-units';
 import { OrgDimensionsDto } from '../models/org-dimensions-dto';
+import { OvertimeImportReportDto } from '../models/overtime-import-report-dto';
+import { OvertimeImportRunDto } from '../models/overtime-import-run-dto';
 import { setEnterpriseCluster } from '../fn/org/set-enterprise-cluster';
 import { SetEnterpriseCluster$Params } from '../fn/org/set-enterprise-cluster';
 import { setPositionCategory } from '../fn/org/set-position-category';
@@ -234,6 +242,99 @@ export class OrgService extends BaseService {
     const resp = this.importAbsences$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<AbsenceImportReport>): AbsenceImportReport => r.body)
+    );
+  }
+
+  /** Path part for operation `importOvertime()` */
+  static readonly ImportOvertimePath = '/api/v1/org/overtime/import';
+
+  /**
+   * Аркуш overtime: employee_ext_ref, month (РРРР-ММ), hours понад норму. Замінює свої місяці в межах області org.import; помилки рядків — applied=false, нічого не змінено. Коди: org_import_bad_file (400), confirmation_required (409).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `importOvertime()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  importOvertime$Response(params: ImportOvertime$Params, context?: HttpContext): Observable<StrictHttpResponse<OvertimeImportReportDto>> {
+    const obs = importOvertime(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Аркуш overtime: employee_ext_ref, month (РРРР-ММ), hours понад норму. Замінює свої місяці в межах області org.import; помилки рядків — applied=false, нічого не змінено. Коди: org_import_bad_file (400), confirmation_required (409).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `importOvertime$Response()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  importOvertime(params: ImportOvertime$Params, context?: HttpContext): Observable<OvertimeImportReportDto> {
+    const resp = this.importOvertime$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OvertimeImportReportDto>): OvertimeImportReportDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listOvertimeImports()` */
+  static readonly ListOvertimeImportsPath = '/api/v1/org/overtime/imports';
+
+  /**
+   * Останні 20 завантажень табеля: місяці, лічильники й помилки рядків без годин. З обмеженою областю — лише власні.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listOvertimeImports()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listOvertimeImports$Response(params?: ListOvertimeImports$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<OvertimeImportRunDto>>> {
+    const obs = listOvertimeImports(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Останні 20 завантажень табеля: місяці, лічильники й помилки рядків без годин. З обмеженою областю — лише власні.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listOvertimeImports$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listOvertimeImports(params?: ListOvertimeImports$Params, context?: HttpContext): Observable<Array<OvertimeImportRunDto>> {
+    const resp = this.listOvertimeImports$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<OvertimeImportRunDto>>): Array<OvertimeImportRunDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `getOvertimeTemplate()` */
+  static readonly GetOvertimeTemplatePath = '/api/v1/org/overtime/template';
+
+  /**
+   * Порожній шаблон .xlsx: аркуш overtime і «довідка».
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getOvertimeTemplate()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getOvertimeTemplate$Response(params?: GetOvertimeTemplate$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = getOvertimeTemplate(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Порожній шаблон .xlsx: аркуш overtime і «довідка».
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getOvertimeTemplate$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getOvertimeTemplate(params?: GetOvertimeTemplate$Params, context?: HttpContext): Observable<string> {
+    const resp = this.getOvertimeTemplate$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
     );
   }
 

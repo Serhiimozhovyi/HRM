@@ -38,7 +38,7 @@ internal static class CompensationEndpoints
             .WithName("importSalaryRanges")
             .WithDescription("Імпорт зарплатних діапазонів C&B (адаптер file): повна заміна чинних діапазонів джерела (source — джерело оргструктури для ext_ref посад і " +
                              "підприємств; без нього — Compensation:Source). Аркуш ranges або JSON-масив: position_ext_ref | grade, enterprise_ext_ref?, valid_from, min, mid?, max. " +
-                             "dryRun — лише звіт (рядок журналу з dryRun=true). Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, " +
+                             "dryRun — лише звіт (рядок журналу з dryRun=true). Є помилки рядків — applied=false, нічого не змінено. Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, " +
                              "comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: заміна прибирає понад comp.delete-max-percent чинних діапазонів, " +
                              "повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум; ext_ref " +
                              "лише схожий на код (літери, цифри, -_./, до 64 символів, не число), інакше порожній. Суми приймають і експоненційний запис JSON.")

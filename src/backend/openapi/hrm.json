@@ -646,6 +646,131 @@
         }
       }
     },
+    "/api/v1/org/overtime/import": {
+      "post": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Аркуш overtime: employee_ext_ref, month (РРРР-ММ), hours понад норму. Замінює свої місяці в межах області org.import; помилки рядків — applied=false, нічого не змінено. Коди: org_import_bad_file (400), confirmation_required (409).",
+        "operationId": "importOvertime",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "confirmDeletes",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OvertimeImportReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/org/overtime/imports": {
+      "get": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Останні 20 завантажень табеля: місяці, лічильники й помилки рядків без годин. З обмеженою областю — лише власні.",
+        "operationId": "listOvertimeImports",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OvertimeImportRunDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/org/overtime/template": {
+      "get": {
+        "tags": [
+          "Org"
+        ],
+        "description": "Порожній шаблон .xlsx: аркуш overtime і «довідка».",
+        "operationId": "getOvertimeTemplate",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/files/{id}": {
       "get": {
         "tags": [
@@ -718,6 +843,224 @@
         "responses": {
           "204": {
             "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram/me": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Мій Telegram: чи працює канал, чи підключено чат. Id чату не повертається.",
+        "operationId": "getMyTelegram",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramStatusDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "disconnectMyTelegram",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram/me/code": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Одноразовий код прив'язки (15 хвилин; показується один раз, попередній скасовується). Коди: 404 feature_disabled, 422 telegram_consent_required.",
+        "operationId": "issueMyTelegramCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramCodeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram/people": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Люди в області: пошук за ПІБ (від 3 символів) або, без пошуку, ті, кого підключено за кодом чи кому видано чинний код. Показ — у журналі доступу.",
+        "operationId": "listTelegramPeople",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TelegramPersonDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram/people/{personId}/code": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Код для папірця людині без облікового запису (72 години). Коди: 404 person_not_found (чужа область), 422 telegram_has_account, telegram_consent_required.",
+        "operationId": "issueTelegramCode",
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramCodeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram/people/{personId}": {
+      "delete": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "disconnectTelegramPerson",
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/telegram/test": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Повідомлення заглушки (останні 100). Без адаптера stub — 404.",
+        "operationId": "listTelegramTestMessages",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TelegramTestMessageDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "description": "Повідомлення боту «від імені чату» (лише заглушка): код прив'язки, /stop. Одразу обробляється й відправляється черга.",
+        "operationId": "sendTelegramTestMessage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TelegramTestMessageDto"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -2000,6 +2343,63 @@
         }
       }
     },
+    "/api/v1/recruiting/analytics/offers": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Звіт «Офери» (Q-342): офери, подані на погодження в періоді, — прийняті, відмови з видами причин, середній час від подання до відповіді, за підрозділами. Без сум, ПІБ і тексту причин. Частка, середній час і причини не рахуються для груп, менших за platform.analytics-min-group; кількості видно завжди. Керівник найму — лише свої вакансії.",
+        "operationId": "getOffersReport",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffersReportDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/recruiting/sources": {
       "get": {
         "tags": [
@@ -2336,7 +2736,7 @@
           "Recruiting"
         ],
         "summary": "Масова дія над кандидатами: за списком id або за умовою фільтра, з результатом по кожному запису.",
-        "description": "Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, psych_single_move_required — move_stage на offer/hired заявки з переданою карткою психолога, однаково для будь-якого висновку й дозволів: переводиться лише окремою дією в карті найму, psych_status_unavailable — Psychology недоступна); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).",
+        "description": "Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117), leave_reserve (params.comment — причина, необов'язкова, до 500 символів; Q-120). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, not_in_reserve, psych_single_move_required — move_stage на offer/hired заявки з переданою карткою психолога, однаково для будь-якого висновку й дозволів: переводиться лише окремою дією в карті найму, psych_status_unavailable — Psychology недоступна); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).",
         "operationId": "runCandidateBulkAction",
         "parameters": [
           {
@@ -2497,6 +2897,142 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CandidateDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/candidates/{id}/reserve": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Вносить кандидата в кадровий резерв. mode: keep_applications або close_applications (потрібне ще recruiting.application.move). Уже в резерві — без змін.",
+        "operationId": "enterReserve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnterReserveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/candidates/{id}/reserve/leave": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Виводить кандидата з резерву (Q-120); причина необов'язкова, до 500 символів, потрапляє в історію резерву картки. Не в резерві — без змін.",
+        "operationId": "leaveReserve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveReserveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/candidates/{id}/former-employee": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Чи працював кандидат у компанії раніше (Q-72): точний збіг email з копією 1С. Без дат, причини звільнення й рекомендації; exitCaseId — лише тому, хто може відкрити справу. Потрібне recruiting.candidate.write або offboarding.reason.read, інакше 403. Показ — у журналі доступу.",
+        "operationId": "getFormerEmployee",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormerEmployeeDto"
                 }
               }
             }
@@ -3405,6 +3941,58 @@
         }
       }
     },
+    "/api/v1/recruiting/applications/{id}/offer/salary": {
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "C&B вносить у чернетку оферу лише оклад (Q-340); інших умов тут немає. Потрібні recruiting.offer.salary й org.salary.read на підрозділ вакансії. 404 offer_not_found — рекрутер ще не створив чернетки; 409 offer_not_draft — офер уже на погодженні чи закритий.",
+        "operationId": "setOfferSalary",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferSalaryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/recruiting/applications/{id}/offer/cancel": {
       "post": {
         "tags": [
@@ -3483,7 +4071,7 @@
         "tags": [
           "Recruiting"
         ],
-        "description": "Рішення за кроком погодження: погодити або повернути з коментарем (повернення закриває решту кроків). 403 — крок не ваш; 409 self_approval — ви подали цей офер; 409 offer_step_closed — крок уже закрито.",
+        "description": "Рішення за кроком погодження: погодити або повернути з коментарем (повернення закриває решту кроків). 403 — крок не ваш; 409 self_approval — ви подали цей офер; 409 offer_salary_author — ви вносили оклад, а в підрозділі є інший C&B; 409 offer_step_closed — крок уже закрито.",
         "operationId": "decideOffer",
         "parameters": [
           {
@@ -3599,7 +4187,7 @@
         "tags": [
           "Recruiting"
         ],
-        "description": "Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку; внесену відповідь можна змінити на протилежну, доки заявка відкрита. 409 offer_not_sent.",
+        "description": "Відповідь кандидата, яку вносить рекрутер; відмова — з причиною й, для звіту «Офери», її видом (reasonKind: salary, other_offer, counter_offer, conditions, location, other). Можна й після спливу строку; внесену відповідь можна змінити на протилежну, доки заявка відкрита. 409 offer_not_sent.",
         "operationId": "respondOffer",
         "parameters": [
           {
@@ -10002,6 +10590,13 @@
             }
           },
           {
+            "name": "deferred",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "dueWithin",
             "in": "query",
             "schema": {
@@ -10830,6 +11425,63 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HrEventCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/people": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Пошук особи за ПІБ для ручної події (від 3 символів, до 20): лише область hradmin.hr-event.handle, без самого користувача. Поля — ПІБ, підрозділ, посада, id чинних трудових відносин; окладу й контактів немає.",
+        "operationId": "searchHrEventPeople",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HrEventPersonDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hr-events/departments": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Підрозділи області hradmin.hr-event.handle для вибору цільового: id, назва, шлях.",
+        "operationId": "listHrEventDepartments",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HrEventDepartmentDto"
+                  }
                 }
               }
             }
@@ -12919,6 +13571,258 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TemplateDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/template-proposals/base": {
+      "get": {
+        "tags": [
+          "Onboarding"
+        ],
+        "operationId": "getTemplateProposalBase",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "positionId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/template-proposals": {
+      "get": {
+        "tags": [
+          "Onboarding"
+        ],
+        "operationId": "listTemplateProposals",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateProposalListDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "operationId": "createTemplateProposal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTemplateProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateProposalCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/template-proposals/{id}": {
+      "get": {
+        "tags": [
+          "Onboarding"
+        ],
+        "operationId": "getTemplateProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateProposalCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/template-proposals/{id}/accept": {
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "operationId": "acceptTemplateProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DecideTemplateProposalRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateProposalCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/template-proposals/{id}/reject": {
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "operationId": "rejectTemplateProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DecideTemplateProposalRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateProposalCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/template-proposals/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "operationId": "withdrawTemplateProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateProposalCardDto"
                 }
               }
             }
@@ -21826,7 +22730,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Погодження людиною (єдиний шлях до публікації) з версією й каналами: telegram — публікація вручну (pending, потім markVeteranPublicationDone; заглушка бота в Local/Testing — одразу done), email і inapp — розсилка через Notifications активним карткам з підпискою й категорією аудиторії. Коди: veteran_post_not_found (404), veteran_post_not_editable (409), veteran_post_version_conflict (409), veteran_channel_unavailable (422: розсилку вимкнено), veteran_distribution_too_large (422: адресатів більше за veterans.distribution-max-recipients), validation (422).",
+        "description": "Погодження людиною (єдиний шлях до публікації) з версією й каналами: telegram — публікація вручну (pending, потім markVeteranPublicationDone) або ботом, якщо його підключено (queued, done після надсилання, failed — повторити чи позначити вручну), email і inapp — розсилка через Notifications активним карткам з підпискою й категорією аудиторії. Коди: veteran_post_not_found (404), veteran_post_not_editable (409), veteran_post_version_conflict (409), veteran_channel_unavailable (422: розсилку вимкнено), veteran_distribution_too_large (422: адресатів більше за veterans.distribution-max-recipients), validation (422).",
         "operationId": "approveVeteranPost",
         "parameters": [
           {
@@ -22029,7 +22933,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Ручну публікацію в Telegram виконано: externalUrl (https, необов'язково) — посилання на допис у каналі. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_pending (409), validation (422).",
+        "description": "Публікацію в Telegram виконала людина (ручна, що очікує, або невдала публікація бота): externalUrl (https, необов'язково) — посилання на допис у каналі. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_pending (409), validation (422).",
         "operationId": "markVeteranPublicationDone",
         "parameters": [
           {
@@ -22101,7 +23005,7 @@
         "tags": [
           "Veterans"
         ],
-        "description": "Повтор розсилки, що не вдалася (email, inapp): знову в чергу; адресати визначаються заново, повторно отримують лише ті, кому ще не надіслано. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_failed (409), veteran_channel_unavailable (422).",
+        "description": "Повтор розсилки чи публікації бота, що не вдалася: знову в чергу; адресати розсилки визначаються заново, повторно отримують лише ті, кому ще не надіслано. Повертає допис. Коди: veteran_publication_not_found (404), veteran_publication_not_failed (409), veteran_channel_unavailable (422).",
         "operationId": "retryVeteranPublication",
         "parameters": [
           {
@@ -24353,6 +25257,167 @@
         }
       }
     },
+    "/api/v1/compensation/rewards/imports": {
+      "post": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Премії, страхування й пільги по людині (аркуш rewards або JSON-масив: person_ext_ref, year, article bonus|insurance|benefit, name, amount — грн за рік до вирахування податків). Файл повністю замінює свої роки й підприємства. Є помилки рядків — applied=false, нічого не змінено; dryRun — лише звіт. Лише область «все» чи «підприємство» (403). source — джерело оргструктури для кодів осіб. Коди: comp_import_bad_file, comp_import_bad_source (400), confirmation_required (409, повторіть з confirmDeletes=true; lost, existing, maxPercent).",
+        "operationId": "importRewards",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dryRun",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "confirmDeletes",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardImportReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Журнал завантажень премій і пільг (нові першими): роки, лічильники, помилки рядків без сум і назв. Область «підприємство» бачить лише свої.",
+        "operationId": "listRewardImports",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardImportRunPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/compensation/rewards/imports/template": {
+      "get": {
+        "tags": [
+          "Compensation"
+        ],
+        "description": "Порожній шаблон .xlsx: аркуш rewards і «довідка» (без даних).",
+        "operationId": "getRewardImportTemplate",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/compensation/me/rewards": {
       "get": {
         "tags": [
@@ -24424,7 +25489,7 @@
         "tags": [
           "Compensation"
         ],
-        "description": "Імпорт зарплатних діапазонів C&B (адаптер file): повна заміна чинних діапазонів джерела (source — джерело оргструктури для ext_ref посад і підприємств; без нього — Compensation:Source). Аркуш ranges або JSON-масив: position_ext_ref | grade, enterprise_ext_ref?, valid_from, min, mid?, max. dryRun — лише звіт (рядок журналу з dryRun=true). Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: заміна прибирає понад comp.delete-max-percent чинних діапазонів, повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум; ext_ref лише схожий на код (літери, цифри, -_./, до 64 символів, не число), інакше порожній. Суми приймають і експоненційний запис JSON.",
+        "description": "Імпорт зарплатних діапазонів C&B (адаптер file): повна заміна чинних діапазонів джерела (source — джерело оргструктури для ext_ref посад і підприємств; без нього — Compensation:Source). Аркуш ranges або JSON-масив: position_ext_ref | grade, enterprise_ext_ref?, valid_from, min, mid?, max. dryRun — лише звіт (рядок журналу з dryRun=true). Є помилки рядків — applied=false, нічого не змінено. Область «підприємство» замінює лише діапазони своїх підприємств. Коди: comp_import_bad_file, comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: заміна прибирає понад comp.delete-max-percent чинних діапазонів, повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent). Помилки рядків — у звіті (рядок, ext_ref, код), без сум; ext_ref лише схожий на код (літери, цифри, -_./, до 64 символів, не число), інакше порожній. Суми приймають і експоненційний запис JSON.",
         "operationId": "importSalaryRanges",
         "parameters": [
           {
@@ -25369,6 +26434,89 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/hr-metrics/military-quotas": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Квоти бронювання за підприємствами області («все» чи «підприємство»): percent — своя, null — діє спільна commonPercent (reports.military-quota-pct). Лічильників обліку немає.",
+        "operationId": "listMilitaryQuotas",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilitaryQuotasDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/hr-metrics/military-quotas/{enterpriseId}": {
+      "put": {
+        "tags": [
+          "Reports"
+        ],
+        "description": "Задає квоту підприємства: percent 1…100 або null — повернути спільну. Зміна — у журналі змін. Коди: hr_military_quota_invalid (400), hr_metric_enterprise_not_found (404, поза областю).",
+        "operationId": "setMilitaryQuota",
+        "parameters": [
+          {
+            "name": "enterpriseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MilitaryQuotaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MilitaryQuotaDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -29793,7 +30941,8 @@
           "createdBy",
           "files",
           "applications",
-          "number"
+          "number",
+          "reserveHistory"
         ],
         "type": "object",
         "properties": {
@@ -29870,12 +31019,27 @@
             ],
             "format": "int64"
           },
+          "reserveHistory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReserveEventDto"
+            }
+          },
           "reserveSince": {
             "type": [
               "null",
               "string"
             ],
             "format": "date-time"
+          },
+          "reserveDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -30001,6 +31165,12 @@
               {
                 "$ref": "#/components/schemas/DateRangeFilter"
               }
+            ]
+          },
+          "inReserve": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         }
@@ -30184,6 +31354,15 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "reserveDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -32457,6 +33636,43 @@
           }
         }
       },
+      "CreateTemplateProposalRequest": {
+        "required": [
+          "departmentId",
+          "positionId",
+          "comment",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "positionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TemplateItemInput"
+            }
+          }
+        }
+      },
       "CriterionItem": {
         "required": [
           "key",
@@ -32682,6 +33898,26 @@
             "items": {
               "$ref": "#/components/schemas/DeadlineDto"
             }
+          }
+        }
+      },
+      "DecideTemplateProposalRequest": {
+        "required": [
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentStamp": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -34429,6 +35665,20 @@
           }
         }
       },
+      "EnterReserveRequest": {
+        "required": [
+          "mode"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ExcludeFromAutomationRequest": {
         "required": [
           "reason"
@@ -35635,6 +36885,25 @@
             "items": {
               "$ref": "#/components/schemas/FormQuestionDto"
             }
+          }
+        }
+      },
+      "FormerEmployeeDto": {
+        "required": [
+          "isFormer",
+          "exitCaseId"
+        ],
+        "type": "object",
+        "properties": {
+          "isFormer": {
+            "type": "boolean"
+          },
+          "exitCaseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -37926,6 +39195,26 @@
           }
         }
       },
+      "HrEventDepartmentDto": {
+        "required": [
+          "id",
+          "name",
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
       "HrEventExchangeDto": {
         "required": [
           "id",
@@ -38242,6 +39531,44 @@
             }
           },
           "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "HrEventPersonDto": {
+        "required": [
+          "personId",
+          "employmentId",
+          "fullName",
+          "departmentName",
+          "positionName"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employmentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
             "type": [
               "null",
               "string"
@@ -39022,6 +40349,15 @@
             }
           },
           "absentRates": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SuppressedValueDto"
+            }
+          },
+          "overtime": {
             "type": [
               "null",
               "object"
@@ -42515,7 +43851,7 @@
           "functions": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/LearningCoverageOptionDto"
             }
           },
           "categories": {
@@ -44050,7 +45386,8 @@
           "departmentName",
           "positionName",
           "hasAccount",
-          "working"
+          "working",
+          "hasTelegram"
         ],
         "type": "object",
         "properties": {
@@ -44077,6 +45414,9 @@
             "type": "boolean"
           },
           "working": {
+            "type": "boolean"
+          },
+          "hasTelegram": {
             "type": "boolean"
           }
         }
@@ -46817,6 +48157,20 @@
           }
         }
       },
+      "LeaveReserveRequest": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "LegalGateDto": {
         "required": [
           "required",
@@ -48157,6 +49511,72 @@
           }
         }
       },
+      "MilitaryQuotaDto": {
+        "required": [
+          "enterpriseId",
+          "enterpriseName",
+          "percent"
+        ],
+        "type": "object",
+        "properties": {
+          "enterpriseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enterpriseName": {
+            "type": "string"
+          },
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "MilitaryQuotaRequest": {
+        "required": [
+          "percent"
+        ],
+        "type": "object",
+        "properties": {
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "MilitaryQuotasDto": {
+        "required": [
+          "commonPercent",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "commonPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MilitaryQuotaDto"
+            }
+          }
+        }
+      },
       "MilitaryRecordCardDto": {
         "required": [
           "record",
@@ -48234,7 +49654,9 @@
           "removed",
           "steps",
           "taskId",
-          "taskStage"
+          "taskStage",
+          "deferred",
+          "deferredUntil"
         ],
         "type": "object",
         "properties": {
@@ -48317,6 +49739,16 @@
               "null",
               "string"
             ]
+          },
+          "deferred": {
+            "type": "boolean"
+          },
+          "deferredUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },
@@ -48385,7 +49817,8 @@
           "changesLast7Days",
           "lastDeadlines",
           "lastDataCheck",
-          "total"
+          "total",
+          "deferred"
         ],
         "type": "object",
         "properties": {
@@ -48472,6 +49905,14 @@
             ]
           },
           "total": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "deferred": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -50170,6 +51611,12 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "reasonKind": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -50222,6 +51669,250 @@
           }
         }
       },
+      "OfferSalaryAuthorDto": {
+        "required": [
+          "name",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OfferSalaryRequest": {
+        "required": [
+          "salaryAmount",
+          "rowVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "salaryAmount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "rowVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "OffersReportDepartmentDto": {
+        "required": [
+          "id",
+          "name",
+          "row"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "row": {
+            "$ref": "#/components/schemas/OffersReportRowDto"
+          }
+        }
+      },
+      "OffersReportDto": {
+        "required": [
+          "from",
+          "to",
+          "minGroup",
+          "total",
+          "byDepartment",
+          "reasons",
+          "reasonsHidden",
+          "departments"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "total": {
+            "$ref": "#/components/schemas/OffersReportRowDto"
+          },
+          "byDepartment": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OffersReportDepartmentDto"
+            }
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OffersReportReasonDto"
+            }
+          },
+          "reasonsHidden": {
+            "type": "boolean"
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsRefDto"
+            }
+          }
+        }
+      },
+      "OffersReportReasonDto": {
+        "required": [
+          "kind",
+          "count",
+          "share"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "share": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "OffersReportRowDto": {
+        "required": [
+          "submitted",
+          "inProgress",
+          "waiting",
+          "accepted",
+          "declined",
+          "expired",
+          "stopped",
+          "acceptedShare",
+          "avgDaysToAnswer",
+          "tooFew"
+        ],
+        "type": "object",
+        "properties": {
+          "submitted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "inProgress": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "waiting": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "accepted": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "declined": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "expired": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "stopped": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "acceptedShare": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "avgDaysToAnswer": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "tooFew": {
+            "type": "boolean"
+          }
+        }
+      },
       "OfferStepDto": {
         "required": [
           "id",
@@ -50231,7 +51922,8 @@
           "decidedByName",
           "decidedAt",
           "comment",
-          "canDecide"
+          "canDecide",
+          "bySalaryAuthor"
         ],
         "type": "object",
         "properties": {
@@ -50270,6 +51962,9 @@
           },
           "canDecide": {
             "type": "boolean"
+          },
+          "bySalaryAuthor": {
+            "type": "boolean"
           }
         }
       },
@@ -50286,7 +51981,10 @@
           "salaryVisible",
           "defaultPositionName",
           "departmentName",
-          "letterStatus"
+          "letterStatus",
+          "canSetSalary",
+          "awaitsSalary",
+          "salaryAuthor"
         ],
         "type": "object",
         "properties": {
@@ -50340,6 +52038,22 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "canSetSalary": {
+            "type": "boolean"
+          },
+          "awaitsSalary": {
+            "type": "boolean"
+          },
+          "salaryAuthor": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OfferSalaryAuthorDto"
+              }
             ]
           }
         }
@@ -50422,7 +52136,8 @@
           "name",
           "category",
           "function",
-          "editable"
+          "editable",
+          "grade"
         ],
         "type": "object",
         "properties": {
@@ -50447,6 +52162,12 @@
           },
           "editable": {
             "type": "boolean"
+          },
+          "grade": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -50495,6 +52216,175 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "OvertimeImportReportDto": {
+        "required": [
+          "importId",
+          "dryRun",
+          "applied",
+          "periods",
+          "rows",
+          "people",
+          "existing",
+          "lost",
+          "rejected",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "existing": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lost": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OvertimeRowErrorDto"
+            }
+          }
+        }
+      },
+      "OvertimeImportRunDto": {
+        "required": [
+          "id",
+          "startedAt",
+          "dryRun",
+          "applied",
+          "periods",
+          "rows",
+          "people",
+          "rejected",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OvertimeRowErrorDto"
+            }
+          }
+        }
+      },
+      "OvertimeRowErrorDto": {
+        "required": [
+          "row",
+          "extRef",
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "row": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "extRef": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
           }
         }
       },
@@ -54339,6 +56229,9 @@
           },
           "welcomeAutoSend": {
             "type": "boolean"
+          },
+          "templateProposals": {
+            "type": "boolean"
           }
         }
       },
@@ -54931,6 +56824,36 @@
               "string"
             ],
             "format": "uint32"
+          }
+        }
+      },
+      "ReserveEventDto": {
+        "required": [
+          "action",
+          "at",
+          "byName",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -56134,6 +58057,7 @@
           "months",
           "courses",
           "learningMinutes",
+          "parts",
           "missing"
         ],
         "type": "object",
@@ -56182,11 +58106,226 @@
             ],
             "format": "int32"
           },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RewardPartDto"
+            }
+          },
           "missing": {
             "type": "array",
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "RewardImportReportDto": {
+        "required": [
+          "importId",
+          "dryRun",
+          "applied",
+          "years",
+          "rows",
+          "people",
+          "existing",
+          "lost",
+          "rejected",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "existing": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lost": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalaryRangeRowErrorDto"
+            }
+          }
+        }
+      },
+      "RewardImportRunDto": {
+        "required": [
+          "id",
+          "startedAt",
+          "dryRun",
+          "applied",
+          "years",
+          "rows",
+          "people",
+          "replaced",
+          "rejected",
+          "errors"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          "rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "replaced": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rejected": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalaryRangeRowErrorDto"
+            }
+          }
+        }
+      },
+      "RewardImportRunPage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RewardImportRunDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RewardPartDto": {
+        "required": [
+          "article",
+          "name",
+          "amount"
+        ],
+        "type": "object",
+        "properties": {
+          "article": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "amount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -56477,7 +58616,9 @@
           "sickPercent",
           "vacantPercent",
           "burnoutMinSignals",
-          "minGroup"
+          "minGroup",
+          "overtimeHours",
+          "overtimePercent"
         ],
         "type": "object",
         "properties": {
@@ -56578,6 +58719,22 @@
             "format": "int32"
           },
           "minGroup": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overtimeHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overtimePercent": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -56717,6 +58874,7 @@
           "source",
           "adapter",
           "dryRun",
+          "applied",
           "inserted",
           "replaced",
           "rejected",
@@ -56736,6 +58894,9 @@
             "type": "string"
           },
           "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
             "type": "boolean"
           },
           "inserted": {
@@ -56787,6 +58948,7 @@
           "finishedAt",
           "byUserId",
           "dryRun",
+          "applied",
           "inserted",
           "replaced",
           "rejected",
@@ -56823,6 +58985,9 @@
             "format": "uuid"
           },
           "dryRun": {
+            "type": "boolean"
+          },
+          "applied": {
             "type": "boolean"
           },
           "inserted": {
@@ -59445,6 +61610,175 @@
           }
         }
       },
+      "TelegramCodeDto": {
+        "required": [
+          "code",
+          "expiresAt",
+          "link"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "link": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "TelegramConsentRequest": {
+        "required": [
+          "consent"
+        ],
+        "type": "object",
+        "properties": {
+          "consent": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TelegramPersonDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "departmentName",
+          "positionName",
+          "hasAccount",
+          "connected",
+          "canDisconnect",
+          "codeExpiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasAccount": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "canDisconnect": {
+            "type": "boolean"
+          },
+          "codeExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "TelegramStatusDto": {
+        "required": [
+          "enabled",
+          "connected",
+          "connectedAt",
+          "codeExpiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "connectedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "codeExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "TelegramTestMessageDto": {
+        "required": [
+          "id",
+          "inbound",
+          "chatId",
+          "text",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "inbound": {
+            "type": "boolean"
+          },
+          "chatId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TelegramTestRequest": {
+        "required": [
+          "chatId",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "chatId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "TemplateDto": {
         "required": [
           "id",
@@ -59775,6 +62109,156 @@
           },
           "label": {
             "type": "string"
+          }
+        }
+      },
+      "TemplateProposalCardDto": {
+        "required": [
+          "proposal",
+          "items",
+          "current",
+          "currentStamp"
+        ],
+        "type": "object",
+        "properties": {
+          "proposal": {
+            "$ref": "#/components/schemas/TemplateProposalDto"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateItemDto"
+            }
+          },
+          "current": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TemplateDto"
+              }
+            ]
+          },
+          "currentStamp": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "TemplateProposalDto": {
+        "required": [
+          "id",
+          "departmentId",
+          "departmentName",
+          "positionId",
+          "positionName",
+          "status",
+          "comment",
+          "proposedByName",
+          "proposedAt",
+          "decidedByName",
+          "decidedAt",
+          "decisionComment",
+          "templateId",
+          "canDecide",
+          "canWithdraw"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "positionId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "proposedByName": {
+            "type": "string"
+          },
+          "proposedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "decisionComment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "templateId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "canDecide": {
+            "type": "boolean"
+          },
+          "canWithdraw": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TemplateProposalListDto": {
+        "required": [
+          "items",
+          "pending"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateProposalDto"
+            }
+          },
+          "pending": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

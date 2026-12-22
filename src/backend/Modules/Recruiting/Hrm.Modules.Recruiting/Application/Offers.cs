@@ -34,16 +34,22 @@ public sealed record OfferDto(
 
 /// <summary>
 /// Крок погодження версії <see cref="OfferId"/>. <see cref="Comment"/> — пояснення погоджувача (розшифровується із запуску процесу).
-/// <see cref="CanDecide"/> — крок чекає саме на поточного користувача.
+/// <see cref="CanDecide"/> — крок чекає саме на поточного користувача. <see cref="BySalaryAuthor"/> — оклад погодив той, хто його вніс (іншого C&amp;B
+/// в області не було, Q-340).
 /// </summary>
 public sealed record OfferStepDto(
-    Guid Id, Guid OfferId, string Kind, string Status, string? DecidedByName, DateTimeOffset? DecidedAt, string? Comment, bool CanDecide);
+    Guid Id, Guid OfferId, string Kind, string Status, string? DecidedByName, DateTimeOffset? DecidedAt, string? Comment, bool CanDecide, bool BySalaryAuthor);
+
+/// <summary>Хто й коли вніс оклад чинної версії (без суми).</summary>
+public sealed record OfferSalaryAuthorDto(string? Name, DateTimeOffset At);
 
 /// <summary>Офер заявки: чинна версія (<c>null</c>, якщо оферу ще немає), усі версії від нової до старої й дії поточного користувача.
 /// <see cref="LetterStatus"/> — стан останнього листа кандидату: preparing, queued, sent, failed (<c>null</c> — листа не було).
-/// <see cref="CanSubmit"/> — чернетку можна подати (заявка на етапі «Офер»); <see cref="Steps"/> — погодження всіх версій.</summary>
+/// <see cref="CanSubmit"/> — чернетку можна подати (заявка на етапі «Офер»); <see cref="Steps"/> — погодження всіх версій.
+/// <see cref="CanSetSalary"/> — C&amp;B може внести в чернетку лише оклад (Q-340); <see cref="AwaitsSalary"/> — чернетка ще без окладу.</summary>
 public sealed record OfferViewDto(
-    OfferDto? Current, IReadOnlyList<OfferDto> Versions, IReadOnlyList<OfferStepDto> Steps, bool CanEdit, bool CanSubmit, bool CanSend, bool CanRespond, bool CanCancel, bool SalaryVisible, string DefaultPositionName, string DepartmentName, string? LetterStatus);
+    OfferDto? Current, IReadOnlyList<OfferDto> Versions, IReadOnlyList<OfferStepDto> Steps, bool CanEdit, bool CanSubmit, bool CanSend, bool CanRespond, bool CanCancel, bool SalaryVisible, string DefaultPositionName, string DepartmentName, string? LetterStatus,
+    bool CanSetSalary, bool AwaitsSalary, OfferSalaryAuthorDto? SalaryAuthor);
 
 internal static class OfferErrors
 {
@@ -89,6 +95,11 @@ internal sealed class OfferAccess(RecruitingDbContext db, Visibility visibility,
         if (!await visibility.Allows(application, RecruitingPermissions.OfferWrite, ct)) throw new ForbiddenException();
         return application;
     }
+
+    /// <summary>Право внести лише оклад (Q-340): вузький дозвіл C&amp;B і <c>org.salary.read</c> на підрозділ — не бачить суми, не вносить.</summary>
+    public async Task<bool> SalaryWritable(JobApplication application, CancellationToken ct) =>
+        user.Has(RecruitingPermissions.OfferSalary) && (await scope.DepartmentIds(RecruitingPermissions.OfferSalary, ct)).Allows(application.DepartmentId)
+        && await SalaryVisible(application, ct);
 
     public async Task<bool> SalaryVisible(JobApplication application, CancellationToken ct) =>
         (await SalaryScope.Load(scope, ct)).Allows(application.DepartmentId);
@@ -147,8 +158,16 @@ internal sealed class GetOfferHandler(
             CanRespond: writable && current?.Status is OfferStatuses.Sent or OfferStatuses.Expired or OfferStatuses.Accepted or OfferStatuses.Declined,
             CanCancel: writable && current is not null && current.Status != OfferStatuses.Accepted && !OfferStatuses.Closed.Contains(current.Status),
             salaryVisible, vacancy.Title, vacancy.DepartmentName,
-            current is { LetterNumber: > 0 } ? await emails.Status(OfferLetter.Key(current.Id, current.LetterNumber), ct) ?? "preparing" : null);
+            current is { LetterNumber: > 0 } ? await emails.Status(OfferLetter.Key(current.Id, current.LetterNumber), ct) ?? "preparing" : null,
+            CanSetSalary: application.Status == ApplicationStatus.Active && current?.Status == OfferStatuses.Draft && await access.SalaryWritable(application, ct),
+            AwaitsSalary: current is { Status: OfferStatuses.Draft, SalaryFilled: false },
+            await SalaryAuthor(rows.FirstOrDefault()?.Offer, ct));
     }
+
+    private async Task<OfferSalaryAuthorDto?> SalaryAuthor(Offer? current, CancellationToken ct) =>
+        current is { SalarySetBy: { } by, SalarySetAt: { } at }
+            ? new OfferSalaryAuthorDto((await users.GetUsers([by], ct)).FirstOrDefault()?.Name, at)
+            : null;
 
     private async Task<IReadOnlyList<OfferStepDto>> Steps(JobApplication application, IReadOnlyList<Offer> versions, CancellationToken ct)
     {
@@ -164,8 +183,10 @@ internal sealed class GetOfferHandler(
         {
             var open = s.IsPending && application.Status == ApplicationStatus.Active && application.StageCode == StageCodes.Offer
                        && versions.Any(o => o.Id == s.OfferId && o.Status == OfferStatuses.OnApproval && o.SubmittedBy != user.UserId);
+            var offer = versions.First(o => o.Id == s.OfferId);
             result.Add(new OfferStepDto(s.Id, s.OfferId, s.Kind, s.Status, s.DecidedBy is { } by ? names.GetValueOrDefault(by) : null, s.DecidedAt,
-                s.ProcessRunId is { } run ? comments.GetValueOrDefault(run) : null, open && await approvals.CanDecide(s.Kind, application, ct)));
+                s.ProcessRunId is { } run ? comments.GetValueOrDefault(run) : null, open && await approvals.CanDecide(s.Kind, application, offer, ct),
+                BySalaryAuthor: s is { Kind: OfferStepKinds.Salary, Status: OfferStepStatuses.Approved, DecidedBy: not null } && s.DecidedBy == offer.SalarySetBy));
         }
         return result;
     }
@@ -198,7 +219,7 @@ internal sealed class SaveOfferValidator : AbstractValidator<SaveOfferCommand>
     }
 }
 
-internal sealed class SaveOfferHandler(RecruitingDbContext db, OfferAccess access) : ICommandHandler<SaveOfferCommand, OfferDto>
+internal sealed class SaveOfferHandler(RecruitingDbContext db, OfferAccess access, ICurrentUser user, TimeProvider time) : ICommandHandler<SaveOfferCommand, OfferDto>
 {
     public async Task<OfferDto> Handle(SaveOfferCommand command, CancellationToken ct)
     {
@@ -227,11 +248,38 @@ internal sealed class SaveOfferHandler(RecruitingDbContext db, OfferAccess acces
                 : await db.Vacancies.Where(v => v.Id == application.VacancyId).Select(v => v.Title).FirstAsync(ct))
             : command.PositionName;
         offer.SetTerms(position, command.StartDate, command.ProbationMonths, command.Conditions, command.RespondBy);
-        if (command.ClearSalary) offer.SetSalary(null, offer.SalaryCurrency);
-        else if (command.SalaryAmount is { } amount) offer.SetSalary(amount, command.SalaryCurrency ?? "UAH");
+        if (command.ClearSalary) offer.SetSalary(null, offer.SalaryCurrency, user.UserId, time.GetUtcNow());
+        else if (command.SalaryAmount is { } amount) offer.SetSalary(amount, command.SalaryCurrency ?? "UAH", user.UserId, time.GetUtcNow());
         Concurrency.Touch(db, offer);
         await access.Save(ct);
         return OfferDto.From(offer, salaryVisible, access.RowVersion(offer));
+    }
+}
+
+/// <summary>
+/// C&amp;B вносить у чернетку лише оклад (Q-340, варіант «б»). Решти умов команда не приймає; чернетку створює рекрутер, тож без неї — 404
+/// <c>offer_not_found</c>. Чужа область — 404, без <c>org.salary.read</c> на підрозділ — 403.
+/// </summary>
+public sealed record SetOfferSalaryCommand(Guid ApplicationId, [property: Sensitive] decimal SalaryAmount, uint? RowVersion) : ICommand<OfferDto>;
+
+internal sealed class SetOfferSalaryValidator : AbstractValidator<SetOfferSalaryCommand>
+{
+    public SetOfferSalaryValidator() => RuleFor(x => x.SalaryAmount).Must(v => v is > 0 and < 100_000_000).WithMessage("Оклад має бути додатним числом.");
+}
+
+internal sealed class SetOfferSalaryHandler(RecruitingDbContext db, OfferAccess access, ICurrentUser user, TimeProvider time) : ICommandHandler<SetOfferSalaryCommand, OfferDto>
+{
+    public async Task<OfferDto> Handle(SetOfferSalaryCommand command, CancellationToken ct)
+    {
+        var application = await access.Readable(command.ApplicationId, ct);
+        if (!await access.SalaryWritable(application, ct)) throw new ForbiddenException();
+        OfferAccess.EnsureActive(application);
+        var offer = await access.Current(application.Id, ct) ?? throw OfferErrors.NotFound();
+        if (command.RowVersion is { } expected) db.Entry(offer).Property<uint>("xmin").OriginalValue = expected;
+        offer.SetSalary(command.SalaryAmount, "UAH", user.UserId, time.GetUtcNow());
+        Concurrency.Touch(db, offer);
+        await access.Save(ct);
+        return OfferDto.From(offer, true, access.RowVersion(offer));
     }
 }
 

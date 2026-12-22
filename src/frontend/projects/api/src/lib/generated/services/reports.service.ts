@@ -37,8 +37,14 @@ import { listHrMetricDimensionValues } from '../fn/reports/list-hr-metric-dimens
 import { ListHrMetricDimensionValues$Params } from '../fn/reports/list-hr-metric-dimension-values';
 import { listHrMetricSnapshots } from '../fn/reports/list-hr-metric-snapshots';
 import { ListHrMetricSnapshots$Params } from '../fn/reports/list-hr-metric-snapshots';
+import { listMilitaryQuotas } from '../fn/reports/list-military-quotas';
+import { ListMilitaryQuotas$Params } from '../fn/reports/list-military-quotas';
+import { MilitaryQuotaDto } from '../models/military-quota-dto';
+import { MilitaryQuotasDto } from '../models/military-quotas-dto';
 import { rebuildHrMetricSnapshot } from '../fn/reports/rebuild-hr-metric-snapshot';
 import { RebuildHrMetricSnapshot$Params } from '../fn/reports/rebuild-hr-metric-snapshot';
+import { setMilitaryQuota } from '../fn/reports/set-military-quota';
+import { SetMilitaryQuota$Params } from '../fn/reports/set-military-quota';
 
 @Injectable({ providedIn: 'root' })
 export class ReportsService extends BaseService {
@@ -260,6 +266,68 @@ export class ReportsService extends BaseService {
     const resp = this.rebuildHrMetricSnapshot$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<HrSnapshotRebuildAccepted>): HrSnapshotRebuildAccepted => r.body)
+    );
+  }
+
+  /** Path part for operation `listMilitaryQuotas()` */
+  static readonly ListMilitaryQuotasPath = '/api/v1/reports/hr-metrics/military-quotas';
+
+  /**
+   * Квоти бронювання за підприємствами області («все» чи «підприємство»): percent — своя, null — діє спільна commonPercent (reports.military-quota-pct). Лічильників обліку немає.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listMilitaryQuotas()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMilitaryQuotas$Response(params?: ListMilitaryQuotas$Params, context?: HttpContext): Observable<StrictHttpResponse<MilitaryQuotasDto>> {
+    const obs = listMilitaryQuotas(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Квоти бронювання за підприємствами області («все» чи «підприємство»): percent — своя, null — діє спільна commonPercent (reports.military-quota-pct). Лічильників обліку немає.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listMilitaryQuotas$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMilitaryQuotas(params?: ListMilitaryQuotas$Params, context?: HttpContext): Observable<MilitaryQuotasDto> {
+    const resp = this.listMilitaryQuotas$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MilitaryQuotasDto>): MilitaryQuotasDto => r.body)
+    );
+  }
+
+  /** Path part for operation `setMilitaryQuota()` */
+  static readonly SetMilitaryQuotaPath = '/api/v1/reports/hr-metrics/military-quotas/{enterpriseId}';
+
+  /**
+   * Задає квоту підприємства: percent 1…100 або null — повернути спільну. Зміна — у журналі змін. Коди: hr_military_quota_invalid (400), hr_metric_enterprise_not_found (404, поза областю).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `setMilitaryQuota()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setMilitaryQuota$Response(params: SetMilitaryQuota$Params, context?: HttpContext): Observable<StrictHttpResponse<MilitaryQuotaDto>> {
+    const obs = setMilitaryQuota(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Задає квоту підприємства: percent 1…100 або null — повернути спільну. Зміна — у журналі змін. Коди: hr_military_quota_invalid (400), hr_metric_enterprise_not_found (404, поза областю).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `setMilitaryQuota$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setMilitaryQuota(params: SetMilitaryQuota$Params, context?: HttpContext): Observable<MilitaryQuotaDto> {
+    const resp = this.setMilitaryQuota$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MilitaryQuotaDto>): MilitaryQuotaDto => r.body)
     );
   }
 

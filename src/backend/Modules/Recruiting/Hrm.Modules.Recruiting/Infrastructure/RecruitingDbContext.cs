@@ -257,6 +257,7 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.SalaryCurrency).HasMaxLength(3);
             b.Property(x => x.Conditions).HasMaxLength(Offer.ConditionsMax);
             b.Property(x => x.DeclineReason).HasMaxLength(Offer.DeclineReasonMax);
+            b.Property(x => x.DeclineKind).HasMaxLength(16);
             b.HasIndex(x => x.RespondBy).HasDatabaseName("ix_offer_awaiting").HasFilter("status = 'sent'");
             b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.ApplicationId, x.Version }).IsUnique();
@@ -338,6 +339,7 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.ToTable("reserve_entry");
             b.Property(x => x.Action).HasMaxLength(16);
             b.Property(x => x.Mode).HasMaxLength(24);
+            b.Property(x => x.Reason).HasMaxLength(ReserveEntry.ReasonMax);
             b.HasOne<Candidate>().WithMany().HasForeignKey(x => x.CandidateId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<BulkOperation>().WithMany().HasForeignKey(x => x.BulkOperationId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.CandidateId, x.CreatedAt });

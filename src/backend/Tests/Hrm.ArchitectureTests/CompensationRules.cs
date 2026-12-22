@@ -87,7 +87,9 @@ public class CompensationRules
             (typeof(SalaryRangeRow), ["Min", "Mid", "Max"]),
             (typeof(SalaryRangeDto), ["Min", "Mid", "Max"]),
             (typeof(SalaryStatsCellDto), ["Mean", "Median", "Min", "Max"]),
-            (typeof(RewardStatement), ["MonthlySalary", "SalaryTotal"]),
+            (typeof(RewardStatement), ["MonthlySalary", "SalaryTotal", "Parts"]),
+            (typeof(RewardLine), ["Name", "Amount"]),
+            (typeof(RewardPartDto), ["Name", "Amount"]),
             (typeof(RewardFiguresDto), ["MonthlySalary", "SalaryTotal"]),
             (typeof(BelowSalaryRangeRowDto), ["FullName", "Salary", "RangeMin", "Difference"])
         };
@@ -103,6 +105,10 @@ public class CompensationRules
         new BelowSalaryRangeRowDto(Guid.Empty, Guid.Empty, "Вигаданий Тест", Guid.Empty, "Посада", Guid.Empty, "Відділ", 12345.67m, 15000m, 2654.33m)
             .ToString().ShouldNotContain("12345");
         new SalaryRangeRow(1, "P-1", null, null, new DateOnly(2026, 1, 1), 11111m, null, 22222m).ToString().ShouldNotContain("11111");
+
+        new RewardRow(1, "T-1", 2026, RewardArticles.Bonus, "Премія", 98765m).ToString().ShouldNotContain("98765");
+        new RewardPart(RewardArticles.Bonus, "Премія", 98765m).ToString().ShouldNotContain("98765");
+        new RewardPartDto(RewardArticles.Bonus, "Премія", 98765m).ToString().ShouldNotContain("98765");
 
         // Записи ФОП із сумами: ToString не друкує сум.
         foreach (var type in Compensation.GetTypes().Where(t => t.Name.StartsWith("Payroll", StringComparison.Ordinal) && t.GetMethod("<Clone>$") is not null
@@ -169,7 +175,7 @@ public class CompensationRules
             .ShouldBe(["analyzePayrollReport", "buildPayrollReport", "getPayrollControl", "getPayrollImportTemplate", "getPayrollReport", "importPayroll", "listPayrollImports",
                 "listPayrollMonths", "listPayrollReports", "publishPayrollReport", "updatePayrollReportSummary"]);
         endpoints.Where(e => !Payroll(e)).Select(e => e.Metadata.GetMetadata<IEndpointNameMetadata>()!.EndpointName).Order().ToList()
-            .ShouldBe(["getSalaryRangeImportTemplate", "getSalaryStats", "importSalaryRanges", "listBelowSalaryRange", "listMyRewards", "listRewards", "listSalaryRangeImports", "listSalaryRanges",
+            .ShouldBe(["getRewardImportTemplate", "getSalaryRangeImportTemplate", "getSalaryStats", "importRewards", "importSalaryRanges", "listBelowSalaryRange", "listMyRewards", "listRewardImports", "listRewards", "listSalaryRangeImports", "listSalaryRanges",
                 "openMyReward", "previewReward", "searchRewards", "sendRewards"]);
         foreach (var e in endpoints)
         {
@@ -187,6 +193,7 @@ public class CompensationRules
             }
             // Власна винагорода — лише вхід і зв'язок з особою; решта — дозволи comp.*.
             if (e.RoutePattern.RawText!.StartsWith("/api/v1/compensation/me/rewards", StringComparison.Ordinal)) permission.ShouldBe("access.me.read", e.DisplayName);
+            else if (e.RoutePattern.RawText!.Contains("/rewards/imports", StringComparison.Ordinal)) permission.ShouldBe("comp.import", e.DisplayName);
             else if (rewards) permission.ShouldBe("comp.salary.read", e.DisplayName);
             else permission.ShouldStartWith("comp.", Case.Sensitive, e.DisplayName);
         }

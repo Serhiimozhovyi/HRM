@@ -134,7 +134,7 @@ public static class PublicationAdapters
     /// <summary>Telegram вручну (ADR-0011): HRM готує текст, координатор публікує й позначає «Опубліковано».</summary>
     public const string Manual = "manual";
 
-    /// <summary>Лише Local і Testing: одразу <c>done</c>.</summary>
+    /// <summary>Заглушка бота (Local, CI, Testing): той самий шлях, що й у справжнього, повідомлення видно на «Тестовому Telegram».</summary>
     public const string Stub = "stub";
 
     /// <summary>Адаптера бота немає, поки ІТ/СБ його не погодять (Q-126).</summary>

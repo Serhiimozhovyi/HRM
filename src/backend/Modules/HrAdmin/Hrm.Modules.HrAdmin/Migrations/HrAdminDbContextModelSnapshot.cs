@@ -1583,6 +1583,14 @@ namespace Hrm.Modules.HrAdmin.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<bool>("Deferred")
+                        .HasColumnType("boolean")
+                        .HasColumnName("deferred");
+
+                    b.Property<DateOnly?>("DeferredUntil")
+                        .HasColumnType("date")
+                        .HasColumnName("deferred_until");
+
                     b.Property<DateOnly?>("DemobilizedOn")
                         .HasColumnType("date")
                         .HasColumnName("demobilized_on");

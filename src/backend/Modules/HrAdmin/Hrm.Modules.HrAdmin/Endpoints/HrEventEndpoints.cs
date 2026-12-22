@@ -68,6 +68,17 @@ internal static class HrEventEndpoints
             .WithDescription("Картка: кроки з термінами, номерами наказів і примітками, попередження (checks), історія й доступні дії. Сум немає. 404 hr_event_not_found.")
             .RequirePermission(HrEventPermissionCodes.Read);
 
+        g.MapGet("/people", (string? search, HrEventLookup s, CancellationToken ct) => s.People(search, ct))
+            .WithName("searchHrEventPeople")
+            .WithDescription("Пошук особи за ПІБ для ручної події (від 3 символів, до 20): лише область hradmin.hr-event.handle, без самого користувача. " +
+                             "Поля — ПІБ, підрозділ, посада, id чинних трудових відносин; окладу й контактів немає.")
+            .RequirePermission(HrEventPermissionCodes.Handle);
+
+        g.MapGet("/departments", (HrEventLookup s, CancellationToken ct) => s.Departments(ct))
+            .WithName("listHrEventDepartments")
+            .WithDescription("Підрозділи області hradmin.hr-event.handle для вибору цільового: id, назва, шлях.")
+            .RequirePermission(HrEventPermissionCodes.Handle);
+
         g.MapPost("/", async (HrEventCreateBody body, [FromHeader(Name = IdempotencyEndpointExtensions.HeaderName)] string? idempotencyKey, HrEventService s,
                     CancellationToken ct) =>
                 {

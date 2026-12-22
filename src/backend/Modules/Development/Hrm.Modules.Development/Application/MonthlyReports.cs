@@ -68,7 +68,8 @@ internal sealed class MonthlyReports(DevelopmentDbContext db, LearningAccess acc
         var period = await stats.Load(from, from.AddMonths(1).AddDays(-1), new TrainingStatFilter(), null, ct);
         var names = new ReportNames(
             (await org.ListEnterprises(ct)).ToDictionary(e => e.Id), (await org.ListDepartments(ct)).ToDictionary(d => d.Id, d => d.Name),
-            await db.Courses.AsNoTracking().Select(c => new { c.Id, c.Title }).ToDictionaryAsync(c => c.Id, c => c.Title, ct));
+            await db.Courses.AsNoTracking().Select(c => new { c.Id, c.Title }).ToDictionaryAsync(c => c.Id, c => c.Title, ct),
+            (await org.ListPositions(ct)).FunctionNames());
         var content = MonthlyReportBuilder.Build(new ReportHeader(from, version, corrected, now), period, names);
 
         var report = new MonthlyReport(month, version, corrected, byJob, JsonSerializer.Serialize(MonthlyReportBuilder.Totals(period), Json), now);
@@ -119,13 +120,15 @@ internal sealed class MonthlyReports(DevelopmentDbContext db, LearningAccess acc
 
 internal sealed record ReportHeader(DateOnly Month, int Version, bool Corrected, DateTimeOffset GeneratedAt);
 
-internal sealed record ReportNames(IReadOnlyDictionary<Guid, MetricEnterprise> Enterprises, IReadOnlyDictionary<Guid, string> Departments, IReadOnlyDictionary<Guid, string> Courses)
+internal sealed record ReportNames(IReadOnlyDictionary<Guid, MetricEnterprise> Enterprises, IReadOnlyDictionary<Guid, string> Departments, IReadOnlyDictionary<Guid, string> Courses,
+    IReadOnlyDictionary<string, string> Functions)
 {
     public const string Unknown = "не визначено";
 
     public string Enterprise(Guid id) => Enterprises.GetValueOrDefault(id)?.Name ?? Unknown;
     public string Cluster(Guid id) => Enterprises.GetValueOrDefault(id)?.Cluster ?? Unknown;
     public string Department(Guid id) => Departments.GetValueOrDefault(id, Unknown);
+    public string Function(string? code) => code is null ? Unknown : Functions.GetValueOrDefault(code) ?? code;
     public string Course(Guid id) => Courses.GetValueOrDefault(id, Unknown);
 }
 
@@ -164,7 +167,7 @@ internal static class MonthlyReportBuilder
         Line("Усього", "", all, p.Briefings.Sum(b => b.Outside));
         foreach (var g in Group(p, names.Enterprise)) Line("Підприємство", g.Name, g.Rows, g.Outside);
         foreach (var g in Group(p, names.Cluster)) Line("Кластер", g.Name, g.Rows, g.Outside);
-        foreach (var g in all.GroupBy(r => r.Function ?? ReportNames.Unknown).OrderBy(g => g.Key, StringComparer.CurrentCulture)) Line("Функція", g.Key, g, 0);
+        foreach (var g in all.GroupBy(r => names.Function(r.Function)).OrderBy(g => g.Key, StringComparer.CurrentCulture)) Line("Функція", g.Key, g, 0);
         foreach (var g in all.GroupBy(r => r.Category ?? ReportNames.Unknown).OrderBy(g => g.Key, StringComparer.CurrentCulture)) Line("Категорія", g.Key, g, 0);
         Finish(ws, 5, [22, 40]);
 
@@ -183,7 +186,7 @@ internal static class MonthlyReportBuilder
     {
         var row = Header(ws, 1, ["Статус", "Підприємство", "Кластер", "Функція", "Категорія", "Заплановано, людей", "Заплановано, участей", "Присутні, людей", "Присутні, участей", "Людино-годин", "Без ПІБ (немає в системі)"]);
         foreach (var g in p.Participations.GroupBy(r => (Status: r.Briefing ? "Інструктаж" : Status(r.Status), Enterprise: names.Enterprise(r.EnterpriseId), Cluster: names.Cluster(r.EnterpriseId),
-                         Function: r.Function ?? ReportNames.Unknown, Category: r.Category ?? ReportNames.Unknown)).OrderBy(g => g.Key))
+                         Function: names.Function(r.Function), Category: r.Category ?? ReportNames.Unknown)).OrderBy(g => g.Key))
         {
             var s = TrainingStats.Sum(g, withCancelled: true);
             Write(ws, row++, g.Key.Status, g.Key.Enterprise, g.Key.Cluster, g.Key.Function, g.Key.Category, s.PlannedPeople, s.PlannedParticipations, s.AttendedPeople + s.BriefedPeople,
@@ -212,7 +215,7 @@ internal static class MonthlyReportBuilder
         var rows = p.Participations.Where(r => !r.Briefing).ToLookup(r => r.SourceId);
         var row = Header(ws, 1, ["Дата", "Вид навчання", "Статус", "Підприємство", "Підрозділ", "Функція", "Категорія", "Заплановано", "Присутні", "Людино-годин"]);
         foreach (var e in p.Events)
-            foreach (var g in rows[e.Id].GroupBy(r => (Enterprise: names.Enterprise(r.EnterpriseId), Department: names.Department(r.DepartmentId), Function: r.Function ?? ReportNames.Unknown,
+            foreach (var g in rows[e.Id].GroupBy(r => (Enterprise: names.Enterprise(r.EnterpriseId), Department: names.Department(r.DepartmentId), Function: names.Function(r.Function),
                          Category: r.Category ?? ReportNames.Unknown)).OrderBy(g => g.Key))
             {
                 var s = TrainingStats.Sum(g, withCancelled: true);

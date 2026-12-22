@@ -172,6 +172,7 @@ public sealed class HrAdminModule : ModuleBase
         services.AddScoped<HrEventAccess>();
         services.AddScoped<HrEventCrypto>();
         services.AddScoped<HrEventService>();
+        services.AddScoped<HrEventLookup>();
         services.AddScoped<AccessChanges>();
         services.AddScoped<HrEventWorker>();
         services.AddScoped<HrEventChecker>();

@@ -1178,6 +1178,11 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("decided_at");
 
+                    b.Property<string>("DeclineKind")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("decline_kind");
+
                     b.Property<string>("DeclineReason")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
@@ -1219,6 +1224,14 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)")
                         .HasColumnName("salary_currency");
+
+                    b.Property<DateTimeOffset?>("SalarySetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("salary_set_at");
+
+                    b.Property<Guid?>("SalarySetBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("salary_set_by");
 
                     b.Property<DateTimeOffset?>("SentAt")
                         .HasColumnType("timestamp with time zone")
@@ -1767,6 +1780,11 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("mode");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")

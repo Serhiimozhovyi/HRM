@@ -10,6 +10,8 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { acceptTemplateProposal } from '../fn/onboarding/accept-template-proposal';
+import { AcceptTemplateProposal$Params } from '../fn/onboarding/accept-template-proposal';
 import { AccessMatrixDto } from '../models/access-matrix-dto';
 import { acknowledgeOnboardingDecision } from '../fn/onboarding/acknowledge-onboarding-decision';
 import { AcknowledgeOnboardingDecision$Params } from '../fn/onboarding/acknowledge-onboarding-decision';
@@ -34,6 +36,8 @@ import { createOnboardingCase } from '../fn/onboarding/create-onboarding-case';
 import { CreateOnboardingCase$Params } from '../fn/onboarding/create-onboarding-case';
 import { createOnboardingTemplate } from '../fn/onboarding/create-onboarding-template';
 import { CreateOnboardingTemplate$Params } from '../fn/onboarding/create-onboarding-template';
+import { createTemplateProposal } from '../fn/onboarding/create-template-proposal';
+import { CreateTemplateProposal$Params } from '../fn/onboarding/create-template-proposal';
 import { decideOnboardingProbation } from '../fn/onboarding/decide-onboarding-probation';
 import { DecideOnboardingProbation$Params } from '../fn/onboarding/decide-onboarding-probation';
 import { editOnboardingTask } from '../fn/onboarding/edit-onboarding-task';
@@ -62,6 +66,10 @@ import { getOnboardingTemplate } from '../fn/onboarding/get-onboarding-template'
 import { GetOnboardingTemplate$Params } from '../fn/onboarding/get-onboarding-template';
 import { getOnboardingWelcomeLetter } from '../fn/onboarding/get-onboarding-welcome-letter';
 import { GetOnboardingWelcomeLetter$Params } from '../fn/onboarding/get-onboarding-welcome-letter';
+import { getTemplateProposal } from '../fn/onboarding/get-template-proposal';
+import { GetTemplateProposal$Params } from '../fn/onboarding/get-template-proposal';
+import { getTemplateProposalBase } from '../fn/onboarding/get-template-proposal-base';
+import { GetTemplateProposalBase$Params } from '../fn/onboarding/get-template-proposal-base';
 import { HistoryItemDto } from '../models/history-item-dto';
 import { linkOnboardingUser } from '../fn/onboarding/link-onboarding-user';
 import { LinkOnboardingUser$Params } from '../fn/onboarding/link-onboarding-user';
@@ -75,6 +83,8 @@ import { listOnboardingTasks } from '../fn/onboarding/list-onboarding-tasks';
 import { ListOnboardingTasks$Params } from '../fn/onboarding/list-onboarding-tasks';
 import { listOnboardingTemplates } from '../fn/onboarding/list-onboarding-templates';
 import { ListOnboardingTemplates$Params } from '../fn/onboarding/list-onboarding-templates';
+import { listTemplateProposals } from '../fn/onboarding/list-template-proposals';
+import { ListTemplateProposals$Params } from '../fn/onboarding/list-template-proposals';
 import { markOnboardingMeeting } from '../fn/onboarding/mark-onboarding-meeting';
 import { MarkOnboardingMeeting$Params } from '../fn/onboarding/mark-onboarding-meeting';
 import { markOnboardingPaperOriginal } from '../fn/onboarding/mark-onboarding-paper-original';
@@ -87,6 +97,8 @@ import { PersonDto } from '../models/person-dto';
 import { ReferenceDto } from '../models/reference-dto';
 import { rejectOnboardingTask } from '../fn/onboarding/reject-onboarding-task';
 import { RejectOnboardingTask$Params } from '../fn/onboarding/reject-onboarding-task';
+import { rejectTemplateProposal } from '../fn/onboarding/reject-template-proposal';
+import { RejectTemplateProposal$Params } from '../fn/onboarding/reject-template-proposal';
 import { resetOnboardingDecision } from '../fn/onboarding/reset-onboarding-decision';
 import { ResetOnboardingDecision$Params } from '../fn/onboarding/reset-onboarding-decision';
 import { resumeOnboardingAutomation } from '../fn/onboarding/resume-onboarding-automation';
@@ -101,6 +113,8 @@ import { submitOnboardingResponse } from '../fn/onboarding/submit-onboarding-res
 import { SubmitOnboardingResponse$Params } from '../fn/onboarding/submit-onboarding-response';
 import { TaskDto } from '../models/task-dto';
 import { TemplateDto } from '../models/template-dto';
+import { TemplateProposalCardDto } from '../models/template-proposal-card-dto';
+import { TemplateProposalListDto } from '../models/template-proposal-list-dto';
 import { unlinkOnboardingUser } from '../fn/onboarding/unlink-onboarding-user';
 import { UnlinkOnboardingUser$Params } from '../fn/onboarding/unlink-onboarding-user';
 import { updateOnboardingCase } from '../fn/onboarding/update-onboarding-case';
@@ -110,6 +124,8 @@ import { UpdateOnboardingTemplate$Params } from '../fn/onboarding/update-onboard
 import { uploadOnboardingTaskFile } from '../fn/onboarding/upload-onboarding-task-file';
 import { UploadOnboardingTaskFile$Params } from '../fn/onboarding/upload-onboarding-task-file';
 import { WelcomePreviewDto } from '../models/welcome-preview-dto';
+import { withdrawTemplateProposal } from '../fn/onboarding/withdraw-template-proposal';
+import { WithdrawTemplateProposal$Params } from '../fn/onboarding/withdraw-template-proposal';
 
 @Injectable({ providedIn: 'root' })
 export class OnboardingService extends BaseService {
@@ -1210,6 +1226,195 @@ export class OnboardingService extends BaseService {
     const resp = this.archiveOnboardingTemplate$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<TemplateDto>): TemplateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getTemplateProposalBase()` */
+  static readonly GetTemplateProposalBasePath = '/api/v1/onboarding/template-proposals/base';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getTemplateProposalBase()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTemplateProposalBase$Response(params: GetTemplateProposalBase$Params, context?: HttpContext): Observable<StrictHttpResponse<TemplateDto>> {
+    const obs = getTemplateProposalBase(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getTemplateProposalBase$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTemplateProposalBase(params: GetTemplateProposalBase$Params, context?: HttpContext): Observable<TemplateDto> {
+    const resp = this.getTemplateProposalBase$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<TemplateDto>): TemplateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listTemplateProposals()` */
+  static readonly ListTemplateProposalsPath = '/api/v1/onboarding/template-proposals';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listTemplateProposals()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTemplateProposals$Response(params?: ListTemplateProposals$Params, context?: HttpContext): Observable<StrictHttpResponse<TemplateProposalListDto>> {
+    const obs = listTemplateProposals(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listTemplateProposals$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTemplateProposals(params?: ListTemplateProposals$Params, context?: HttpContext): Observable<TemplateProposalListDto> {
+    const resp = this.listTemplateProposals$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<TemplateProposalListDto>): TemplateProposalListDto => r.body)
+    );
+  }
+
+  /** Path part for operation `createTemplateProposal()` */
+  static readonly CreateTemplateProposalPath = '/api/v1/onboarding/template-proposals';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `createTemplateProposal()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createTemplateProposal$Response(params: CreateTemplateProposal$Params, context?: HttpContext): Observable<StrictHttpResponse<TemplateProposalCardDto>> {
+    const obs = createTemplateProposal(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `createTemplateProposal$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  createTemplateProposal(params: CreateTemplateProposal$Params, context?: HttpContext): Observable<TemplateProposalCardDto> {
+    const resp = this.createTemplateProposal$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<TemplateProposalCardDto>): TemplateProposalCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getTemplateProposal()` */
+  static readonly GetTemplateProposalPath = '/api/v1/onboarding/template-proposals/{id}';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getTemplateProposal()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTemplateProposal$Response(params: GetTemplateProposal$Params, context?: HttpContext): Observable<StrictHttpResponse<TemplateProposalCardDto>> {
+    const obs = getTemplateProposal(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getTemplateProposal$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTemplateProposal(params: GetTemplateProposal$Params, context?: HttpContext): Observable<TemplateProposalCardDto> {
+    const resp = this.getTemplateProposal$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<TemplateProposalCardDto>): TemplateProposalCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `acceptTemplateProposal()` */
+  static readonly AcceptTemplateProposalPath = '/api/v1/onboarding/template-proposals/{id}/accept';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `acceptTemplateProposal()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  acceptTemplateProposal$Response(params: AcceptTemplateProposal$Params, context?: HttpContext): Observable<StrictHttpResponse<TemplateProposalCardDto>> {
+    const obs = acceptTemplateProposal(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `acceptTemplateProposal$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  acceptTemplateProposal(params: AcceptTemplateProposal$Params, context?: HttpContext): Observable<TemplateProposalCardDto> {
+    const resp = this.acceptTemplateProposal$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<TemplateProposalCardDto>): TemplateProposalCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `rejectTemplateProposal()` */
+  static readonly RejectTemplateProposalPath = '/api/v1/onboarding/template-proposals/{id}/reject';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `rejectTemplateProposal()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  rejectTemplateProposal$Response(params: RejectTemplateProposal$Params, context?: HttpContext): Observable<StrictHttpResponse<TemplateProposalCardDto>> {
+    const obs = rejectTemplateProposal(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `rejectTemplateProposal$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  rejectTemplateProposal(params: RejectTemplateProposal$Params, context?: HttpContext): Observable<TemplateProposalCardDto> {
+    const resp = this.rejectTemplateProposal$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<TemplateProposalCardDto>): TemplateProposalCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `withdrawTemplateProposal()` */
+  static readonly WithdrawTemplateProposalPath = '/api/v1/onboarding/template-proposals/{id}/withdraw';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `withdrawTemplateProposal()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  withdrawTemplateProposal$Response(params: WithdrawTemplateProposal$Params, context?: HttpContext): Observable<StrictHttpResponse<TemplateProposalCardDto>> {
+    const obs = withdrawTemplateProposal(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `withdrawTemplateProposal$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  withdrawTemplateProposal(params: WithdrawTemplateProposal$Params, context?: HttpContext): Observable<TemplateProposalCardDto> {
+    const resp = this.withdrawTemplateProposal$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<TemplateProposalCardDto>): TemplateProposalCardDto => r.body)
     );
   }
 

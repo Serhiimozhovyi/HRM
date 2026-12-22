@@ -45,6 +45,7 @@ const PAGE_SIZE = 25;
           <div class="tile" data-test="tile-liable"><span class="l">{{ 'military.tiles.liable' | transloco }}</span><span class="n">{{ num(s.liable) }}</span></div>
           <div class="tile" data-test="tile-reserved"><span class="l">{{ 'military.tiles.reserved' | transloco }}</span><span class="n">{{ num(s.reserved) }}</span>
             <span class="s">{{ 'military.tiles.reservedPercent' | transloco: { n: num(s.reservedPercent) } }}</span></div>
+          <div class="tile" data-test="tile-deferred"><span class="l">{{ 'military.tiles.deferred' | transloco }}</span><span class="n">{{ num(s.deferred) }}</span></div>
           <button type="button" class="tile act" [class.on]="dueWithin() === dueDays" [attr.aria-pressed]="dueWithin() === dueDays" (click)="setDue(dueDays)" data-test="tile-due">
             <span class="l">{{ 'military.tiles.dueSoon' | transloco }}</span><span class="n">{{ num(s.reservationDueSoon) }}</span></button>
           <button type="button" class="tile act" [class.on]="dueWithin() === undefined" [attr.aria-pressed]="dueWithin() === undefined" (click)="setDue(undefined)" data-test="tile-all">
@@ -84,6 +85,13 @@ const PAGE_SIZE = 25;
                 <option value="false" [selected]="ls.v('reserved') === 'false'">{{ 'military.records.reservedNo' | transloco }}</option>
               </select>
             </ui-form-field>
+            <ui-form-field #df [label]="'military.records.deferred' | transloco">
+              <select [id]="df.controlId" (change)="setFilter('deferred', $any($event.target).value)" data-test="filter-deferred">
+                <option value="">{{ 'military.records.any' | transloco }}</option>
+                <option value="true" [selected]="ls.v('deferred') === 'true'">{{ 'military.records.deferredYes' | transloco }}</option>
+                <option value="false" [selected]="ls.v('deferred') === 'false'">{{ 'military.records.deferredNo' | transloco }}</option>
+              </select>
+            </ui-form-field>
             <ui-form-field #dw [label]="'military.records.dueWithin' | transloco">
               <select [id]="dw.controlId" (change)="setFilter('dueWithin', $any($event.target).value)" data-test="filter-due">
                 <option value="">{{ 'military.records.any' | transloco }}</option>
@@ -119,6 +127,9 @@ const PAGE_SIZE = 25;
               <div class="chips">
                 <span class="chip">{{ 'military.registration.' + $any(row).registrationStatus | transloco }}</span>
                 @if ($any(row).serviceStatus !== 'none') { <span class="chip warn">{{ 'military.service.' + $any(row).serviceStatus | transloco }}</span> }
+                @if ($any(row).deferred) {
+                  <span class="chip" data-test="record-deferred">{{ $any(row).deferredUntil ? ('military.records.deferredUntil' | transloco: { date: ($any(row).deferredUntil | kyivDate) }) : ('military.deferredLabel.yes' | transloco) }}</span>
+                }
                 @if ($any(row).removed) { <span class="chip">{{ 'military.records.removedFromSource' | transloco }}</span> }
                 @if ($any(row).taskStage) { <span class="chip ok" data-test="record-stage">{{ 'hrControl.stages.' + $any(row).taskStage | transloco }}</span> }
               </div>
@@ -157,9 +168,10 @@ export class MilitaryHome implements OnInit {
   protected readonly loading = signal(false);
   /** Пошук за ПІБ — лише в пам'яті вкладки, не в адресі. */
   protected readonly query = signal(this.ls.text('q'));
-  private filters: { q?: string; status?: string; service?: string; reserved?: boolean; dueWithin?: number } = {
+  private filters: { q?: string; status?: string; service?: string; reserved?: boolean; deferred?: boolean; dueWithin?: number } = {
     q: this.ls.text('q').trim() || undefined, status: this.ls.v('status') || undefined, service: this.ls.v('service') || undefined,
-    reserved: this.ls.v('reserved') ? this.ls.v('reserved') === 'true' : undefined, dueWithin: Number(this.ls.v('due')) || undefined,
+    reserved: this.ls.v('reserved') ? this.ls.v('reserved') === 'true' : undefined,
+    deferred: this.ls.v('deferred') ? this.ls.v('deferred') === 'true' : undefined, dueWithin: Number(this.ls.v('due')) || undefined,
   };
   private seq = 0;
 
@@ -189,8 +201,8 @@ export class MilitaryHome implements OnInit {
     this.load(true);
   }
 
-  protected setFilter(key: 'status' | 'service' | 'reserved' | 'dueWithin', value: string): void {
-    const v = value === '' ? undefined : key === 'reserved' ? value === 'true' : key === 'dueWithin' ? Number(value) : value;
+  protected setFilter(key: 'status' | 'service' | 'reserved' | 'deferred' | 'dueWithin', value: string): void {
+    const v = value === '' ? undefined : key === 'reserved' || key === 'deferred' ? value === 'true' : key === 'dueWithin' ? Number(value) : value;
     this.filters = { ...this.filters, [key]: v };
     if (key === 'dueWithin') this.dueWithin.set(v as number | undefined);
     this.ls.set({ [key === 'dueWithin' ? 'due' : key]: v === undefined ? '' : String(v) });

@@ -1,6 +1,7 @@
 using Hrm.Modules.Reports.Application;
 using Hrm.Modules.Reports.Contracts;
 using Hrm.Platform.Idempotency;
+using Hrm.Platform.Modules;
 using Hrm.Platform.Security;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -101,6 +102,21 @@ internal static class ReportsEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .RequirePermission(ReportsPermissionCodes.SnapshotManage)
             .WithIdempotency(required: false);
+
+        var quotas = g.MapGroup("/military-quotas").RequireFeature(ReportsFeatureKeys.Military);
+        quotas.MapGet("", (MilitaryQuotaService s, CancellationToken ct) => s.List(ct))
+            .WithName("listMilitaryQuotas")
+            .WithDescription("Квоти бронювання за підприємствами області («все» чи «підприємство»): percent — своя, null — діє спільна commonPercent (reports.military-quota-pct). " +
+                             "Лічильників обліку немає.")
+            .RequirePermission(SettingDefinition.HrPolicyPermission);
+
+        quotas.MapPut("/{enterpriseId:guid}", (Guid enterpriseId, MilitaryQuotaRequest body, MilitaryQuotaService s, CancellationToken ct) => s.Set(enterpriseId, body, ct))
+            .WithName("setMilitaryQuota")
+            .WithDescription("Задає квоту підприємства: percent 1…100 або null — повернути спільну. Зміна — у журналі змін. Коди: hr_military_quota_invalid (400), " +
+                             "hr_metric_enterprise_not_found (404, поза областю).")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .RequirePermission(SettingDefinition.HrPolicyPermission);
 
         var alerts = g.MapGroup("/alerts").RequireFeature(ReportsFeatureKeys.Alerts);
         string[] alertRead = [ReportsPermissionCodes.AlertRead, ReportsPermissionCodes.AlertPay];

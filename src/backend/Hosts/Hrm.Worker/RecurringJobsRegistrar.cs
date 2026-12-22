@@ -11,6 +11,7 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
     {
         jobs.AddOrUpdate<OutboxDispatchJob>("outbox-dispatch", j => j.Run(CancellationToken.None), Cron.Minutely());
         jobs.AddOrUpdate<EmailSendJob>("email-send", j => j.Run(CancellationToken.None), Cron.Minutely());
+        jobs.AddOrUpdate<TelegramJob>("telegram", j => j.Run(CancellationToken.None), Cron.Minutely());
         // Щогодини (о :20): прострочені ключі ідемпотентності POST (ADR-0019).
         jobs.AddOrUpdate<IdempotencyPurgeJob>("platform-idempotency-purge", j => j.Run(CancellationToken.None), "20 * * * *");
         // Щодня о 08:00 за Києвом.
@@ -35,6 +36,7 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         jobs.AddOrUpdate<PsychGroupFeedbackJob>("psych-group-feedback", j => j.Run(CancellationToken.None), Cron.Minutely());
         jobs.AddOrUpdate<PsychRetentionJob>("psych-retention", j => j.Run(CancellationToken.None), "30 2 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<CareRetentionJob>("care-retention", j => j.Run(CancellationToken.None), "45 2 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        jobs.AddOrUpdate<TelegramRetentionJob>("telegram-retention", j => j.Run(CancellationToken.None), "50 2 * * *", new RecurringJobOptions { TimeZone = kyiv });
         // Адаптація: щодня о 07:00 переходи й точки, о 08:10 нагадування, о 03:40 ретенція (за Києвом).
         jobs.AddOrUpdate<OnboardingDailyJob>("onboarding-daily", j => j.Run(CancellationToken.None), "0 7 * * *", new RecurringJobOptions { TimeZone = kyiv });
         // Звільнення: щогодини о :15 за Києвом — перехід настає з першим запуском після (останній день + 1) о offboarding.deactivate-at
@@ -45,6 +47,8 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         // Відсутності (порт IAbsenceSource): синхронізація кожні 2 години за Києвом, ретенція 24 міс щодня о 03:50.
         jobs.AddOrUpdate<AbsenceSyncJob>("absence-sync", j => j.Run(CancellationToken.None), "0 */2 * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<AbsenceRetentionJob>("absence-retention", j => j.Run(CancellationToken.None), "50 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
+        // Табель понаднормових (порт IOvertimeSource) і його ретенція: щодня о 01:20, до нічної побудови знімків HR-метрик.
+        jobs.AddOrUpdate<OvertimeJob>("overtime", j => j.Run(CancellationToken.None), "20 1 * * *", new RecurringJobOptions { TimeZone = kyiv });
         // Запити керівника до HR: синхронізація з Processes кожні 5 хвилин, щоденні задачі о 07:00 за Києвом; повтор запусків BPMS кожні 5 хвилин.
         jobs.AddOrUpdate<HrRequestSyncJob>("hr-requests-sync", j => j.Run(CancellationToken.None), "*/5 * * * *");
         jobs.AddOrUpdate<HrRequestDailyJob>("hr-requests-daily", j => j.Run(CancellationToken.None), "0 7 * * *", new RecurringJobOptions { TimeZone = kyiv });

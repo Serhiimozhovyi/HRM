@@ -224,6 +224,39 @@ public class DevelopmentRulesTests(HrmFixture fixture) : DevelopmentHarness(fixt
     }
 
     [Fact]
+    public async Task Mentor_of_a_newcomer_gets_the_course_of_the_rule_once_per_case()
+    {
+        await using var w = await NewWorld();
+        var course = await NewCourse(w.Admin, "Вигаданий курс наставника новачка");
+        var mentor = await NewEmployee(w);
+        var newcomer = await NewEmployee(w);
+        var (user, _) = await Account(mentor);
+        var id = Guid.CreateVersion7();
+        try
+        {
+            var rule = await NewRule(w.Admin, "newcomer_mentor", course, [w.Dept.Id]);
+            await RunTriggers();
+            (await Events(mentor.Person.Id, "newcomer_mentor")).ShouldBe(0);
+            await fx.Exec($"""
+                insert into onboard.onboarding_case (id, source, person_id, newcomer_name, department_id, department_name, position_name, template_id, status, paper_mode, position_check, welcome_version, decision_reminded_days, created_at, mentor_user_id)
+                values ('{id}', 'manual', '{newcomer.Person.Id}', 'Вигаданий Новачок', '{w.Dept.Id}', 'Підрозділ', 'Посада', (select id from onboard.checklist_template where is_default and process = 'onboarding' limit 1), 'probation', false, false, 0, '', now(), '{user.Id}');
+                """);
+            await RunTriggers();
+            await RunTriggers();
+            await Sync();
+            await Sync();
+            (await Events(mentor.Person.Id, "newcomer_mentor")).ShouldBe(1, "повторний прохід події не дублює");
+            (await RuleAssignments(mentor.Person.Id, rule)).ShouldBe(1);
+            (await RuleAssignments(newcomer.Person.Id, rule)).ShouldBe(0);
+        }
+        finally
+        {
+            await fx.Exec($"update onboard.onboarding_case set status = 'cancelled' where id = '{id}'");
+            await Cleanup();
+        }
+    }
+
+    [Fact]
     public async Task Transfer_creates_one_event_and_one_assignment_and_reruns_do_not_duplicate()
     {
         await using var w = await NewWorld();

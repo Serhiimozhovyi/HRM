@@ -544,7 +544,7 @@ internal sealed class NewcomerContactDirectory(OnboardingDbContext db, IFeatureT
         return await db.Cases.AsNoTracking().Where(c => c.Id == caseId)
             .Select(c => new NewcomerContact(c.Id, c.DepartmentId, c.NewcomerName, c.PersonalEmail, c.PositionName, c.DepartmentName,
                 c.NewcomerUserId, c.ManagerUserId, c.MentorUserId,
-                exclusions && db.AutomationExclusions.Any(x => x.CaseId == c.Id && x.ResumedAt == null))).FirstOrDefaultAsync(ct);
+                exclusions && db.AutomationExclusions.Any(x => x.CaseId == c.Id && x.ResumedAt == null)) { PersonId = c.PersonId }).FirstOrDefaultAsync(ct);
     }
 
     public async Task<NewcomerTaskInfo?> GetTask(Guid taskId, CancellationToken ct = default) =>

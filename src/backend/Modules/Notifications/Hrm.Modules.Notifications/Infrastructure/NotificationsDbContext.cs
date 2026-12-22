@@ -11,6 +11,11 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
     public DbSet<InboxItem> InboxItems => Set<InboxItem>();
     public DbSet<EmailOutboxItem> EmailOutbox => Set<EmailOutboxItem>();
 
+    public DbSet<TelegramLink> TelegramLinks => Set<TelegramLink>();
+    public DbSet<TelegramCode> TelegramCodes => Set<TelegramCode>();
+    public DbSet<TelegramOutboxItem> TelegramOutbox => Set<TelegramOutboxItem>();
+    public DbSet<TelegramStubMessage> TelegramStubMessages => Set<TelegramStubMessage>();
+
     /// <summary>
     /// Повідомлення й листи <c>care.*</c> (психологічна служба) не пишуться в <c>audit.change_log</c>: одержувач, код шаблону, посилання
     /// й ключ дедуплікації там читали б hr_admin/it_admin (<c>audit.read.all</c>), і зберігались би вони без строку. Самі рядки
@@ -20,6 +25,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
     {
         InboxItem i => !IsPrivate(i.TemplateCode),
         EmailOutboxItem e => !IsPrivate(e.TemplateCode),
+        TelegramStubMessage => false,
         _ => true
     };
 
@@ -59,6 +65,42 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
             b.HasIndex(x => x.DedupeKey);
             b.HasIndex(x => new { x.ToEmail, x.DedupeKey }).IsUnique();
             b.HasIndex(x => new { x.Status, x.NextAttemptAt });
+        });
+        modelBuilder.Entity<TelegramLink>(b =>
+        {
+            b.ToTable("telegram_link", t => t.HasCheckConstraint("ck_telegram_link_subject", "(user_id is null) <> (person_id is null)"));
+            b.Property(x => x.ChatId).HasMaxLength(64);
+            b.Property(x => x.ConsentVersion).HasMaxLength(16);
+            b.HasIndex(x => x.UserId).IsUnique();
+            b.HasIndex(x => x.PersonId).IsUnique();
+            b.HasIndex(x => x.ChatId).IsUnique();
+        });
+        modelBuilder.Entity<TelegramCode>(b =>
+        {
+            b.ToTable("telegram_code", t => t.HasCheckConstraint("ck_telegram_code_subject", "(user_id is null) <> (person_id is null)"));
+            b.Property(x => x.CodeHash).HasMaxLength(64);
+            b.HasIndex(x => x.CodeHash).IsUnique();
+            b.HasIndex(x => x.UserId);
+            b.HasIndex(x => x.PersonId);
+        });
+        modelBuilder.Entity<TelegramOutboxItem>(b =>
+        {
+            b.ToTable("telegram_outbox");
+            b.Property(x => x.Target).HasMaxLength(64);
+            b.Property(x => x.TemplateCode).HasMaxLength(100);
+            b.Property(x => x.DedupeKey).HasMaxLength(200);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.LastError).HasMaxLength(64);
+            b.Property(x => x.ExternalUrl).HasMaxLength(300);
+            b.HasIndex(x => new { x.Target, x.DedupeKey }).IsUnique();
+            b.HasIndex(x => new { x.Status, x.NextAttemptAt });
+            b.HasIndex(x => x.PublicationId).HasFilter("publication_id is not null");
+        });
+        modelBuilder.Entity<TelegramStubMessage>(b =>
+        {
+            b.ToTable("telegram_stub_message");
+            b.Property(x => x.ChatId).HasMaxLength(64);
+            b.HasIndex(x => x.Id).HasFilter("inbound and handled_at is null");
         });
     }
 }

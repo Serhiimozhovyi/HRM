@@ -1,30 +1,30 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { HrEventsService, HrRequestsService, OrgService } from 'api';
+import { HrEventsService, OrgService } from 'api';
 import { of, throwError } from 'rxjs';
 import { hrEventCard } from '../../../testing/hr-event-fixtures';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { EventCreate } from './event-create';
 
 const problem = (status: number, code: string) => throwError(() => new HttpErrorResponse({ status, error: { code } }));
-const person = { personId: 'p1', employmentId: 'em1', fullName: 'Працівник Коваль О.', positionName: 'Комірник', departmentId: 'd1', departmentName: 'Склад 2' };
+const person = { personId: 'p1', employmentId: 'em1', fullName: 'Працівник Коваль О.', positionName: 'Комірник', departmentName: 'Склад 2' };
 
 describe('EventCreate (ручна подія)', () => {
-  const events = { createHrEvent: vi.fn() };
-  const people = { listHrRequestPeople: vi.fn() };
+  const events = { createHrEvent: vi.fn(), searchHrEventPeople: vi.fn(), listHrEventDepartments: vi.fn() };
   const org = { listDepartments: vi.fn(), listStaffingUnits: vi.fn() };
 
   function setup() {
     TestBed.resetTestingModule();
     events.createHrEvent.mockReset();
-    people.listHrRequestPeople.mockReset().mockReturnValue(of({ items: [person], nextCursor: null }));
+    events.searchHrEventPeople.mockReset().mockReturnValue(of([person]));
+    events.listHrEventDepartments.mockReset().mockReturnValue(of([]));
     org.listDepartments.mockReset().mockReturnValue(of([{ id: 'd2', name: 'Відділ А', parentId: null, headName: null, path: 'Відділ А' }]));
     org.listStaffingUnits.mockReset().mockReturnValue(of([]));
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]), provideTestI18n(), provideFakeAuth(['hradmin.hr-event.handle']),
-        { provide: HrEventsService, useValue: events }, { provide: HrRequestsService, useValue: people }, { provide: OrgService, useValue: org },
+        { provide: HrEventsService, useValue: events }, { provide: OrgService, useValue: org },
       ],
     });
     const fixture = TestBed.createComponent(EventCreate);
@@ -126,14 +126,15 @@ describe('EventCreate (ручна подія)', () => {
     expect(q(el, '[data-test="person-change"]')?.hasAttribute('aria-invalid')).toBe(false);
   });
 
-  it('прийом: цільовий підрозділ обов\'язковий, трудові відносини не потрібні; пошук недоступний (403) — введення ідентифікатора', async () => {
+  it('прийом: цільовий підрозділ обов\'язковий, трудові відносини не потрібні; нікого не знайдено — можна вказати ідентифікатор', async () => {
     const { fixture, el } = setup();
-    people.listHrRequestPeople.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
+    events.searchHrEventPeople.mockReturnValue(of([]));
     await fixture.whenStable();
     set(el, '[data-test="person-search"]', 'Коваль');
     await new Promise((r) => setTimeout(r, 300));
     await fixture.whenStable();
-    expect(q(el, '[data-test="search-denied"]')).not.toBeNull();
+    (q(el, '[data-test="manual-on"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
     set(el, '[data-test="person-id"]', 'p9');
     set(el, '[data-test="create-date"] input', '2026-12-23');
     events.createHrEvent.mockReturnValue(of(hrEventCard()));
@@ -145,5 +146,20 @@ describe('EventCreate (ручна подія)', () => {
     (q(el, '[data-test="create-submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     expect(events.createHrEvent.mock.calls[0][0].body).toMatchObject({ kind: 'hire', personId: 'p9', employmentId: null, targetDepartmentId: 'd2' });
+  });
+
+  it('без права на загальний довідник цільовий підрозділ обирають зі своєї області (шлях); збій пошуку — пояснення', async () => {
+    setup().fixture.destroy();
+    org.listDepartments.mockReturnValue(problem(403, 'forbidden'));
+    events.listHrEventDepartments.mockReturnValue(of([{ id: 'd7', name: 'Склад', path: 'Агро / Склад' }]));
+    events.searchHrEventPeople.mockReturnValue(problem(500, 'x'));
+    const f = TestBed.createComponent(EventCreate);
+    await f.whenStable();
+    const root = f.nativeElement as HTMLElement;
+    expect(q(root, '[data-test="create-target"]')?.textContent).toContain('Агро / Склад');
+    set(root, '[data-test="person-search"]', 'Коваль');
+    await new Promise((r) => setTimeout(r, 300));
+    await f.whenStable();
+    expect(q(root, '[data-test="search-failed"]')).not.toBeNull();
   });
 });

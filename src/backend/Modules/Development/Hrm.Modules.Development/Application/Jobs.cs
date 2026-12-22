@@ -3,6 +3,7 @@ using Hrm.Modules.Development.Contracts;
 using Hrm.Modules.Development.Domain;
 using Hrm.Modules.Development.Infrastructure;
 using Hrm.Modules.HrAdmin.Contracts;
+using Hrm.Platform.Messaging;
 using Hrm.Platform.Features;
 using Hrm.Platform.Persistence;
 using Hrm.Platform.Work;
@@ -189,13 +190,13 @@ internal sealed class DevelopmentJobs(
         var tree = new SubtreeCache();
         var done = 0;
         var after = Guid.Empty;
-        var hire = LearningTriggers.Hire;
+        var guarded = LearningTriggers.Guarded.ToList();
         while (true)
         {
             var ids = await db.TriggerEvents.AsNoTracking().Where(e => e.ProcessedAt == null && e.Id.CompareTo(after) > 0)
                 .Join(db.TriggerRuns, e => e.RunId, r => r.Id, (e, r) => new { e.Id, e.Trigger, r.Status, r.FinishedAt })
                 .Where(x => x.FinishedAt != null && (x.Status == TriggerRunStatuses.Finished || x.Status == TriggerRunStatuses.Confirmed
-                                                     || (x.Trigger == hire && x.Status != TriggerRunStatuses.Running)))
+                                                     || (!guarded.Contains(x.Trigger) && x.Status != TriggerRunStatuses.Running)))
                 .OrderBy(x => x.Id).Select(x => x.Id).Take(Batch).ToListAsync(ct);
             foreach (var id in ids)
             {
@@ -398,7 +399,7 @@ internal sealed class DevelopmentJobs(
 /// <summary>Обробка одного елемента джобою (власний scope = власний <see cref="DevelopmentDbContext"/>).</summary>
 internal sealed class DevelopmentWorker(
     DevelopmentDbContext db, LearningPeople people, IAccessDirectory access, IFeatureToggles toggles, ISettings settings, IHrTrainingRequests hr, ILmsGateway gateway,
-    ProgramProgress progress, AssessmentCloser assessments, IEnumerable<IAutomationExclusions> exclusions, TimeProvider time, ILogger<DevelopmentWorker> logger)
+    ProgramProgress progress, AssessmentCloser assessments, IEnumerable<IAutomationExclusions> exclusions, IMessengerReach messenger, TimeProvider time, ILogger<DevelopmentWorker> logger)
 {
     public async Task<bool> Reconcile(Guid personId, CancellationToken ct)
     {
@@ -443,7 +444,7 @@ internal sealed class DevelopmentWorker(
         var done = steps.ToHashSet();
         var remindersOn = await toggles.IsEnabled(DevelopmentFeatureKeys.Reminders, ct);
         var now = time.GetUtcNow();
-        var status = a.UserId is null ? ReminderStatuses.SkippedNoUser : !remindersOn ? ReminderStatuses.SkippedToggle
+        var status = a.UserId is null && (await messenger.LinkedPersons([a.PersonId], ct)).Count == 0 ? ReminderStatuses.SkippedNoUser : !remindersOn ? ReminderStatuses.SkippedToggle
             : await exclusions.Covers(a.PersonId, ct) ? ReminderStatuses.SkippedExcluded : ReminderStatuses.Sent;
         var any = false;
 

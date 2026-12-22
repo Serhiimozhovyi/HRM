@@ -26,6 +26,8 @@ export class OnboardingFeatures {
   readonly moduleOn = computed(() => this.module() !== false);
   readonly probationOn = computed(() => this.moduleOn() && (this.reference()?.probationEnabled ?? true));
   readonly cabinetOn = computed(() => this.moduleOn() && (this.cabinet() ?? this.reference()?.cabinetEnabled ?? true));
+  /** Пропозиції керівників до планів адаптації (Q-370). */
+  readonly proposalsOn = computed(() => this.moduleOn() && (this.reference()?.templateProposals ?? false));
   readonly welcomeAutoSend = computed(() => this.reference()?.welcomeAutoSend ?? false);
 
   private pending: Promise<void> | null = null;

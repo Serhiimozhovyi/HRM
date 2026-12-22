@@ -62,7 +62,7 @@ public sealed class ReportsModule : ModuleBase
             Permission: SettingDefinition.HrPolicyPermission),
         new(ReportsSettingKeys.EarlyLeaveDaysLong, "HR-метрики: рання плинність, довше вікно — вибуття не пізніше скількох днів від прийому", SettingValueType.Int, "183", 1, 365,
             Permission: SettingDefinition.HrPolicyPermission),
-        new(ReportsSettingKeys.MilitaryQuotaPct, "HR-метрики: квота бронювання, % військовозобов'язаних", SettingValueType.Int, "50", 1, 100,
+        new(ReportsSettingKeys.MilitaryQuotaPct, "HR-метрики: квота бронювання, % військовозобов'язаних (для підприємств без своєї квоти)", SettingValueType.Int, "50", 1, 100,
             Permission: SettingDefinition.HrPolicyPermission),
         new(ReportsSettingKeys.LongAbsenceDays, "HR-метрики: довга відсутність — від скількох днів", SettingValueType.Int, "30", 1, 365,
             Permission: SettingDefinition.HrPolicyPermission),
@@ -96,6 +96,7 @@ public sealed class ReportsModule : ModuleBase
         services.AddScoped<SnapshotBuilder>();
         services.AddScoped<MetricSql>();
         services.AddScoped<MetricService>();
+        services.AddScoped<MilitaryQuotaService>();
         services.AddScoped<IDepartmentTrendReader, DepartmentTrendReader>();
         services.AddScoped<IReportsJobs, ReportsJobs>();
         services.AddScoped<AlertEvaluator>();

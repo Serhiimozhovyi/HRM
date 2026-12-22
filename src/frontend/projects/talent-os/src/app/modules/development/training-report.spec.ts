@@ -29,7 +29,7 @@ describe('Дашборд навчання', () => {
     events: { planned: 1, inProgress: 0, done: 2, cancelled: 1, rescheduled: 1, briefings: 1 },
     byEnterprise: [{ name: 'Вигадане', stat, need: 3, needDone: 2, percent: 66 }], byCluster: [{ name: null, stat, need: 3, needDone: 2, percent: 66 }],
     byFunction: [], byCategory: [], byCourse: [], partial: true,
-    options: { enterprises: [{ id: 'e1', name: 'Вигадане' }], functions: ['production'], categories: [], courses: [] },
+    options: { enterprises: [{ id: 'e1', name: 'Вигадане' }], functions: [{ value: 'production', label: 'Виробництво' }], categories: [], courses: [] },
   };
 
   it('показує людей і участі окремо, невизначений кластер і позначку неповної області', async () => {

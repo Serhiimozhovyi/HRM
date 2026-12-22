@@ -43,10 +43,10 @@ const select = (el: HTMLElement, sel: string, value: string) => {
 };
 
 describe('Кандидати: стан списку', () => {
-  const cand = (id: string) => ({ id, fullName: `Кандидат ${id}`, email: `${id}@x.test`, phones: ['+380000000000'], city: 'Київ', sourceCode: 'site', createdAt: '2026-12-01T08:00:00Z' });
+  const cand = (id: string) => ({ id, fullName: `Кандидат ${id}`, email: `${id}@x.test`, phones: ['+380000000000'], city: 'Київ', source: 'site', reserveSince: null, reserveDays: null, createdAt: '2026-12-01T08:00:00Z' });
   function setup() {
-    const list = vi.fn((p: { cursor?: string }) => (p.cursor ? page([cand('k2')]) : page([cand('k1')], 'c2')));
-    TestBed.configureTestingModule({ providers: base(provideRouter(listRoutes('candidates', CandidateList)), provideFakeAuth(['recruiting.candidate.read']), { provide: RecruitingService, useValue: new Proxy({ listCandidates: list }, { get: (t, k) => (t as Record<string | symbol, unknown>)[k] ?? (() => NEVER) }) }) });
+    const list = vi.fn((p: { body: { cursor: string | null } }) => (p.body.cursor ? page([cand('k2')]) : page([cand('k1')], 'c2')));
+    TestBed.configureTestingModule({ providers: base(provideRouter(listRoutes('candidates', CandidateList)), provideFakeAuth(['recruiting.candidate.read']), { provide: RecruitingService, useValue: new Proxy({ searchCandidates: list }, { get: (t, k) => (t as Record<string | symbol, unknown>)[k] ?? (() => NEVER) }) }) });
     return list;
   }
 
@@ -54,8 +54,8 @@ describe('Кандидати: стан списку', () => {
     const list = setup();
     TestBed.inject(ListMemory).setText('candidates', 'q', 'Іван');
     const h = await openList('/candidates?pg=2', CandidateList);
-    expect(list).toHaveBeenNthCalledWith(1, expect.objectContaining({ search: 'Іван', cursor: undefined }));
-    expect(list).toHaveBeenNthCalledWith(2, expect.objectContaining({ search: 'Іван', cursor: 'c2' }));
+    expect(list).toHaveBeenNthCalledWith(1, { body: expect.objectContaining({ q: 'Іван', cursor: null }) });
+    expect(list).toHaveBeenNthCalledWith(2, { body: expect.objectContaining({ q: 'Іван', cursor: 'c2' }) });
     expect((h.el.querySelector('[data-test="search"]') as HTMLInputElement).value).toBe('Іван');
     expect(h.el.querySelectorAll('tbody tr').length).toBe(2);
   });
@@ -91,7 +91,7 @@ describe('Кандидати: стан списку', () => {
       .mockReturnValueOnce(page([]))
       .mockReturnValueOnce(first)
       .mockReturnValueOnce(page([cand('new')]));
-    TestBed.configureTestingModule({ providers: base(provideRouter(listRoutes('candidates', CandidateList)), provideFakeAuth(['recruiting.candidate.read']), { provide: RecruitingService, useValue: { listCandidates: list } }) });
+    TestBed.configureTestingModule({ providers: base(provideRouter(listRoutes('candidates', CandidateList)), provideFakeAuth(['recruiting.candidate.read']), { provide: RecruitingService, useValue: { searchCandidates: list, listCandidateViews: () => NEVER } }) });
     const h = await openList('/candidates', CandidateList);
     const search = (v: string) => {
       const input = h.el.querySelector('[data-test="search"]') as HTMLInputElement;
@@ -103,7 +103,7 @@ describe('Кандидати: стан списку', () => {
     await h.harness.fixture.whenStable();
     first.next({ items: [cand('old')], nextCursor: null }); // запізніла відповідь
     await h.harness.fixture.whenStable();
-    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'нов' }));
+    expect(list).toHaveBeenLastCalledWith({ body: expect.objectContaining({ q: 'нов' }) });
     expect(h.el.querySelector('[data-row="new"]')).not.toBeNull();
     expect(h.el.querySelector('[data-row="old"]')).toBeNull();
   });

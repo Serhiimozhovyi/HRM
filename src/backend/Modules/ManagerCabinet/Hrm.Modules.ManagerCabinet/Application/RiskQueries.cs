@@ -29,6 +29,9 @@ public sealed record RisksDto(
 public static class RiskNotes
 {
     public const string OvertimeMissing = "overtime_missing";
+
+    /// <summary>За який місяць табель; значення — РРРРММ.</summary>
+    public const string OvertimeMonth = "overtime_month";
     public const string MetricsUnavailable = "metrics_unavailable";
     public const string MetricsMissing = "metrics_missing";
     public const string HistoryShort = "history_short";
@@ -48,7 +51,7 @@ public sealed record GetRisksQuery(Guid? DepartmentId) : IQuery<RisksDto>;
 /// приховане в одному не обчислюється з інших. Імен і id людей у відповіді немає.
 /// </summary>
 internal sealed class GetRisksHandler(
-    CabinetAreaResolver resolver, CabinetSections sections, IOrgOverview org, IAbsenceOverview absences, IDepartmentTrendReader trends, ISettings settings,
+    CabinetAreaResolver resolver, CabinetSections sections, IOrgOverview org, IAbsenceOverview absences, IOvertimeFacts overtime, IDepartmentTrendReader trends, ISettings settings,
     TimeProvider time) : IQueryHandler<GetRisksQuery, RisksDto>
 {
     private const int MaxDepartments = 300;
@@ -61,11 +64,12 @@ internal sealed class GetRisksHandler(
         var t = await Thresholds(ct);
         if (!area.Configured) return new RisksDto(today, null, false, ManagerCabinetSettings.EmptyScopeMessage, t, OldVacancyDays, [], [], 0, false);
 
-        var notes = new List<RiskNoteDto> { new(RiskNotes.OvertimeMissing, null) };
+        var notes = new List<RiskNoteDto>();
         var staffing = (await org.GetStaffing(area.Selected, today, ct)).ToLookup(r => r.DepartmentId);
         var (trend, byTrend) = await Trends(area, t, notes, ct);
         if (trend is not null) t = t with { StaffingMinPercent = trend.StaffingMinPct };
         var strain = await Strain(area, today, t, notes, ct);
+        var hours = await Overtime(area, today, t, notes, ct);
         var vacancies = await sections.Vacancies(area, false, false, ct);
         var openVacancies = vacancies?.Items.ToLookup(v => v.DepartmentId);
 
@@ -77,10 +81,11 @@ internal sealed class GetRisksHandler(
             var filled = staffing[node.Id].Sum(r => r.FilledFte);
             var d = byTrend.GetValueOrDefault(node.Id);
             var s = strain.GetValueOrDefault(node.Id);
+            var o = hours.GetValueOrDefault(node.Id);
             // Вузол без власних ставок і людей (лише підпорядковані) ризиків не має: його підрозділи — окремі рядки.
             if (planned <= 0 && s is null && d is null && !staffing[node.Id].Any()) continue;
             var facts = new RiskFacts(d is null ? null : d.AverageHeadcount, d?.Exits ?? 0, d?.ExitsRecent ?? 0, d?.StaffingMonths ?? 0, d?.MonthsBelow ?? 0, d?.Streak ?? 0,
-                planned, filled, s?.People, s?.FrequentSick ?? 0, s?.BalanceKnown ?? 0, s?.BalanceAbove ?? 0);
+                planned, filled, s?.People, s?.FrequentSick ?? 0, s?.BalanceKnown ?? 0, s?.BalanceAbove ?? 0, o?.People, o?.Above ?? 0);
             var visible = vacancies is not null && vacancies.Source.Ids.Contains(node.Id);
             var open = visible ? openVacancies![node.Id].ToList() : null;
             rows.Add(new DepartmentRisksDto(node.Id, node.Name, node.ParentId is { } p ? names.GetValueOrDefault(p) : null, planned, filled,
@@ -136,6 +141,22 @@ internal sealed class GetRisksHandler(
         return rows.ToDictionary(r => r.DepartmentId);
     }
 
+    /// <summary>Понаднормові з табеля — та сама область, що й у відсутностей (<c>manager.absence.read</c>); тогл перевіряє Org.</summary>
+    private async Task<IReadOnlyDictionary<Guid, DepartmentOvertime>> Overtime(
+        CabinetArea area, DateOnly today, RiskThresholdsDto t, List<RiskNoteDto> notes, CancellationToken ct)
+    {
+        var source = await resolver.Source(area, CabinetSections.AbsencePermission, ct);
+        var data = source.Ids.Count == 0 ? null : await overtime.GetOverview(source.Ids, t.OvertimeHours, today, ct);
+        if (data is null)
+        {
+            notes.Add(new(RiskNotes.OvertimeMissing, null));
+            return new Dictionary<Guid, DepartmentOvertime>();
+        }
+        // Число примітки — місяць табеля як РРРРММ.
+        notes.Add(new(RiskNotes.OvertimeMonth, data.Month.Year * 100 + data.Month.Month));
+        return data.Items.ToDictionary(i => i.DepartmentId);
+    }
+
     private async Task<RiskThresholdsDto> Thresholds(CancellationToken ct)
     {
         async Task<int> Read(string key, int fallback, int min, int max) => CabinetMetrics.InRange(await settings.Get(key, fallback, ct), min, max, fallback);
@@ -152,7 +173,9 @@ internal sealed class GetRisksHandler(
             await Read(RiskSettings.SickPct, RiskSettings.DefaultSickPct, 1, 100),
             await Read(RiskSettings.VacantPct, RiskSettings.DefaultVacantPct, 1, 100),
             await Read(RiskSettings.BurnoutMinSignals, RiskSettings.DefaultBurnoutMinSignals, 1, 3),
-            await AnalyticsSettings.ReadMinGroup(settings, ct));
+            await AnalyticsSettings.ReadMinGroup(settings, ct),
+            await Read(RiskSettings.OvertimeHours, RiskSettings.DefaultOvertimeHours, 1, 300),
+            await Read(RiskSettings.OvertimePct, RiskSettings.DefaultOvertimePct, 1, 100));
     }
 }
 
@@ -176,6 +199,10 @@ public static class RiskSettings
     public const int DefaultSickPct = 20;
     public const string VacantPct = "manager-cabinet.risk.vacant-pct";
     public const int DefaultVacantPct = 20;
+    public const string OvertimeHours = "manager-cabinet.risk.overtime-hours";
+    public const int DefaultOvertimeHours = 20;
+    public const string OvertimePct = "manager-cabinet.risk.overtime-people-pct";
+    public const int DefaultOvertimePct = 20;
     public const string BurnoutMinSignals = "manager-cabinet.risk.burnout-min-signals";
     public const int DefaultBurnoutMinSignals = 2;
 
@@ -190,7 +217,9 @@ public static class RiskSettings
         Int(SickLeaves, "HR-ризики: скільки лікарняних за рік вважати частими", DefaultSickLeaves, 1, 50),
         Int(SickPct, "HR-ризики: частка працівників із частими лікарняними, від якої є ознака вигорання, %", DefaultSickPct, 1, 100),
         Int(VacantPct, "HR-ризики: частка незаповнених ставок, від якої є ознака вигорання, %", DefaultVacantPct, 1, 100),
-        Int(BurnoutMinSignals, "HR-ризики: скільки ознак одночасно означають ризик вигорання (з трьох)", DefaultBurnoutMinSignals, 1, 3)
+        Int(OvertimeHours, "HR-ризики: скільки годин понад норму на місяць вважати багатьма (припущення)", DefaultOvertimeHours, 1, 300),
+        Int(OvertimePct, "HR-ризики: частка працівників із багатьма годинами понад норму, від якої є ознака вигорання, % (припущення)", DefaultOvertimePct, 1, 100),
+        Int(BurnoutMinSignals, "HR-ризики: скільки ознак одночасно означають ризик вигорання (з чотирьох)", DefaultBurnoutMinSignals, 1, 3)
     ];
 
     private static Hrm.Platform.Modules.SettingDefinition Int(string key, string title, int value, int min, int max) =>

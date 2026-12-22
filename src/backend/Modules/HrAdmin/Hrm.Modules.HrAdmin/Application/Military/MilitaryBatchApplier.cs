@@ -28,7 +28,8 @@ internal sealed class MilitaryBatchApplier(
     private static readonly string[] Fields =
     [
         MilitaryFields.RegistrationStatus, MilitaryFields.ServiceStatus, MilitaryFields.Reserved, MilitaryFields.ReservedFrom, MilitaryFields.ReservedUntil,
-        MilitaryFields.MobilizedOn, MilitaryFields.DemobilizedOn, MilitaryFields.Tcc, MilitaryFields.ReservationRef
+        MilitaryFields.MobilizedOn, MilitaryFields.DemobilizedOn, MilitaryFields.Tcc, MilitaryFields.ReservationRef,
+        MilitaryFields.Deferred, MilitaryFields.DeferredUntil
     ];
 
     public async Task<MilitaryImportReport> Apply(string adapter, string source, MilitaryBatch batch, MilitaryApplyOptions options, CancellationToken ct)
@@ -91,8 +92,9 @@ internal sealed class MilitaryBatchApplier(
             var existing = (await db.MilitaryRecords.Where(r => r.Source == source).ToListAsync(ct)).ToDictionary(r => r.ExtRef, StringComparer.Ordinal);
             int created = 0, updated = 0, unchanged = 0, restored = 0, detailsChanged = 0, tasks = 0;
             var inBatch = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var (row, personId) in valid)
+            foreach (var (given, personId) in valid)
             {
+                var row = given;
                 inBatch.Add(row.ExtRef);
                 var department = placements.TryGetValue(personId, out var pl) ? pl.DepartmentId : null;
                 if (!existing.TryGetValue(row.ExtRef, out var record))
@@ -100,6 +102,7 @@ internal sealed class MilitaryBatchApplier(
                     record = new MilitaryRecord(Guid.CreateVersion7(), source, row.ExtRef, importId);
                     record.Set(personId, department, row.RegistrationStatus, row.ServiceStatus, row.Reserved, row.ReservedFrom, row.ReservedUntil, row.MobilizedOn,
                         row.DemobilizedOn, crypto.ProtectField(record.Id, MilitaryFields.Tcc, row.Tcc), crypto.ProtectField(record.Id, MilitaryFields.ReservationRef, row.ReservationRef), importId);
+                    record.SetDeferral(row.Deferred == true, row.DeferredUntil);
                     db.MilitaryRecords.Add(record);
                     existing[row.ExtRef] = record;
                     created++;
@@ -113,6 +116,8 @@ internal sealed class MilitaryBatchApplier(
                     continue;
                 }
 
+                // Файл без колонок відстрочки її не стирає.
+                if (row.Deferred is null) row = row with { Deferred = record.Deferred, DeferredUntil = record.DeferredUntil };
                 var was = Snapshot(record);
                 var changed = Fields.Where(f => was[f] != Value(row, f)).ToList();
                 var wasRemoved = !record.IsLive;
@@ -130,6 +135,7 @@ internal sealed class MilitaryBatchApplier(
                 var wasService = record.ServiceStatus;
                 record.Set(personId, department, row.RegistrationStatus, row.ServiceStatus, row.Reserved, row.ReservedFrom, row.ReservedUntil, row.MobilizedOn,
                     row.DemobilizedOn, tccCipher, refCipher, importId);
+                record.SetDeferral(row.Deferred == true, row.DeferredUntil);
                 if (wasRemoved)
                 {
                     record.Restore();
@@ -143,6 +149,7 @@ internal sealed class MilitaryBatchApplier(
                         : changed.Contains(MilitaryFields.ServiceStatus) && row.ServiceStatus == ServiceStatuses.Demobilized ? MilitaryChangeKinds.Demobilized
                         : changed.Contains(MilitaryFields.RegistrationStatus) ? MilitaryChangeKinds.StatusChanged
                         : changed.Any(f => f is MilitaryFields.Reserved or MilitaryFields.ReservedFrom or MilitaryFields.ReservedUntil or MilitaryFields.ReservationRef) ? MilitaryChangeKinds.ReservationChanged
+                        : changed.Any(f => f is MilitaryFields.Deferred or MilitaryFields.DeferredUntil) ? MilitaryChangeKinds.DeferralChanged
                         : MilitaryChangeKinds.Updated;
                     AddChange(record.Id, importId, kind, values, startedAt);
                     if (changed.Any(f => f is MilitaryFields.Tcc or MilitaryFields.ReservationRef or MilitaryFields.RegistrationStatus)) detailsChanged++;
@@ -211,6 +218,8 @@ internal sealed class MilitaryBatchApplier(
         [MilitaryFields.ReservedUntil] = Date(r.ReservedUntil),
         [MilitaryFields.MobilizedOn] = Date(r.MobilizedOn),
         [MilitaryFields.DemobilizedOn] = Date(r.DemobilizedOn),
+        [MilitaryFields.Deferred] = r.Deferred ? "true" : "false",
+        [MilitaryFields.DeferredUntil] = Date(r.DeferredUntil),
         [MilitaryFields.Tcc] = crypto.UnprotectField(r.Id, MilitaryFields.Tcc, r.Tcc),
         [MilitaryFields.ReservationRef] = crypto.UnprotectField(r.Id, MilitaryFields.ReservationRef, r.ReservationRef)
     };
@@ -226,6 +235,8 @@ internal sealed class MilitaryBatchApplier(
         MilitaryFields.ReservedUntil => Date(row.ReservedUntil),
         MilitaryFields.MobilizedOn => Date(row.MobilizedOn),
         MilitaryFields.DemobilizedOn => Date(row.DemobilizedOn),
+        MilitaryFields.Deferred => row.Deferred == true ? "true" : "false",
+        MilitaryFields.DeferredUntil => Date(row.DeferredUntil),
         MilitaryFields.Tcc => (row.Tcc ?? "").Trim(),
         MilitaryFields.ReservationRef => (row.ReservationRef ?? "").Trim(),
         _ => ""

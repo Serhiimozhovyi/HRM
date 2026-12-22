@@ -10,6 +10,7 @@ public static class ControlTaskKinds
 {
     public const string DeadlinePrefix = "deadline.";
     public const string Reservation = "military.reservation";
+    public const string Deferral = "military.deferral";
     public const string MilitaryMobilized = "military.mobilized";
     public const string MilitaryDemobilized = "military.demobilized";
     public const string MilitaryReservationRemoved = "military.reservation-removed";
@@ -29,6 +30,7 @@ public static class ControlTaskKinds
         MilitaryNewHire => "Новий працівник: перевірити облік",
         MilitaryDismissed => "Звільнення: перевірити облік",
         Reservation => "Строк бронювання",
+        Deferral => "Строк відстрочки",
         _ when kind.StartsWith(DeadlinePrefix, StringComparison.Ordinal) => DeadlineKinds.Name(kind[DeadlinePrefix.Length..]),
         _ when DataRules.RuleOf(kind) is { } rule => DataRules.Find(rule)?.Name ?? kind,
         _ => kind

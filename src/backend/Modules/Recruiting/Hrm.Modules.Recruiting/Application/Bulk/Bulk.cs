@@ -1,4 +1,3 @@
-using Hrm.Modules.Access.Contracts;
 using System.Data;
 using FluentValidation;
 using FluentValidation.Results;
@@ -60,6 +59,8 @@ public static class BulkRequestRules
                     Fail("params.reserveMode", $"Вкажіть режим резерву: {string.Join(" або ", ReserveModes.All)}.");
                 break;
         }
+        if (request.Action == BulkActions.LeaveReserve && p?.Comment is { Length: > ReserveEntry.ReasonMax })
+            Fail("params.comment", $"Причина не може бути довшою за {ReserveEntry.ReasonMax} символів.");
         if (p?.Comment is { Length: > 2000 }) Fail("params.comment", "Коментар не може бути довшим за 2000 символів.");
         if (p?.RejectReason is { Length: > 1000 }) Fail("params.rejectReason", "Причина не може бути довшою за 1000 символів.");
         return errors;
@@ -90,8 +91,7 @@ internal sealed class RunCandidateBulkHandler(
         var required = request.Action switch
         {
             BulkActions.MoveStage => [RecruitingPermissions.ApplicationMove],
-            BulkActions.MoveToReserve when parameters.ReserveMode == ReserveModes.CloseApplications =>
-                [RecruitingPermissions.CandidateWrite, RecruitingPermissions.ApplicationMove],
+            BulkActions.MoveToReserve => CandidateReserve.Permissions(parameters.ReserveMode),
             _ => new[] { RecruitingPermissions.CandidateWrite }
         };
         if (user.UserId is not { } me || required.Any(p => !user.Has(p))) throw new ForbiddenException();
@@ -188,10 +188,8 @@ internal sealed record BulkTarget(Vacancy? Vacancy, PipelineStage? Stage);
 /// дія; помилка запису стає рядком результату й не зупиняє інші.
 /// </summary>
 internal sealed class BulkRunner(
-    RecruitingDbContext db, IAccessDirectory access, Visibility visibility, ApplicationStarter starter, ApplicationMover mover, ICurrentUser user, TimeProvider time)
+    RecruitingDbContext db, Visibility visibility, ApplicationStarter starter, ApplicationMover mover, CandidateReserve reserve)
 {
-    public const string ReserveReason = "Кандидата переведено в кадровий резерв";
-
     public async Task<BulkTarget> Prepare(string action, BulkParams p, CancellationToken ct)
     {
         switch (action)
@@ -218,6 +216,7 @@ internal sealed class BulkRunner(
             {
                 BulkActions.AddToVacancy => await AddToVacancy(candidateId, p, target, operationId, ct),
                 BulkActions.MoveStage => await MoveStage(candidateId, p, target, operationId, ct),
+                BulkActions.LeaveReserve => await LeaveReserve(candidateId, p, operationId, ct),
                 _ => await MoveToReserve(candidateId, p, operationId, ct)
             };
         }
@@ -271,40 +270,16 @@ internal sealed class BulkRunner(
 
     private async Task<(BulkItemResultDto, string?)> MoveToReserve(Guid candidateId, BulkParams p, Guid operationId, CancellationToken ct)
     {
-        var candidate = await visibility.Candidate(candidateId, RecruitingPermissions.CandidateWrite, ct);
-        if (candidate.MergedIntoId is not null)
-            throw new AppException("candidate_already_merged", "Кандидата об'єднано з іншим записом: оберіть основний запис.", 409);
-        var now = time.GetUtcNow();
-        var close = p.ReserveMode == ReserveModes.CloseApplications;
-
-        // Закриваються лише видимі користувачу активні найми, які він має право рухати; чужі найми кандидата не чіпаємо й не лічимо.
-        var closed = 0;
-        if (close)
-        {
-            var visibleIds = await (await visibility.Applications(RecruitingPermissions.ApplicationMove, ct))
-                .Where(a => a.CandidateId == candidateId && a.Status == ApplicationStatus.Active).Select(a => a.Id).ToListAsync(ct);
-            var applications = await db.Applications.Where(a => visibleIds.Contains(a.Id)).ToListAsync(ct);
-            var vacancies = await db.Vacancies.AsNoTracking().Where(v => applications.Select(a => a.VacancyId).Contains(v.Id))
-                .ToDictionaryAsync(v => v.Id, ct);
-            foreach (var application in applications)
-            {
-                var transition = application.Withdraw(now, user.UserId, ReserveReason, await Context.For(db, access, vacancies[application.VacancyId], false, ct));
-                application.SetBulkOperation(operationId);
-                transition.SetBulkOperation(operationId);
-                db.Transitions.Add(transition);
-                closed++;
-            }
-            await OfferClosing.Cancel(db, visibleIds, now, ct);
-        }
-
-        var entered = candidate.EnterReserve(now);
-        if (entered) db.ReserveEntries.Add(new ReserveEntry(candidateId, ReserveActions.Added, p.ReserveMode, closed, operationId));
-        else if (closed > 0) db.ReserveEntries.Add(new ReserveEntry(candidateId, ReserveActions.ApplicationsClosed, p.ReserveMode, closed, operationId));
-        await db.SaveChangesAsync(ct);
+        var (entered, closed) = await reserve.Enter(candidateId, p.ReserveMode!, operationId, ct);
         return entered
             ? (new BulkItemResultDto(candidateId, true, "ok", closed), null)
             : (new BulkItemResultDto(candidateId, true, "already_in_reserve", closed), "Кандидат уже в резерві.");
     }
+
+    private async Task<(BulkItemResultDto, string?)> LeaveReserve(Guid candidateId, BulkParams p, Guid operationId, CancellationToken ct) =>
+        await reserve.Leave(candidateId, p.Comment, operationId, ct)
+            ? Ok(candidateId)
+            : (new BulkItemResultDto(candidateId, true, "not_in_reserve"), "Кандидата немає в резерві.");
 }
 
 public sealed record GetCandidateBulkOperationQuery(Guid Id) : IQuery<CandidateBulkOperationDto>;

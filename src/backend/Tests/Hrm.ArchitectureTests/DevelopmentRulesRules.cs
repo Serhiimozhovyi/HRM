@@ -35,7 +35,7 @@ public class DevelopmentRulesRules
     [Fact]
     public void Reserve_and_mentor_triggers_only_propose_and_never_assign()
     {
-        LearningTriggers.Supported.ShouldBe(["hire", "transfer", "manager", "reserve", "mentor"]);
+        LearningTriggers.Supported.ShouldBe(["hire", "transfer", "manager", "reserve", "mentor", "newcomer_mentor"]);
         LearningTriggers.Proposed.ShouldBe(["reserve", "mentor"]);
         LearningTriggers.Guarded.Intersect(LearningTriggers.Proposed).ShouldBeEmpty();
         // Рішення не посилається на призначення, а призначення — на рішення: причину-резерв із навчання людини не видно.

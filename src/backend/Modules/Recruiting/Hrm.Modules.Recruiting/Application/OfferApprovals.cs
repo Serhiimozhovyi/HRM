@@ -81,8 +81,11 @@ internal sealed class OfferApprovals(
         return rules.MaxBy(r => path.IndexOf(r.DepartmentId));
     }
 
-    /// <summary>Активні користувачі, які можуть вирішити крок, крім того, хто подав.</summary>
-    public async Task<IReadOnlyList<Guid>> Approvers(string kind, Guid vacancyId, Guid departmentId, Guid? submittedBy, CancellationToken ct)
+    /// <summary>
+    /// Активні користувачі, які можуть вирішити крок, крім того, хто подав. Крок C&amp;B: хто вніс оклад, той його не погоджує, якщо в області є інший
+    /// C&amp;B (Q-340); якщо він єдиний, погоджує сам, а історія це показує (<see cref="OfferStepDto.BySalaryAuthor"/>).
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> Approvers(string kind, Guid vacancyId, Guid departmentId, Guid? submittedBy, Guid? salarySetBy, CancellationToken ct)
     {
         IEnumerable<Guid> ids = (await access.FindUsersByPermission(OfferProcess.PermissionOf(kind), departmentId, ct)).Select(u => u.UserId);
         if (kind == OfferStepKinds.Manager) ids = ids.Intersect(await Managers(vacancyId, ct));
@@ -90,7 +93,8 @@ internal sealed class OfferApprovals(
             ids = ids.Intersect((await access.FindUsersByPermission(OrgPermissionCodes.SalaryRead, departmentId, ct)).Select(u => u.UserId));
         // Без перегляду оферу погоджувач отримав би завдання, якого не може відкрити.
         ids = ids.Intersect((await access.FindUsersByPermission(RecruitingPermissions.OfferRead, departmentId, ct)).Select(u => u.UserId));
-        return ids.Where(id => id != submittedBy).Distinct().ToList();
+        var approvers = ids.Where(id => id != submittedBy).Distinct().ToList();
+        return kind == OfferStepKinds.Salary && approvers.Count > 1 ? approvers.Where(id => id != salarySetBy).ToList() : approvers;
     }
 
     /// <summary>Керівники вакансії: автор заявки на підбір і обліковий запис керівника штатної одиниці (як <see cref="Visibility.ManagesVacancy"/>).</summary>
@@ -106,7 +110,15 @@ internal sealed class OfferApprovals(
         return ids.Distinct().ToList();
     }
 
-    public async Task<bool> CanDecide(string kind, JobApplication application, CancellationToken ct)
+    /// <summary>Оклад вніс поточний користувач, а в області є інший C&amp;B: погоджує той, інший.</summary>
+    public async Task<bool> BlockedAsSalaryAuthor(string kind, Offer offer, Guid vacancyId, CancellationToken ct) =>
+        kind == OfferStepKinds.Salary && user.UserId is { } me && offer.SalarySetBy == me
+        && (await Approvers(kind, vacancyId, offer.DepartmentId, offer.SubmittedBy, me, ct)).Any(id => id != me);
+
+    public async Task<bool> CanDecide(string kind, JobApplication application, Offer offer, CancellationToken ct) =>
+        await HasRight(kind, application, ct) && !await BlockedAsSalaryAuthor(kind, offer, application.VacancyId, ct);
+
+    public async Task<bool> HasRight(string kind, JobApplication application, CancellationToken ct)
     {
         var permission = OfferProcess.PermissionOf(kind);
         if (!user.Has(permission) || !(await scope.DepartmentIds(permission, ct)).Allows(application.DepartmentId)) return false;
@@ -175,7 +187,7 @@ internal sealed class SubmitOfferHandler(RecruitingDbContext db, OfferAccess off
         var steps = offer.Submit(kinds, me, now, KyivCalendar.DateOf(now));
         // Без погоджувача крок завис би назавжди: краще відмовити одразу й сказати, кого бракує.
         foreach (var kind in kinds)
-            if ((await approvals.Approvers(kind, application.VacancyId, application.DepartmentId, me, ct)).Count == 0)
+            if ((await approvals.Approvers(kind, application.VacancyId, application.DepartmentId, me, offer.SalarySetBy, ct)).Count == 0)
                 throw new AppException("offer_no_approver", $"Немає кому погодити офер: {OfferErrors.NoApprover(kind)}.", 409,
                     new Dictionary<string, object?> { ["step"] = kind });
         db.OfferSteps.AddRange(steps);
@@ -211,8 +223,10 @@ internal sealed class DecideOfferHandler(
         var step = await db.OfferSteps.FirstOrDefaultAsync(s => s.Id == command.StepId, ct);
         if (step is null || offer.Status != OfferStatuses.OnApproval || step.OfferId != offer.Id || !step.IsPending)
             throw new AppException("offer_step_closed", "Це погодження вже закрите: оновіть сторінку.", 409);
-        if (!await approvals.CanDecide(step.Kind, application, ct)) throw new ForbiddenException();
+        if (!await approvals.HasRight(step.Kind, application, ct)) throw new ForbiddenException();
         if (offer.SubmittedBy == user.UserId) throw new AppException("self_approval", "Офер, який ви подали, має погодити інша людина.", 409);
+        if (await approvals.BlockedAsSalaryAuthor(step.Kind, offer, application.VacancyId, ct))
+            throw new AppException("offer_salary_author", "Оклад внесли ви, тож погодити його має інший C&B цього підрозділу.", 409);
         OfferAccess.EnsureActive(application);
         OfferAccess.EnsureOfferStage(application);
 
@@ -360,7 +374,7 @@ internal sealed class OfferNoticeDirectory(RecruitingDbContext db, OfferApproval
         var approvers = new List<Guid>();
         if (row.Offer.Status == OfferStatuses.OnApproval)
             foreach (var kind in await db.OfferSteps.AsNoTracking().Where(s => s.OfferId == offerId && s.Status == OfferStepStatuses.Pending).Select(s => s.Kind).ToListAsync(ct))
-                approvers.AddRange(await approvals.Approvers(kind, row.VacancyId, row.Offer.DepartmentId, row.Offer.SubmittedBy, ct));
+                approvers.AddRange(await approvals.Approvers(kind, row.VacancyId, row.Offer.DepartmentId, row.Offer.SubmittedBy, row.Offer.SalarySetBy, ct));
         var recruiters = new[] { row.Offer.SubmittedBy, row.RecruiterId }.Where(id => id is not null).Select(id => id!.Value).Distinct().ToList();
         return new OfferNotice(row.Offer.Id, row.Offer.ApplicationId, row.Offer.PositionName, row.DepartmentName, row.Offer.Status,
             approvers.Distinct().ToList(), recruiters, await approvals.Managers(row.VacancyId, ct));

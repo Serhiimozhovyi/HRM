@@ -1,3 +1,4 @@
+using Hrm.Platform.Messaging;
 using System.Text.Json;
 using Hrm.Modules.AiTasks.Application;
 using Hrm.Modules.AiTasks.Contracts;
@@ -207,23 +208,23 @@ public class VeteransMonitoringTests
     }
 
     [Fact]
-    public async Task Telegram_stub_and_bot_toggle_only_in_local_and_testing()
+    public async Task Bot_toggle_needs_a_connected_adapter_and_a_channel()
     {
-        static VeteransTelegramOptions Options(string environment, string? adapter) => new(
-            new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [VeteransTelegramOptions.AdapterKey] = adapter }).Build(),
-            new Env(environment));
-        Options("Production", null).Error.ShouldBeNull();
-        Options("Production", null).Adapter.ShouldBe(PublicationAdapters.Manual);
-        Options("Production", "stub").Error.ShouldNotBeNull();
-        Options("Production", "bot").Error.ShouldNotBeNull();
-        Options("Testing", "stub").Error.ShouldBeNull();
-        Options("Local", "stub").Error.ShouldBeNull();
+        static VeteransTelegramOptions Options(string? adapter, string? channel) => new(
+            new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { [TelegramAdapters.AdapterKey] = adapter, [TelegramAdapters.VeteransChannelKey] = channel }).Build());
+        Options(null, "@channel").Adapter.ShouldBe(PublicationAdapters.Manual);
+        Options("stub", null).Adapter.ShouldBe(PublicationAdapters.Manual);
+        Options("stub", "@channel").Adapter.ShouldBe(PublicationAdapters.Stub);
 
-        var refused = await Should.ThrowAsync<Hrm.Platform.Domain.AppException>(() => new VeteransTelegramGuard(Options("Production", null)).EnsureCanEnable(VeteransFeatureKeys.TelegramBot));
-        refused.Code.ShouldBe("veterans_telegram_bot_unavailable");
-        refused.Status.ShouldBe(409);
-        await new VeteransTelegramGuard(Options("Production", null)).EnsureCanEnable(VeteransFeatureKeys.Monitoring);
-        await new VeteransTelegramGuard(Options("Testing", null)).EnsureCanEnable(VeteransFeatureKeys.TelegramBot);
+        foreach (var options in new[] { Options(null, "@channel"), Options("stub", " ") })
+        {
+            var refused = await Should.ThrowAsync<Hrm.Platform.Domain.AppException>(() => new VeteransTelegramGuard(options).EnsureCanEnable(VeteransFeatureKeys.TelegramBot));
+            refused.Code.ShouldBe("veterans_telegram_bot_unavailable");
+            refused.Status.ShouldBe(409);
+            await new VeteransTelegramGuard(options).EnsureCanEnable(VeteransFeatureKeys.Monitoring);
+        }
+        await new VeteransTelegramGuard(Options("stub", "@channel")).EnsureCanEnable(VeteransFeatureKeys.TelegramBot);
     }
 
     private sealed class Env(string name) : Microsoft.Extensions.Hosting.IHostEnvironment

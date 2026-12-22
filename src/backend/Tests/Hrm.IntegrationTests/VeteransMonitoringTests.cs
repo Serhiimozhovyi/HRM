@@ -17,7 +17,7 @@ namespace Hrm.IntegrationTests;
 
 /// <summary>
 /// Ветеранський напрям, PR 3 (TDD veterans-support «AI-моніторинг», «Дописи, погодження й публікація», перевірки 12–18): задача <c>veterans.monitoring</c> через
-/// AI Tasks і MCP (агента грає тест) без ПД у вході, лише домени джерел, смислова перевірка й дедуплікація; погодження людиною, ручний Telegram і заглушка бота;
+/// AI Tasks і MCP (агента грає тест) без ПД у вході, лише домени джерел, смислова перевірка й дедуплікація; погодження людиною, ручний Telegram і бот (заглушка);
 /// розсилка через Notifications лише підписаним активним карткам аудиторії, без дублів; джоба за розкладом раз на день без автора. Усі дані вигадані; тест
 /// прибирає створене за id, повертає тогли й налаштування.
 /// </summary>
@@ -28,7 +28,7 @@ public class VeteransMonitoringTests(HrmFixture fx) : IAsyncLifetime
     private const string TaskType = "veterans.monitoring";
 
     /// <summary>Усі тогли, від яких залежать сценарії: на час тесту ввімкнені явно, у Dispose — точний попередній стан (і відсутність рядка).</summary>
-    private static readonly string[] Toggles = ["veterans", "veterans.support", "veterans.monitoring", "veterans.distribution", "veterans.telegram-bot", "ai.tasks"];
+    private static readonly string[] Toggles = ["veterans", "veterans.support", "veterans.monitoring", "veterans.distribution", "veterans.telegram-bot", "notifications.telegram", "ai.tasks"];
 
     private static readonly string[] Settings =
     [
@@ -535,33 +535,82 @@ public class VeteransMonitoringTests(HrmFixture fx) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Telegram_stub_publishes_at_once_only_with_config_and_toggle()
+    public async Task Bot_publishes_an_approved_post_once_and_a_failure_is_left_to_a_person()
     {
         await using var w = await NewWorld();
-        await using var stub = fx.Factory.WithWebHostBuilder(b => b.UseSetting("Veterans:Telegram:Adapter", "stub"));
-        var client = HrmFixture.ClientOn(stub, w.CoordinatorUser);
-        async Task<JsonNode> Approve(ApiClient c)
+        WebApplicationFactory<Program> Stub(string channel) => fx.Factory.WithWebHostBuilder(b =>
+        {
+            b.UseSetting(TelegramAdapters.AdapterKey, "stub");
+            b.UseSetting(TelegramAdapters.AllowStubKey, "true");
+            b.UseSetting(TelegramAdapters.VeteransChannelKey, channel);
+        });
+        var channel = $"@vet{w.Tag}";
+        await using var stub = Stub(channel);
+        await using var broken = Stub("@fail-channel");
+        async Task Work(WebApplicationFactory<Program> app)
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            // Події — у фабриці з ботом (у звичайній канал ручний); повтор події другого повідомлення не створює.
+            await fx.Exec("update platform.outbox_message set next_attempt_at = now() where status = 'pending' and next_attempt_at > now()");
+            for (var i = 0; i < 50 && await scope.ServiceProvider.GetRequiredService<OutboxDispatcher>().DispatchBatch(CancellationToken.None) > 0; i++) { }
+            foreach (var id in (await fx.Sql<string>(List("veterans.publication", $"channel = 'telegram' and status = 'queued' and post_id in ({Ids(_posts)})"))).Split(',', StringSplitOptions.RemoveEmptyEntries))
+                for (var i = 0; i < 2; i++)
+                    await scope.ServiceProvider.GetRequiredService<IIntegrationEventHandler<VeteranPublicationQueued>>().Handle(new VeteranPublicationQueued(Guid.Parse(id), "telegram"), CancellationToken.None);
+            await scope.ServiceProvider.GetRequiredService<ITelegramJobs>().SendPending();
+            await scope.ServiceProvider.GetRequiredService<ITelegramJobs>().SendPending();
+        }
+        async Task<(Guid Id, JsonNode View)> Approve(ApiClient c, string title)
         {
             var r = await c.Post($"{Api}/posts", new
             {
-                audience = "serving", category = "legal_aid", title = $"Заглушка {Guid.NewGuid():N}"[..20], whatHappened = "Вигадана безоплатна правова допомога.", forWhom = "Ті, хто служить",
+                audience = "serving", category = "legal_aid", title, whatHappened = "Вигадана безоплатна правова допомога.", forWhom = "Ті, хто служить",
                 whatYouGet = "Консультація юриста", whatToDo = "Записатися", sourceUrl = "https://legal100.org.ua/vygadane"
             });
             var id = (await c.Read<JsonNode>(r))["id"]!.GetValue<Guid>();
             _posts.Add(id);
-            return await c.Read<JsonNode>(await c.Post($"{Api}/posts/{id}/approve", new { version = 1, channels = new[] { "telegram" } }));
+            return (id, await c.Read<JsonNode>(await c.Post($"{Api}/posts/{id}/approve", new { version = 1, channels = new[] { "telegram" } })));
         }
-        var published = await Approve(client);
+        Task<int> Sent(string title) => Count($"notify.telegram_stub_message where chat_id = '{channel}' and text like '%{title}%'");
+        static JsonNode Publication(JsonNode view) => view["publications"]![0]!;
+        var client = HrmFixture.ClientOn(stub, w.CoordinatorUser);
+
+        // Погодження ставить у чергу; допис опубліковано лише після надсилання, один раз.
+        var (first, queued) = await Approve(client, $"Перший {w.Tag}");
+        queued["status"]!.GetValue<string>().ShouldBe("approved");
+        Publication(queued)["adapter"]!.GetValue<string>().ShouldBe("stub");
+        Publication(queued)["status"]!.GetValue<string>().ShouldBe("queued");
+        (await client.Post($"{Api}/publications/{Publication(queued)["id"]}/done", new { })).StatusCode.ShouldBe(HttpStatusCode.Conflict, "поки бот публікує, позначити вручну не можна");
+        await Work(stub);
+        await Work(stub);
+        var published = await client.GetJson($"{Api}/posts/{first}");
         published["status"]!.GetValue<string>().ShouldBe("published");
-        published["publications"]![0]!["adapter"]!.GetValue<string>().ShouldBe("stub");
+        Publication(published)["externalUrl"]!.GetValue<string>().ShouldStartWith($"https://t.me/vet{w.Tag}/");
+        (await Sent($"Перший {w.Tag}")).ShouldBe(1);
+
+        // Збій: одна спроба, причина видна; людина або повторює, або публікує сама й позначає.
+        var (second, _) = await Approve(client, $"Другий {w.Tag}");
+        await Work(broken);
+        var failed = Publication(await client.GetJson($"{Api}/posts/{second}"));
+        failed["status"]!.GetValue<string>().ShouldBe("failed");
+        failed["failureReason"]!.GetValue<string>().ShouldBe("telegram_unavailable");
+        (await client.Post($"{Api}/publications/{failed["id"]}/retry")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await Work(stub);
+        (await client.GetJson($"{Api}/posts/{second}"))["status"]!.GetValue<string>().ShouldBe("published");
+        (await Sent($"Другий {w.Tag}")).ShouldBe(1);
+
+        var (third, _) = await Approve(client, $"Третій {w.Tag}");
+        await Work(broken);
+        var id = Publication(await client.GetJson($"{Api}/posts/{third}"))["id"]!.GetValue<Guid>();
+        (await client.Post($"{Api}/publications/{id}/done", new { externalUrl = "https://t.me/vygadanyi_kanal/3" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await Work(stub);
+        (await client.GetJson($"{Api}/posts/{third}"))["status"]!.GetValue<string>().ShouldBe("published");
+        (await Sent($"Третій {w.Tag}")).ShouldBe(0, "опубліковане вручну бот не дублює");
 
         await fx.Exec("update settings.feature_toggle set enabled = false where key = 'veterans.telegram-bot'");
-        var manual = await Approve(client);
-        manual["status"]!.GetValue<string>().ShouldBe("approved");
-        manual["publications"]![0]!["adapter"]!.GetValue<string>().ShouldBe("manual");
-        // Без конфігурації stub тогл нічого не змінює.
+        Publication((await Approve(client, $"Четвертий {w.Tag}")).View)["adapter"]!.GetValue<string>().ShouldBe("manual");
+        // Без підключеного бота тогл нічого не змінює.
         await fx.Exec("update settings.feature_toggle set enabled = true where key = 'veterans.telegram-bot'");
-        (await Approve(w.Coordinator))["publications"]![0]!["adapter"]!.GetValue<string>().ShouldBe("manual");
+        Publication((await Approve(w.Coordinator, $"П''ятий {w.Tag}")).View)["adapter"]!.GetValue<string>().ShouldBe("manual");
     }
 
     // ---- Джоба за розкладом (перевірка 18) ----

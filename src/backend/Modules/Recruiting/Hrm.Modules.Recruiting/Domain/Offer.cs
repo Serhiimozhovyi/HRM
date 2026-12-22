@@ -21,6 +21,19 @@ public static class OfferStatuses
     public static readonly IReadOnlyList<string> Closed = [Returned, Cancelled, Declined, Expired];
 }
 
+/// <summary>Види причин відмови кандидата (Q-342). Особистих обставин окремо не розрізняємо: звіту вони не потрібні.</summary>
+public static class OfferDeclineKinds
+{
+    public const string Salary = "salary";
+    public const string OtherOffer = "other_offer";
+    public const string CounterOffer = "counter_offer";
+    public const string Conditions = "conditions";
+    public const string Location = "location";
+    public const string Other = "other";
+
+    public static readonly IReadOnlyList<string> All = [Salary, OtherOffer, CounterOffer, Conditions, Location, Other];
+}
+
 /// <summary>
 /// Версія умов оферу за заявкою кандидата (БВ-ОФ-1). Кожна версія — окремий рядок; чинна — остання за <see cref="Version"/>.
 /// Чернетка редагується на місці; закрита версія (скасована, повернута) лишається read-only, нова — <c>Version + 1</c>.
@@ -41,6 +54,10 @@ public sealed class Offer : Entity
     public DateOnly? StartDate { get; private set; }
     [Sensitive] public decimal? SalaryAmount { get; private set; }
     public string SalaryCurrency { get; private set; } = "UAH";
+
+    /// <summary>Хто й коли вніс чинну суму (Q-340): він не погоджує її сам, якщо в області є інший C&amp;B. Без самої суми, тож не чутливе.</summary>
+    public Guid? SalarySetBy { get; private set; }
+    public DateTimeOffset? SalarySetAt { get; private set; }
 
     /// <summary>Випробувальний строк, місяців 0–6 (Q-301, рішення Сергія 2026-12-14).</summary>
     public int? ProbationMonths { get; private set; }
@@ -69,6 +86,9 @@ public sealed class Offer : Entity
     /// <summary>Причина відмови словами кандидата; може містити особисте, тож у журнал не йде.</summary>
     [Sensitive] public string? DeclineReason { get; private set; }
 
+    /// <summary>Вид причини відмови (<see cref="OfferDeclineKinds"/>) для звіту «Офери» (Q-342); <c>null</c> — внесено без виду.</summary>
+    public string? DeclineKind { get; private set; }
+
     private Offer() { }
 
     public Offer(Guid applicationId, int version, Guid departmentId)
@@ -91,11 +111,15 @@ public sealed class Offer : Entity
         RespondBy = respondBy;
     }
 
-    public void SetSalary(decimal? amount, string currency)
+    /// <summary>Та сама сума вдруге автора не змінює: збереження інших умов не робить людину автором окладу.</summary>
+    public void SetSalary(decimal? amount, string currency, Guid? by, DateTimeOffset at)
     {
         EnsureDraft();
+        if (SalaryAmount == amount && SalaryCurrency == currency) return;
         SalaryAmount = amount;
         SalaryCurrency = currency;
+        SalarySetBy = amount is null ? null : by;
+        SalarySetAt = amount is null ? null : at;
     }
 
     /// <summary>Копіює умови попередньої версії (у тому числі оклад: його не бачить той, хто редагує без права, але він не губиться).</summary>
@@ -105,6 +129,8 @@ public sealed class Offer : Entity
         StartDate = previous.StartDate;
         SalaryAmount = previous.SalaryAmount;
         SalaryCurrency = previous.SalaryCurrency;
+        SalarySetBy = previous.SalarySetBy;
+        SalarySetAt = previous.SalarySetAt;
         ProbationMonths = previous.ProbationMonths;
         Conditions = previous.Conditions;
         RespondBy = previous.RespondBy;
@@ -120,7 +146,7 @@ public sealed class Offer : Entity
         var missing = new List<string>();
         if (PositionName.Length == 0) missing.Add("посада");
         if (StartDate is null) missing.Add("дата виходу");
-        if (SalaryAmount is null) missing.Add("оклад");
+        if (SalaryAmount is null) missing.Add("оклад (його вносить C&B)");
         if (RespondBy is null) missing.Add("строк відповіді кандидата");
         if (missing.Count > 0)
             throw new AppException("offer_incomplete", $"Перед погодженням заповніть умови: {string.Join(", ", missing)}.");
@@ -176,7 +202,7 @@ public sealed class Offer : Entity
     /// Відповідь кандидата. Після спливу строку теж приймається: кандидат міг відповісти вчасно, а рекрутер внести пізніше. Внесену відповідь можна
     /// змінити на протилежну (помилка чи кандидат передумав), доки заявка відкрита.
     /// </summary>
-    public void Respond(bool accepted, string? reason, DateTimeOffset now)
+    public void Respond(bool accepted, string? reason, DateTimeOffset now, string? kind = null)
     {
         if (Status is not (OfferStatuses.Sent or OfferStatuses.Expired) && Status != (accepted ? OfferStatuses.Declined : OfferStatuses.Accepted))
             throw new AppException("offer_not_sent", "Відповідь можна внести лише на надісланий офер.", 409);
@@ -185,6 +211,7 @@ public sealed class Offer : Entity
         Status = accepted ? OfferStatuses.Accepted : OfferStatuses.Declined;
         RespondedAt = now;
         DeclineReason = accepted ? null : reason!.Trim();
+        DeclineKind = accepted ? null : kind;
         Raise(new OfferResponded(Id, ApplicationId, DepartmentId, Status));
     }
 

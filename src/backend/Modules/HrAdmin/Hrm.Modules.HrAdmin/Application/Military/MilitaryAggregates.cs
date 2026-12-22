@@ -30,13 +30,14 @@ internal sealed class MilitaryAggregates(HrAdminDbContext db, MilitaryGate gate,
                 Liable = g.Count(r => registered.Contains(r.RegistrationStatus)),
                 Reserved = g.Count(r => r.Reserved && (r.ReservedFrom == null || r.ReservedFrom <= asOf) && (r.ReservedUntil == null || r.ReservedUntil >= asOf)),
                 Ending = g.Count(r => r.Reserved && (r.ReservedFrom == null || r.ReservedFrom <= asOf) && r.ReservedUntil >= asOf && r.ReservedUntil <= horizon),
+                Deferred = g.Count(r => r.Deferred && (r.DeferredUntil == null || r.DeferredUntil >= asOf)),
                 Mobilized = g.Count(r => r.ServiceStatus == ServiceStatuses.Mobilized),
                 Demobilized = g.Count(r => r.ServiceStatus == ServiceStatuses.Demobilized)
             }).ToListAsync(ct);
         var enterpriseOf = (await directory.ListEnterprises(ct)).SelectMany(e => e.DepartmentIds.Select(d => (d, e.Id))).ToDictionary(x => x.d, x => x.Id);
         var result = byDepartment.Where(r => enterpriseOf.ContainsKey(r.DepartmentId))
             .GroupBy(r => enterpriseOf[r.DepartmentId])
-            .Select(g => new MilitaryEnterpriseCounts(g.Key, g.Sum(x => x.Liable), g.Sum(x => x.Reserved), g.Sum(x => x.Ending), g.Sum(x => x.Mobilized), g.Sum(x => x.Demobilized)))
+            .Select(g => new MilitaryEnterpriseCounts(g.Key, g.Sum(x => x.Liable), g.Sum(x => x.Reserved), g.Sum(x => x.Ending), g.Sum(x => x.Mobilized), g.Sum(x => x.Demobilized), g.Sum(x => x.Deferred)))
             .OrderBy(x => x.EnterpriseId).ToList();
         await accessLog.RecordMany(EntityType, result.Count == 0 ? [Guid.Empty] : result.Select(r => r.EnterpriseId).ToList(), AccessActions.MilitaryAggregateRead,
             $"consumer=reports;asOf={asOf:yyyy-MM-dd};enterprises={result.Count}", ct);

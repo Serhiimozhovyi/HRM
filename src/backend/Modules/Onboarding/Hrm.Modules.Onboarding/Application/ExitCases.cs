@@ -544,6 +544,9 @@ internal sealed class CloseExitCaseHandler(OnboardingDbContext db, ExitAccess ac
                 throw new AppException("exit_not_separated", "Закрити можна справу після останнього дня (статус «звільнено»).", 409);
             var open = await db.ExitTasks.CountAsync(t => t.CaseId == c.Id && (t.Status == TaskStatuses.Open || t.Status == TaskStatuses.PendingApproval), ct);
             if (open > 0) throw new AppException("exit_tasks_open", $"Лишилося незакритих пунктів обхідного листа: {open}.", 409);
+            // Q-326: паперові оригінали спершу мають потрапити в особову справу; без них передача в архів закриттю не заважає.
+            if (c.ArchiveAckAt is null && await db.ExitTasks.AnyAsync(t => t.CaseId == c.Id && t.PaperOriginal, ct))
+                throw new AppException("exit_archive_missing", "У справі є паперові оригінали. Спершу позначте, що документи передано в особову справу.", 409);
             var now = time.GetUtcNow();
             c.Close(now);
             ExitLog.Add(db, c.Id, "closed", user.UserId, now);

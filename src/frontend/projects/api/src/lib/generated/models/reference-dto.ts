@@ -13,5 +13,6 @@ export interface ReferenceDto {
   probationDays: (number | string);
   probationEnabled: boolean;
   probationMaxDays: (number | string);
+  templateProposals?: boolean;
   welcomeAutoSend: boolean;
 }

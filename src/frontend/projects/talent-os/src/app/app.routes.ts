@@ -206,6 +206,21 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/rewards/my-rewards').then((m) => m.MyRewards),
       },
       {
+        // Свій Telegram — кожному, хто ввійшов.
+        path: 'me/telegram',
+        loadComponent: () => import('./modules/telegram/my-telegram').then((m) => m.MyTelegram),
+      },
+      {
+        path: 'telegram/people',
+        canActivate: [permissionGuard(PERMISSIONS.telegramManage)],
+        loadComponent: () => import('./modules/telegram/telegram-people').then((m) => m.TelegramPeople),
+      },
+      {
+        path: 'admin/telegram-test',
+        canActivate: [permissionGuard(PERMISSIONS.telegramTest)],
+        loadComponent: () => import('./modules/telegram/telegram-test').then((m) => m.TelegramTest),
+      },
+      {
         path: 'compensation/salary-ranges',
         canActivate: [anyPermissionGuard(PERMISSIONS.salaryRead, PERMISSIONS.compImport, PERMISSIONS.salaryStats)],
         loadComponent: () => import('./modules/compensation/salary-ranges-page').then((m) => m.SalaryRangesPage),
@@ -245,6 +260,11 @@ export const routes: Routes = [
         path: 'org/import/absences',
         canActivate: [permissionGuard(PERMISSIONS.orgImport)],
         loadComponent: () => import('./modules/org/absence-import').then((m) => m.AbsenceImport),
+      },
+      {
+        path: 'org/import/overtime',
+        canActivate: [permissionGuard(PERMISSIONS.orgImport)],
+        loadComponent: () => import('./modules/org/overtime-import').then((m) => m.OvertimeImport),
       },
       {
         path: 'org/import/dimensions',

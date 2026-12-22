@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Hrm.Modules.Audit.Contracts;
 using Hrm.Modules.Compensation.Contracts;
 using Hrm.Modules.Compensation.Domain;
@@ -27,13 +26,10 @@ public static class CompErrors
 /// список «нижче діапазону» (область підрозділу), чинні діапазони, журнал імпортів, шаблон. Статистика й список пишуть <c>audit.access_log</c> до відповіді
 /// (fail-closed: збій — 503 <c>access_log_unavailable</c> без даних).
 /// </summary>
-internal sealed partial class CompensationQueries(
+internal sealed class CompensationQueries(
     CompensationDbContext db, SalaryRangeImporter importer, CompAccess access, CompSettings settings, IDataScope dataScope, IOrgDirectory org,
     IEmployeeDirectory employees, IMetricFacts metricFacts, IAccessLog accessLog, IConfiguration configuration, TimeProvider time)
 {
-    [GeneratedRegex("^[a-z0-9][a-z0-9:_-]{0,63}$")]
-    private static partial Regex SourcePattern();
-
     // ---------------- Імпорт ----------------
 
     public async Task<SalaryRangeImportReportDto> Import(Stream file, string fileName, string? source, bool dryRun, bool confirmDeletes, CancellationToken ct)
@@ -41,9 +37,7 @@ internal sealed partial class CompensationQueries(
         // Повна заміна: з областю «все» — усе джерело; з областю «підприємство» — лише діапазони своїх підприємств (рядки без підприємства чи чужого — помилки).
         var scope = await access.Enterprises(CompensationPermissionCodes.Import, ct);
         if (!scope.Any) throw new ForbiddenException("Імпорт діапазонів — повна заміна: потрібна область «вся компанія» або «підприємство».");
-        source = string.IsNullOrWhiteSpace(source) ? CompSourceSettings.Source(configuration) : source.Trim();
-        if (!SourcePattern().IsMatch(source))
-            throw new AppException(CompErrors.BadSource, "Джерело — код джерела оргструктури (латиниця, цифри, «:», «-», «_», до 64 символів).", StatusCodes.Status400BadRequest);
+        source = CompSourceSettings.Resolve(configuration, source);
         return await importer.Apply(new FileSalaryRangeSource(file, fileName, source),
             new SalaryRangeApplyOptions(dryRun, confirmDeletes, access.Me, scope.All ? null : scope.Ids), ct);
     }
@@ -67,7 +61,7 @@ internal sealed partial class CompensationQueries(
             query = query.Where(r => r.StartedAt < at || (r.StartedAt == at && r.Id.CompareTo(id) < 0));
         }
         var rows = await query.OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id).Take(take + 1).ToListAsync(ct);
-        var items = rows.Take(take).Select(r => new SalaryRangeImportRunDto(r.Id, r.Adapter, r.Source, r.StartedAt, r.FinishedAt, r.ByUserId, r.DryRun, r.Inserted,
+        var items = rows.Take(take).Select(r => new SalaryRangeImportRunDto(r.Id, r.Adapter, r.Source, r.StartedAt, r.FinishedAt, r.ByUserId, r.DryRun, r.Applied, r.Inserted,
             r.Replaced, r.Rejected, JsonSerializer.Deserialize<List<SalaryRangeRowErrorDto>>(r.Errors, JsonSerializerOptions.Web) ?? [])).ToList();
         return new SalaryRangeImportRunPage(items, rows.Count > take ? Cursors.Write(rows[take - 1].StartedAt, rows[take - 1].Id) : null);
     }

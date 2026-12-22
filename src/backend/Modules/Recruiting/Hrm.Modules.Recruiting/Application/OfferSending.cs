@@ -111,12 +111,15 @@ internal sealed class SendOfferHandler(RecruitingDbContext db, OfferAccess acces
     }
 }
 
-public sealed record RespondOfferCommand(Guid ApplicationId, bool Accepted, string? Reason, uint? RowVersion) : ICommand<OfferDto>;
+public sealed record RespondOfferCommand(Guid ApplicationId, bool Accepted, string? Reason, string? ReasonKind, uint? RowVersion) : ICommand<OfferDto>;
 
 internal sealed class RespondOfferValidator : AbstractValidator<RespondOfferCommand>
 {
-    public RespondOfferValidator() =>
+    public RespondOfferValidator()
+    {
         RuleFor(x => x.Reason).MaximumLength(Offer.DeclineReasonMax).WithMessage("Причина не може бути довшою за 1000 символів.");
+        RuleFor(x => x.ReasonKind).Must(k => k is null || OfferDeclineKinds.All.Contains(k)).WithMessage("Невідомий вид причини відмови.");
+    }
 }
 
 /// <summary>Відповідь кандидата вносить рекрутер (кандидат відповідає поза системою).</summary>
@@ -128,7 +131,7 @@ internal sealed class RespondOfferHandler(RecruitingDbContext db, OfferAccess ac
         OfferAccess.EnsureActive(application);
         var offer = await access.Current(application.Id, ct) ?? throw OfferErrors.NotFound();
         if (command.RowVersion is { } expected) db.Entry(offer).Property<uint>("xmin").OriginalValue = expected;
-        offer.Respond(command.Accepted, command.Reason, time.GetUtcNow());
+        offer.Respond(command.Accepted, command.Reason, time.GetUtcNow(), command.ReasonKind);
         await access.Save(ct);
         return OfferDto.From(offer, await access.SalaryVisible(application, ct), access.RowVersion(offer));
     }

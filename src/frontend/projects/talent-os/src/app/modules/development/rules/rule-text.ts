@@ -1,7 +1,7 @@
 import { TranslocoService } from '@jsverse/transloco';
 import { AdminDepartment } from '../admin/admin-common';
 
-export const TRIGGERS = ['hire', 'transfer', 'manager', 'reserve', 'mentor'] as const;
+export const TRIGGERS = ['hire', 'transfer', 'manager', 'newcomer_mentor', 'reserve', 'mentor'] as const;
 /** Події, після яких HRM лише пропонує навчання координатору: автоматичний курс розкрив би людині, що вона в резерві. */
 export const proposesOnly = (trigger: string) => trigger === 'reserve' || trigger === 'mentor';
 

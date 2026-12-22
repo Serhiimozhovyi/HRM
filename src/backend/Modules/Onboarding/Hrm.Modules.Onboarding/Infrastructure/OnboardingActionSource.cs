@@ -15,6 +15,8 @@ public static class OnboardingActionKinds
     public const string CheckpointForm = "onboarding.checkpoint-form";
     public const string ProbationDecision = "onboarding.probation-decision";
 
+    public const string TemplateProposal = "onboarding.template-proposal";
+
     // Звільнення (другий вид справи модуля).
     public const string ExitManagerConfirm = "offboarding.manager-confirm";
     public const string ExitTask = "offboarding.task";
@@ -29,7 +31,8 @@ public static class OnboardingActionKinds
 /// Новачок власної справи не діє як керівник, кадровик чи погоджувач (як у <see cref="CaseAccess"/>).
 /// </summary>
 internal sealed class OnboardingActionSource(
-    OnboardingDbContext db, ICurrentUser user, IDataScope scope, IFeatureToggles toggles, ISettings settings, TimeProvider time, HrEventOwnership hrEvents, LeaveIntents intents)
+    OnboardingDbContext db, ICurrentUser user, IDataScope scope, IFeatureToggles toggles, ISettings settings, TimeProvider time, HrEventOwnership hrEvents, LeaveIntents intents,
+    TemplateProposals proposals)
     : IPendingActionSource
 {
     public const string ModuleName = "Onboarding";
@@ -51,6 +54,7 @@ internal sealed class OnboardingActionSource(
             parts.Add(await CheckpointForms(me, today, max, ct));
             parts.Add(await ProbationDecisionActions(me, today, max, ct));
         }
+        if (await toggles.IsEnabled(OnboardingModule.TemplateProposalsFeature.Key, ct)) parts.Add(await PendingProposals(me, today, max, ct));
         if (await toggles.IsEnabled(OnboardingFeatureKeys.Offboarding, ct))
         {
             parts.Add(await ExitManagerConfirms(me, today, max, ct));
@@ -165,6 +169,20 @@ internal sealed class OnboardingActionSource(
         var rows = await query.OrderBy(i => i.SubmittedAt).Take(max).Select(i => i.Id).ToListAsync(ct);
         return (rows.Select(id => new PendingAction($"{OnboardingActionKinds.LeaveIntent}:{id}", ModuleName, OnboardingActionKinds.LeaveIntent,
             "Конфіденційне звернення працівника", "Потрібна особиста розмова", null, null, false, $"/offboarding/intents?id={id}")), total, 0);
+    }
+
+    /// <summary>Пропозиції керівників до шаблонів, які може розглянути кадровик (власних немає).</summary>
+    private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> PendingProposals(Guid me, DateOnly today, int max, CancellationToken ct)
+    {
+        if (!user.Has(OnboardingPermissions.TemplateManage)) return None;
+        var managed = await proposals.Managed(ct);
+        var ids = managed.DepartmentIds.ToList();
+        var all = managed.Unrestricted;
+        var query = db.TemplateProposals.AsNoTracking().Where(p => p.Status == ProposalStatuses.Pending && p.ProposedBy != me && (all || ids.Contains(p.DepartmentId)));
+        var total = await query.CountAsync(ct);
+        var rows = await proposals.Rows(await query.OrderBy(p => p.ProposedAt).Take(max).ToListAsync(ct), ct);
+        return (rows.Select(p => Make(OnboardingActionKinds.TemplateProposal, p.Id, "Розглянути зміни до плану адаптації", p.PositionName ?? "Усі посади", p.DepartmentName, null,
+            today, $"/onboarding/template-proposals/{p.Id}")), total, 0);
     }
 
     private static readonly (IEnumerable<PendingAction> Items, int Total, int Overdue) None = ([], 0, 0);

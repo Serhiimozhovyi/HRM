@@ -4,19 +4,21 @@ import { provideRouter } from '@angular/router';
 import { CompensationService, RewardFiguresDto, RewardRowDto } from 'api';
 import { of, throwError } from 'rxjs';
 import { UiToastService } from 'ui';
-import { provideTestI18n } from '../../../testing/test-providers';
+import { AuthService } from '../../core/auth/auth.service';
+import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { MyRewards } from './my-rewards';
 import { RewardFeatures } from './reward-features';
 import { RewardsPage } from './rewards-page';
 
 // Лише вигадані дані.
 const figures = (over: Partial<RewardFiguresDto> = {}): RewardFiguresDto =>
-  ({ monthlySalary: 30000, salaryTotal: 340000, months: 12, courses: 2, learningMinutes: 150, missing: ['bonus', 'insurance', 'benefits'], ...over });
+  ({ monthlySalary: 30000, salaryTotal: 340000, months: 12, courses: 2, learningMinutes: 150, parts: [], missing: ['bonus', 'insurance', 'benefit'], ...over });
 const row = (id: string, over: Partial<RewardRowDto> = {}): RewardRowDto =>
   ({ employmentId: id, fullName: `Вигаданий ${id}`, departmentName: 'Поле', positionName: 'Агроном', sentAt: null, openedAt: null, ...over });
 const problem = (status: number, title = 'Заголовок') => throwError(() => new HttpErrorResponse({ status, error: { title } }));
 
-const api = { listRewards: vi.fn(), searchRewards: vi.fn(), previewReward: vi.fn(), sendRewards: vi.fn(), listMyRewards: vi.fn(), openMyReward: vi.fn() };
+const api = { listRewards: vi.fn(), searchRewards: vi.fn(), previewReward: vi.fn(), sendRewards: vi.fn(), listMyRewards: vi.fn(), openMyReward: vi.fn(),
+  importRewards: vi.fn(), listRewardImports: vi.fn(), getRewardImportTemplate: vi.fn() };
 const toast = { success: vi.fn(), error: vi.fn() };
 const $ = (el: HTMLElement, test: string) => el.querySelector<HTMLElement>(`[data-test="${test}"]`);
 
@@ -26,7 +28,7 @@ beforeEach(() => {
   api.previewReward.mockReturnValue(of({ employee: row('a'), year: 2025, current: figures(), sent: null }));
   api.sendRewards.mockReturnValue(of({ sent: 1, skipped: 1 }));
   TestBed.configureTestingModule({
-    providers: [provideTestI18n(), provideRouter([]), { provide: CompensationService, useValue: api }, { provide: UiToastService, useValue: toast }],
+    providers: [provideTestI18n(), provideFakeAuth(['comp.salary.read', 'comp.import']), provideRouter([]), { provide: CompensationService, useValue: api }, { provide: UiToastService, useValue: toast }],
   });
 });
 
@@ -37,6 +39,12 @@ async function page() {
 }
 
 describe('Ваша загальна винагорода: C&B (БВ-10)', () => {
+  it('без права завантаження вкладки імпорту немає', async () => {
+    TestBed.overrideProvider(AuthService, { useValue: { hasPermission: (p: string) => p === 'comp.salary.read' } });
+    const { el } = await page();
+    expect(el.querySelectorAll('[role="tab"]').length).toBe(1);
+  });
+
   it('надсилає вибраним лише після підтвердження і каже, скількох пропущено', async () => {
     const { f, el } = await page();
     expect(($(el, 'rewards-send') as HTMLButtonElement).disabled).toBe(true);
@@ -62,6 +70,41 @@ describe('Ваша загальна винагорода: C&B (БВ-10)', () => 
     expect(text).toContain('2,5');
     expect(document.body.querySelectorAll('[data-test="reward-missing"]').length).toBe(3);
     expect($(document.body, 'rewards-changed')).not.toBeNull();
+  });
+
+  it('показує премію й страхування з файлу; іншої складової немає — «Даних ще немає»; зміна складових помітна', async () => {
+    const parts = [{ article: 'bonus', name: 'Річна премія', amount: 12000 }, { article: 'insurance', name: 'ДМС', amount: 8000 }];
+    api.previewReward.mockReturnValue(of({ employee: row('a'), year: 2025, current: figures({ parts, missing: ['benefit'] }), sent: figures() }));
+    const { f, el } = await page();
+    $(el, 'rewards-open')!.click();
+    await f.whenStable();
+    const text = document.body.textContent!.replace(/\s/g, ' ');
+    expect(text).toContain('12 000 ₴');
+    expect(text).toContain('до вирахування податків');
+    expect(document.body.querySelectorAll('[data-test="reward-part"]').length).toBe(2);
+    expect(document.body.querySelectorAll('[data-test="reward-missing"]').length).toBe(1);
+    expect($(document.body, 'rewards-changed')).not.toBeNull();
+  });
+
+  it('файл премій: з помилкою рядка застосувати не можна, без помилок — після перевірки', async () => {
+    const report = (over = {}) => of({ importId: 'i', dryRun: true, applied: false, years: [2025], rows: 1, people: 1, existing: 0, lost: 0, rejected: 0, errors: [], ...over });
+    api.listRewardImports.mockReturnValue(of({ items: [], nextCursor: null }));
+    api.importRewards.mockReturnValueOnce(report({ rejected: 1, errors: [{ row: 3, extRef: 'T-1', code: 'person_not_found' }] })).mockReturnValueOnce(report()).mockReturnValue(report({ dryRun: false, applied: true }));
+    const { f, el } = await page();
+    el.querySelectorAll<HTMLElement>('[role="tab"]')[1].click();
+    for (let i = 0; i < 3; i++) { await new Promise((r) => setTimeout(r)); await f.whenStable(); }
+    const input = $(el, 'import-file') as HTMLInputElement;
+    const file = new File(['[]'], 'test.json');
+    Object.defineProperty(input, 'files', { value: { item: () => file }, configurable: true });
+    input.dispatchEvent(new Event('change'));
+    const click = async (t: string) => { $(el, t)!.click(); await f.whenStable(); };
+    await click('import-check');
+    expect($(el, 'import-row-error')!.textContent).toContain('Особу не знайдено');
+    expect(($(el, 'import-apply') as HTMLButtonElement).disabled).toBe(true);
+    await click('import-check');
+    await click('import-apply');
+    expect(api.importRewards.mock.calls.map((c) => c[0])).toEqual([{ body: { file }, dryRun: true }, { body: { file }, dryRun: true }, { body: { file } }]);
+    expect(toast.success).toHaveBeenCalled();
   });
 
   it('пошук за ПІБ іде в тілі запиту', async () => {

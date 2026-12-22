@@ -8,11 +8,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Hrm.Modules.Compensation.Application;
 
 /// <summary>
-/// Новий оклад проти діапазону посади й бюджету ФОП підрозділу (БВ-3). Діапазон обирається так само, як у перерахунку «нижче діапазону»: свій для підприємства
-/// раніше за загальний, найпізніший початок дії. Бюджет: останній місяць з бюджетом і нарахуваннями; до факту додається різниця окладів × ставка.
+/// Новий оклад проти діапазону посади й бюджету ФОП підрозділу (БВ-3). Діапазон обирається так само, як у перерахунку «нижче діапазону»: посади — раніше за
+/// діапазон її грейду (Q-173), свій для підприємства — раніше за загальний, найпізніший початок дії. Бюджет: останній місяць з бюджетом і нарахуваннями; до факту додається різниця окладів × ставка.
 /// Приховані малі групи лишаються прихованими (<c>unknown</c>).
 /// </summary>
-internal sealed class SalaryCheck(CompensationDbContext db, PayrollReader payroll, IEmployeeDirectory employees, IFeatureToggles toggles, TimeProvider time) : ISalaryCheck
+internal sealed class SalaryCheck(CompensationDbContext db, PayrollReader payroll, IEmployeeDirectory employees, IMetricFacts org, IFeatureToggles toggles, TimeProvider time) : ISalaryCheck
 {
     public async Task<SalaryCheckResult> Check(Guid employmentId, decimal newSalary, DateOnly effectiveOn, CancellationToken ct = default)
     {
@@ -26,6 +26,16 @@ internal sealed class SalaryCheck(CompensationDbContext db, PayrollReader payrol
             var found = await db.Ranges.AsNoTracking()
                 .Where(r => r.ReplacedAt == null && r.PositionId == position && (r.EnterpriseId == enterprise.Id || r.EnterpriseId == null) && r.ValidFrom <= effectiveOn)
                 .OrderBy(r => r.EnterpriseId == null).ThenByDescending(r => r.ValidFrom).ThenByDescending(r => r.Id).FirstOrDefaultAsync(ct);
+            if (found is null && (await org.ListPositions(ct)).FirstOrDefault(p => p.Id == position) is { Grade.Length: > 0 } graded)
+            {
+                var grade = graded.Grade.Trim().ToLowerInvariant();
+#pragma warning disable CA1304, CA1311, CA1862 // порівняння виконує PostgreSQL (lower)
+                found = await db.Ranges.AsNoTracking()
+                    .Where(r => r.ReplacedAt == null && r.PositionId == null && r.Source == graded.Source && r.Grade!.ToLower() == grade
+                        && (r.EnterpriseId == enterprise.Id || r.EnterpriseId == null) && r.ValidFrom <= effectiveOn)
+                    .OrderBy(r => r.EnterpriseId == null).ThenByDescending(r => r.ValidFrom).ThenByDescending(r => r.Id).FirstOrDefaultAsync(ct);
+#pragma warning restore CA1304, CA1311, CA1862
+            }
             if (found is not null) range = SalaryCheckRules.Range(newSalary, found.Min, found.Max);
         }
         if (!await CompGate.PayrollIsOn(toggles, ct)) return none with { Range = range };

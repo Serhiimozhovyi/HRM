@@ -71,8 +71,11 @@ import { deleteInterviewRecording } from '../fn/recruiting/delete-interview-reco
 import { DeleteInterviewRecording$Params } from '../fn/recruiting/delete-interview-recording';
 import { editRequisition } from '../fn/recruiting/edit-requisition';
 import { EditRequisition$Params } from '../fn/recruiting/edit-requisition';
+import { enterReserve } from '../fn/recruiting/enter-reserve';
+import { EnterReserve$Params } from '../fn/recruiting/enter-reserve';
 import { fetchInterviewRecording } from '../fn/recruiting/fetch-interview-recording';
 import { FetchInterviewRecording$Params } from '../fn/recruiting/fetch-interview-recording';
+import { FormerEmployeeDto } from '../models/former-employee-dto';
 import { getAdvertSalaryQueue } from '../fn/recruiting/get-advert-salary-queue';
 import { GetAdvertSalaryQueue$Params } from '../fn/recruiting/get-advert-salary-queue';
 import { getApplication } from '../fn/recruiting/get-application';
@@ -83,6 +86,8 @@ import { getCandidateBulkOperation } from '../fn/recruiting/get-candidate-bulk-o
 import { GetCandidateBulkOperation$Params } from '../fn/recruiting/get-candidate-bulk-operation';
 import { getCandidateProfile } from '../fn/recruiting/get-candidate-profile';
 import { GetCandidateProfile$Params } from '../fn/recruiting/get-candidate-profile';
+import { getFormerEmployee } from '../fn/recruiting/get-former-employee';
+import { GetFormerEmployee$Params } from '../fn/recruiting/get-former-employee';
 import { getInterviewCalendar } from '../fn/recruiting/get-interview-calendar';
 import { GetInterviewCalendar$Params } from '../fn/recruiting/get-interview-calendar';
 import { getInterviewOptions } from '../fn/recruiting/get-interview-options';
@@ -97,6 +102,8 @@ import { getOffer } from '../fn/recruiting/get-offer';
 import { GetOffer$Params } from '../fn/recruiting/get-offer';
 import { getOfferRules } from '../fn/recruiting/get-offer-rules';
 import { GetOfferRules$Params } from '../fn/recruiting/get-offer-rules';
+import { getOffersReport } from '../fn/recruiting/get-offers-report';
+import { GetOffersReport$Params } from '../fn/recruiting/get-offers-report';
 import { getPublicationText } from '../fn/recruiting/get-publication-text';
 import { GetPublicationText$Params } from '../fn/recruiting/get-publication-text';
 import { getRecruitingAnalytics } from '../fn/recruiting/get-recruiting-analytics';
@@ -120,6 +127,8 @@ import { InterviewQuestionsDto } from '../models/interview-questions-dto';
 import { InterviewRecordingContentDto } from '../models/interview-recording-content-dto';
 import { InterviewRecordingDto } from '../models/interview-recording-dto';
 import { JobBoardDto } from '../models/job-board-dto';
+import { leaveReserve } from '../fn/recruiting/leave-reserve';
+import { LeaveReserve$Params } from '../fn/recruiting/leave-reserve';
 import { LetterPreviewDto } from '../models/letter-preview-dto';
 import { listCandidates } from '../fn/recruiting/list-candidates';
 import { ListCandidates$Params } from '../fn/recruiting/list-candidates';
@@ -154,6 +163,7 @@ import { MoveInterview$Params } from '../fn/recruiting/move-interview';
 import { OfferDto } from '../models/offer-dto';
 import { OfferLetterPreviewDto } from '../models/offer-letter-preview-dto';
 import { OfferRulesDto } from '../models/offer-rules-dto';
+import { OffersReportDto } from '../models/offers-report-dto';
 import { OfferViewDto } from '../models/offer-view-dto';
 import { orderStages } from '../fn/recruiting/order-stages';
 import { OrderStages$Params } from '../fn/recruiting/order-stages';
@@ -207,6 +217,8 @@ import { setInterviewTranscript } from '../fn/recruiting/set-interview-transcrip
 import { SetInterviewTranscript$Params } from '../fn/recruiting/set-interview-transcript';
 import { setOfferRules } from '../fn/recruiting/set-offer-rules';
 import { SetOfferRules$Params } from '../fn/recruiting/set-offer-rules';
+import { setOfferSalary } from '../fn/recruiting/set-offer-salary';
+import { SetOfferSalary$Params } from '../fn/recruiting/set-offer-salary';
 import { setRecordingConsent } from '../fn/recruiting/set-recording-consent';
 import { SetRecordingConsent$Params } from '../fn/recruiting/set-recording-consent';
 import { setRequisitionAdvertSalary } from '../fn/recruiting/set-requisition-advert-salary';
@@ -885,6 +897,37 @@ export class RecruitingService extends BaseService {
     );
   }
 
+  /** Path part for operation `getOffersReport()` */
+  static readonly GetOffersReportPath = '/api/v1/recruiting/analytics/offers';
+
+  /**
+   * Звіт «Офери» (Q-342): офери, подані на погодження в періоді, — прийняті, відмови з видами причин, середній час від подання до відповіді, за підрозділами. Без сум, ПІБ і тексту причин. Частка, середній час і причини не рахуються для груп, менших за platform.analytics-min-group; кількості видно завжди. Керівник найму — лише свої вакансії.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getOffersReport()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getOffersReport$Response(params?: GetOffersReport$Params, context?: HttpContext): Observable<StrictHttpResponse<OffersReportDto>> {
+    const obs = getOffersReport(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Звіт «Офери» (Q-342): офери, подані на погодження в періоді, — прийняті, відмови з видами причин, середній час від подання до відповіді, за підрозділами. Без сум, ПІБ і тексту причин. Частка, середній час і причини не рахуються для груп, менших за platform.analytics-min-group; кількості видно завжди. Керівник найму — лише свої вакансії.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getOffersReport$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getOffersReport(params?: GetOffersReport$Params, context?: HttpContext): Observable<OffersReportDto> {
+    const resp = this.getOffersReport$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OffersReportDto>): OffersReportDto => r.body)
+    );
+  }
+
   /** Path part for operation `listSources()` */
   static readonly ListSourcesPath = '/api/v1/recruiting/sources';
 
@@ -1166,7 +1209,7 @@ export class RecruitingService extends BaseService {
   /**
    * Масова дія над кандидатами: за списком id або за умовою фільтра, з результатом по кожному запису.
    *
-   * Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, psych_single_move_required — move_stage на offer/hired заявки з переданою карткою психолога, однаково для будь-якого висновку й дозволів: переводиться лише окремою дією в карті найму, psych_status_unavailable — Psychology недоступна); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).
+   * Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117), leave_reserve (params.comment — причина, необов'язкова, до 500 символів; Q-120). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, not_in_reserve, psych_single_move_required — move_stage на offer/hired заявки з переданою карткою психолога, однаково для будь-якого висновку й дозволів: переводиться лише окремою дією в карті найму, psych_status_unavailable — Psychology недоступна); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `runCandidateBulkAction()` instead.
@@ -1181,7 +1224,7 @@ export class RecruitingService extends BaseService {
   /**
    * Масова дія над кандидатами: за списком id або за умовою фільтра, з результатом по кожному запису.
    *
-   * Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, psych_single_move_required — move_stage на offer/hired заявки з переданою карткою психолога, однаково для будь-якого висновку й дозволів: переводиться лише окремою дією в карті найму, psych_status_unavailable — Psychology недоступна); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).
+   * Заголовок Idempotency-Key обов'язковий (400 idempotency_key_required). action: add_to_vacancy (params.vacancyId), move_stage (params.vacancyId, params.stage, для rejected — params.rejectReason), move_to_reserve (params.reserveMode: close_applications чи keep_applications; режиму за замовчуванням немає, Q-117), leave_reserve (params.comment — причина, необов'язкова, до 500 символів; Q-120). selection: або ids, або умова (viewId, q, filter, excludeIds) з обов'язковою expectedTotal: не збігається з сервером — 409 selection_changed з total, і нічого не змінюється. Понад recruiting.bulk-max (500, більше значення обрізається до 500) записів — 422 bulk_too_large з total. Кожен запис — окрема транзакція; відповідь 200 навіть при частковому успіху: items містить усі id з ok, code (ok чи код помилки: not_found — для чужого й неіснуючого однаково, application_exists, application_not_found, application_same_stage, application_not_active, vacancy_closed, candidate_already_merged, reject_reason_required, concurrent_update, already_in_reserve, not_in_reserve, psych_single_move_required — move_stage на offer/hired заявки з переданою карткою психолога, однаково для будь-якого висновку й дозволів: переводиться лише окремою дією в карті найму, psych_status_unavailable — Psychology недоступна); тексти кодів — один раз у messages {code: текст}, щоб збережена для повтору відповідь не перевищувала 256 КБ. excludeIds — до 500 id. У результаті немає ПІБ і контактів. Дозвіл дії: add_to_vacancy і резерв — recruiting.candidate.write, move_stage — recruiting.application.move, резерв із close_applications — обидва (403 до обробки).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `runCandidateBulkAction$Response()` instead.
@@ -1281,6 +1324,99 @@ export class RecruitingService extends BaseService {
     const resp = this.updateCandidate$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<CandidateDto>): CandidateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `enterReserve()` */
+  static readonly EnterReservePath = '/api/v1/recruiting/candidates/{id}/reserve';
+
+  /**
+   * Вносить кандидата в кадровий резерв. mode: keep_applications або close_applications (потрібне ще recruiting.application.move). Уже в резерві — без змін.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `enterReserve()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  enterReserve$Response(params: EnterReserve$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateDto>> {
+    const obs = enterReserve(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Вносить кандидата в кадровий резерв. mode: keep_applications або close_applications (потрібне ще recruiting.application.move). Уже в резерві — без змін.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `enterReserve$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  enterReserve(params: EnterReserve$Params, context?: HttpContext): Observable<CandidateDto> {
+    const resp = this.enterReserve$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateDto>): CandidateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `leaveReserve()` */
+  static readonly LeaveReservePath = '/api/v1/recruiting/candidates/{id}/reserve/leave';
+
+  /**
+   * Виводить кандидата з резерву (Q-120); причина необов'язкова, до 500 символів, потрапляє в історію резерву картки. Не в резерві — без змін.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `leaveReserve()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  leaveReserve$Response(params: LeaveReserve$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateDto>> {
+    const obs = leaveReserve(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Виводить кандидата з резерву (Q-120); причина необов'язкова, до 500 символів, потрапляє в історію резерву картки. Не в резерві — без змін.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `leaveReserve$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  leaveReserve(params: LeaveReserve$Params, context?: HttpContext): Observable<CandidateDto> {
+    const resp = this.leaveReserve$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateDto>): CandidateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getFormerEmployee()` */
+  static readonly GetFormerEmployeePath = '/api/v1/recruiting/candidates/{id}/former-employee';
+
+  /**
+   * Чи працював кандидат у компанії раніше (Q-72): точний збіг email з копією 1С. Без дат, причини звільнення й рекомендації; exitCaseId — лише тому, хто може відкрити справу. Потрібне recruiting.candidate.write або offboarding.reason.read, інакше 403. Показ — у журналі доступу.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getFormerEmployee()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getFormerEmployee$Response(params: GetFormerEmployee$Params, context?: HttpContext): Observable<StrictHttpResponse<FormerEmployeeDto>> {
+    const obs = getFormerEmployee(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Чи працював кандидат у компанії раніше (Q-72): точний збіг email з копією 1С. Без дат, причини звільнення й рекомендації; exitCaseId — лише тому, хто може відкрити справу. Потрібне recruiting.candidate.write або offboarding.reason.read, інакше 403. Показ — у журналі доступу.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getFormerEmployee$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getFormerEmployee(params: GetFormerEmployee$Params, context?: HttpContext): Observable<FormerEmployeeDto> {
+    const resp = this.getFormerEmployee$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<FormerEmployeeDto>): FormerEmployeeDto => r.body)
     );
   }
 
@@ -1848,6 +1984,37 @@ export class RecruitingService extends BaseService {
     );
   }
 
+  /** Path part for operation `setOfferSalary()` */
+  static readonly SetOfferSalaryPath = '/api/v1/recruiting/applications/{id}/offer/salary';
+
+  /**
+   * C&B вносить у чернетку оферу лише оклад (Q-340); інших умов тут немає. Потрібні recruiting.offer.salary й org.salary.read на підрозділ вакансії. 404 offer_not_found — рекрутер ще не створив чернетки; 409 offer_not_draft — офер уже на погодженні чи закритий.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `setOfferSalary()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setOfferSalary$Response(params: SetOfferSalary$Params, context?: HttpContext): Observable<StrictHttpResponse<OfferDto>> {
+    const obs = setOfferSalary(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * C&B вносить у чернетку оферу лише оклад (Q-340); інших умов тут немає. Потрібні recruiting.offer.salary й org.salary.read на підрозділ вакансії. 404 offer_not_found — рекрутер ще не створив чернетки; 409 offer_not_draft — офер уже на погодженні чи закритий.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `setOfferSalary$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  setOfferSalary(params: SetOfferSalary$Params, context?: HttpContext): Observable<OfferDto> {
+    const resp = this.setOfferSalary$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OfferDto>): OfferDto => r.body)
+    );
+  }
+
   /** Path part for operation `cancelOffer()` */
   static readonly CancelOfferPath = '/api/v1/recruiting/applications/{id}/offer/cancel';
 
@@ -1910,7 +2077,7 @@ export class RecruitingService extends BaseService {
   static readonly DecideOfferPath = '/api/v1/recruiting/applications/{id}/offer/decision';
 
   /**
-   * Рішення за кроком погодження: погодити або повернути з коментарем (повернення закриває решту кроків). 403 — крок не ваш; 409 self_approval — ви подали цей офер; 409 offer_step_closed — крок уже закрито.
+   * Рішення за кроком погодження: погодити або повернути з коментарем (повернення закриває решту кроків). 403 — крок не ваш; 409 self_approval — ви подали цей офер; 409 offer_salary_author — ви вносили оклад, а в підрозділі є інший C&B; 409 offer_step_closed — крок уже закрито.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `decideOffer()` instead.
@@ -1923,7 +2090,7 @@ export class RecruitingService extends BaseService {
   }
 
   /**
-   * Рішення за кроком погодження: погодити або повернути з коментарем (повернення закриває решту кроків). 403 — крок не ваш; 409 self_approval — ви подали цей офер; 409 offer_step_closed — крок уже закрито.
+   * Рішення за кроком погодження: погодити або повернути з коментарем (повернення закриває решту кроків). 403 — крок не ваш; 409 self_approval — ви подали цей офер; 409 offer_salary_author — ви вносили оклад, а в підрозділі є інший C&B; 409 offer_step_closed — крок уже закрито.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `decideOffer$Response()` instead.
@@ -2003,7 +2170,7 @@ export class RecruitingService extends BaseService {
   static readonly RespondOfferPath = '/api/v1/recruiting/applications/{id}/offer/response';
 
   /**
-   * Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку; внесену відповідь можна змінити на протилежну, доки заявка відкрита. 409 offer_not_sent.
+   * Відповідь кандидата, яку вносить рекрутер; відмова — з причиною й, для звіту «Офери», її видом (reasonKind: salary, other_offer, counter_offer, conditions, location, other). Можна й після спливу строку; внесену відповідь можна змінити на протилежну, доки заявка відкрита. 409 offer_not_sent.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `respondOffer()` instead.
@@ -2016,7 +2183,7 @@ export class RecruitingService extends BaseService {
   }
 
   /**
-   * Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку; внесену відповідь можна змінити на протилежну, доки заявка відкрита. 409 offer_not_sent.
+   * Відповідь кандидата, яку вносить рекрутер; відмова — з причиною й, для звіту «Офери», її видом (reasonKind: salary, other_offer, counter_offer, conditions, location, other). Можна й після спливу строку; внесену відповідь можна змінити на протилежну, доки заявка відкрита. 409 offer_not_sent.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `respondOffer$Response()` instead.

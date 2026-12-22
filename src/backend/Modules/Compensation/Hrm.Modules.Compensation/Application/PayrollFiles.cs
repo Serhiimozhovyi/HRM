@@ -107,7 +107,7 @@ public static class PayrollFiles
         return ms.ToArray();
     }
 
-    private static string Value(JsonElement item, string column)
+    internal static string Value(JsonElement item, string column)
     {
         var name = SalaryRangeFiles.Camel(column);
         foreach (var p in item.EnumerateObject())

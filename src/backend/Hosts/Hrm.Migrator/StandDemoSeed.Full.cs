@@ -101,7 +101,7 @@ internal static partial class StandDemoSeed
         await transaction.CommitAsync(ct);
     }
 
-    /// <summary>Офер для кандидата на етапі «Офер» демо-відділу: версія 1 скасована, версія 2 — чернетка з окладом. Охорона — будь-який офер демо-відділу.</summary>
+    /// <summary>Офер для кандидата на етапі «Офер» демо-відділу: версія 1 скасована, версія 2 — чернетка, що чекає окладу від C&amp;B. Охорона — будь-який офер демо-відділу.</summary>
     private static async Task SeedOffers(IServiceProvider sp, Guid department, TimeProvider time, CancellationToken ct)
     {
         var db = sp.GetRequiredService<RecruitingDbContext>();
@@ -117,13 +117,15 @@ internal static partial class StandDemoSeed
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var first = new Offer(row.Id, 1, department);
         first.SetTerms(row.Title, today.AddDays(14), 3, "Вигадані умови: графік 5/2, 8 годин (демо).", today.AddDays(5));
-        first.SetSalary(row.Salary ?? DemoSalary, "UAH");
+        first.SetSalary(row.Salary ?? DemoSalary, "UAH", null, now.AddDays(-2));
         db.Offers.Add(first);
         await db.SaveChangesAsync(ct);
         first.Cancel(now.AddDays(-1));
         await db.SaveChangesAsync(ct);
         var second = new Offer(row.Id, 2, department);
         second.CopyFrom(first);
+        // Чернетка чекає окладу від C&B (Q-340): у «Вхідних» C&B стенду є що внести.
+        second.SetSalary(null, "UAH", null, now);
         second.SetTerms(row.Title, today.AddDays(21), 2, "Вигадані умови після уточнення: графік 5/2 (демо).", today.AddDays(7));
         db.Offers.Add(second);
         await db.SaveChangesAsync(ct);

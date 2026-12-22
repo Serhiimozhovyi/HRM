@@ -14,7 +14,7 @@ const app = (id: string, vacancyTitle: string, stageName: string, status = 'acti
 });
 const cand = (applications: CandidateApplicationDto[]): CandidateDto => ({
   id: 'c1', number: 1, fullName: 'Тест Кандидат', email: 'test@example.com', phones: ['+380000000001'], city: 'Полтава',
-  sourceCode: 'site', sourceName: 'Сайт', consentGivenOn: '2026-12-01', createdAt: '2026-12-01T00:00:00Z', createdBy: null,
+  sourceCode: 'site', sourceName: 'Сайт', consentGivenOn: '2026-12-01', createdAt: '2026-12-01T00:00:00Z', createdBy: null, reserveHistory: [],
   files: [], mergedIntoId: null, applications,
 });
 
@@ -79,7 +79,7 @@ describe('CandidateList — швидка картка', () => {
     TestBed.configureTestingModule({ providers: [
       provideRouter([{ path: '**', component: CandidateList }]), provideTestI18n(), provideFakeAuth([]),
       { provide: RecruitingService, useValue: {
-        listCandidates: () => of({ items: [row], nextCursor: null }),
+        searchCandidates: () => of({ items: [row], nextCursor: null }), listCandidateViews: () => of([]),
         getCandidate: () => of(cand([app('a1', 'Агроном', 'Скринінг')])), getApplication: () => of(), getShortlist: () => of(),
       } },
     ] });

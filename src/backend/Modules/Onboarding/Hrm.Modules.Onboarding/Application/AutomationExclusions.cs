@@ -81,3 +81,14 @@ internal sealed class AutomationExclusions(OnboardingDbContext db, IFeatureToggl
     public static async Task<bool> Enabled(IFeatureToggles toggles, CancellationToken ct) =>
         await toggles.IsEnabled(OnboardingFeatureKeys.Module, ct) && await toggles.IsEnabled(OnboardingModule.AutomationExclusionFeature.Key, ct);
 }
+
+/// <summary>Наставники чинних справ адаптації для правил навчання; вимкнений модуль — нікого.</summary>
+internal sealed class MentorAssignments(OnboardingDbContext db, IFeatureToggles toggles) : IMentorAssignments
+{
+    public async Task<IReadOnlyList<MentorAssignment>> Active(CancellationToken ct = default)
+    {
+        if (!await toggles.IsEnabled(OnboardingFeatureKeys.Module, ct)) return [];
+        return await db.Cases.AsNoTracking().Where(c => c.MentorUserId != null && CaseStatuses.Active.Contains(c.Status))
+            .OrderBy(c => c.Id).Select(c => new MentorAssignment(c.Id, c.MentorUserId!.Value)).ToListAsync(ct);
+    }
+}

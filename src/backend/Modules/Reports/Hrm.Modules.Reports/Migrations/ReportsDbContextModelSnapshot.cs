@@ -142,6 +142,11 @@ namespace Hrm.Modules.Reports.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("long_absence_end");
 
+                    b.Property<decimal?>("OvertimeHours")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("overtime_hours");
+
                     b.Property<Guid>("PersonId")
                         .HasColumnType("uuid")
                         .HasColumnName("person_id");
@@ -328,6 +333,10 @@ namespace Hrm.Modules.Reports.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("enterprise_id");
 
+                    b.Property<int?>("Deferred")
+                        .HasColumnType("integer")
+                        .HasColumnName("deferred");
+
                     b.Property<int>("DemobilizedActive")
                         .HasColumnType("integer")
                         .HasColumnName("demobilized_active");
@@ -352,6 +361,53 @@ namespace Hrm.Modules.Reports.Migrations
                         .HasName("pk_military_month");
 
                     b.ToTable("military_month", "reports");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Reports.Domain.MilitaryQuota", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("EnterpriseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("enterprise_id");
+
+                    b.Property<int>("Percent")
+                        .HasColumnType("integer")
+                        .HasColumnName("percent");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_military_quota");
+
+                    b.HasIndex("EnterpriseId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_military_quota_enterprise_id");
+
+                    b.ToTable("military_quota", "reports");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Reports.Domain.PositionMonth", b =>

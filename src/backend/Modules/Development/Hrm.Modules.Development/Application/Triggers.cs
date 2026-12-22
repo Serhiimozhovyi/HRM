@@ -21,7 +21,8 @@ public sealed record TriggerRunResult(bool Busy, Guid? RunId, string? Status, in
 /// під keyset).
 /// </summary>
 internal sealed class TriggerDetector(
-    DevelopmentDbContext db, IEmploymentFacts facts, IFeatureToggles toggles, ISettings settings, TimeProvider time, ILogger<TriggerDetector> log)
+    DevelopmentDbContext db, IEmploymentFacts facts, LearningPeople people, IEnumerable<IMentorAssignments> mentors, IFeatureToggles toggles, ISettings settings, TimeProvider time,
+    ILogger<TriggerDetector> log)
 {
     public const string LockKey = "develop.triggers";
     public const int PageSize = 500;
@@ -112,6 +113,7 @@ internal sealed class TriggerDetector(
                 run.Count(h, t, m);
                 after = last;
             }
+            if (emit) await NewcomerMentors(run.Id, today, ct);
             var guarded = LearningTriggers.Guarded.ToList();
             var anyGuarded = await db.Rules.AnyAsync(r => r.Status == RuleStatuses.Active && guarded.Contains(r.Trigger), ct);
             run.Finish(TriggerGuard.Holds(run.Transfers, run.Managers, threshold, anyGuarded), time.GetUtcNow());
@@ -197,6 +199,30 @@ internal sealed class TriggerDetector(
         }
         foreach (var entry in db.ChangeTracker.Entries<PlacementSeenRow>().ToList()) entry.State = EntityState.Detached;
         return (hiresCount, transfers, managers);
+    }
+
+    /// <summary>
+    /// Наставники новачків (Q-179): подія за основним місцем роботи наставника, одна на справу. Наставник без зв'язку облікового запису з працівником чи без чинного місця
+    /// чекає наступного проходу. У лічильники проходу не входить: запобіжник стосується лише змін з Org.
+    /// </summary>
+    private async Task NewcomerMentors(Guid runId, DateOnly today, CancellationToken ct)
+    {
+        var active = new List<MentorAssignment>();
+        foreach (var source in mentors) active.AddRange(await source.Active(ct));
+        if (active.Count == 0) return;
+        var persons = await people.Persons(active.Select(a => a.MentorUserId), ct);
+        var placements = await people.Placements(persons.Values, ct);
+        var now = time.GetUtcNow();
+        foreach (var a in active)
+        {
+            if (!persons.TryGetValue(a.MentorUserId, out var person) || !placements.TryGetValue(person, out var p)
+                || p is not { Active: true, EmploymentId: { } employment, DepartmentId: { } department, PositionId: { } position }) continue;
+            await db.Database.ExecuteSqlAsync($"""
+                insert into develop.trigger_event (id, run_id, trigger, source_ref, person_id, employment_id, department_id, position_id, occurred_on, detected_at, created_at)
+                values ({Guid.CreateVersion7()}, {runId}, {LearningTriggers.NewcomerMentor}, {LearningTriggers.NewcomerMentorRef(a.CaseId, person)}, {person}, {employment}, {department}, {position}, {today}, {now}, {now})
+                on conflict (source_ref) do nothing
+                """, ct);
+        }
     }
 
     private async Task DeleteAfter(Guid last, CancellationToken ct) =>

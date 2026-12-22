@@ -16,6 +16,7 @@ export const PERMISSIONS = {
   decisionWrite: 'recruiting.decision.write',
   offerRead: 'recruiting.offer.read',
   offerWrite: 'recruiting.offer.write',
+  offerSalary: 'recruiting.offer.salary',
   offerApproveSalary: 'recruiting.offer.approve_salary',
   offerApproveHrbp: 'recruiting.offer.approve_hrbp',
   publicationWrite: 'recruiting.publication.write',
@@ -49,6 +50,7 @@ export const PERMISSIONS = {
   onboardingProbationAck: 'onboarding.probation.ack',
   onboardingTemplateRead: 'onboarding.template.read',
   onboardingTemplateManage: 'onboarding.template.manage',
+  onboardingTemplatePropose: 'onboarding.template.propose',
   onboardingMyPlan: 'onboarding.my-plan',
   onboardingCheckpointRespond: 'onboarding.checkpoint.respond',
   offboardingCaseRead: 'offboarding.case.read',
@@ -139,4 +141,7 @@ export const PERMISSIONS = {
   togglesRead: 'settings.toggle.read',
   togglesWrite: 'settings.toggle.write',
   settingsWrite: 'settings.setting.write',
+  /** Код Telegram працівнику без облікового запису. */
+  telegramManage: 'notifications.telegram.manage',
+  telegramTest: 'notifications.telegram.test',
 } as const;

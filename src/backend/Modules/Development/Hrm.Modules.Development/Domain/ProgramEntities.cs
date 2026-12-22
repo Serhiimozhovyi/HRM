@@ -47,7 +47,10 @@ public static class LearningTriggers
     public const string Reserve = "reserve";
     public const string Mentor = "mentor";
 
-    public static readonly IReadOnlyList<string> Supported = [Hire, Transfer, Manager, Reserve, Mentor];
+    /// <summary>Став наставником новачка (Q-179): людина про це знає, тож курс призначається сам, на відміну від <see cref="Mentor"/>.</summary>
+    public const string NewcomerMentor = "newcomer_mentor";
+
+    public static readonly IReadOnlyList<string> Supported = [Hire, Transfer, Manager, Reserve, Mentor, NewcomerMentor];
 
     /// <summary>Тригери, за якими HRM лише пропонує навчання координатору. Подій тригерів і рядків застосування для них немає.</summary>
     public static readonly IReadOnlyList<string> Proposed = [Reserve, Mentor];
@@ -56,6 +59,9 @@ public static class LearningTriggers
     public static readonly IReadOnlyList<string> Guarded = [Transfer, Manager];
 
     public static string HireRef(Guid employmentId) => $"hire:{employmentId}";
+
+    /// <summary>Один раз на справу й наставника: повторний прохід події не дублює.</summary>
+    public static string NewcomerMentorRef(Guid caseId, Guid personId) => $"newcomer_mentor:{caseId}:{personId}";
 
     /// <summary>
     /// Переведення з датою виявлення (за Києвом): повтор A→B→A→B у межах ретенції — нова подія; дублі в межах доби (імпорт і 07:00) відкидає
@@ -207,11 +213,11 @@ public static class TriggerGuard
         runStatus == TriggerRunStatuses.Held || (runStatus == TriggerRunStatuses.Failed && pendingGuarded);
 
     /// <summary>
-    /// Чи застосовувати подію проходу: лише з завершених; <c>transfer</c>/<c>manager</c> — з <c>finished</c> чи <c>confirmed</c>; <c>hire</c> — з будь-якого
-    /// завершеного (прийоми не утримуються).
+    /// Чи застосовувати подію проходу: лише з завершених; <c>transfer</c>/<c>manager</c> — з <c>finished</c> чи <c>confirmed</c>; <c>hire</c> і
+    /// <c>newcomer_mentor</c> — з будь-якого завершеного (їх не утримуємо).
     /// </summary>
     public static bool Applicable(string trigger, string runStatus, DateTimeOffset? runFinishedAt) =>
-        runFinishedAt is not null && (trigger == LearningTriggers.Hire
+        runFinishedAt is not null && (!LearningTriggers.Guarded.Contains(trigger)
             ? runStatus is TriggerRunStatuses.Finished or TriggerRunStatuses.Held or TriggerRunStatuses.Confirmed or TriggerRunStatuses.Discarded or TriggerRunStatuses.Failed
             : runStatus is TriggerRunStatuses.Finished or TriggerRunStatuses.Confirmed);
 }

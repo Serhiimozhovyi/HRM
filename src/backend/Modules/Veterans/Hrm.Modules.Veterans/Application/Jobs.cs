@@ -151,7 +151,7 @@ internal sealed class VeteransJobs(
             db.Publications.RemoveRange(publications);
             db.Posts.RemoveRange(posts);
             // Notifications стирає листи й повідомлення розсилки цих публікацій у тій самій транзакції з видаленням (outbox).
-            var distributed = publications.Where(x => PostChannels.IsDistribution(x.Channel)).Select(x => x.Id).ToList();
+            var distributed = publications.Where(x => x.Adapter != PublicationAdapters.Manual).Select(x => x.Id).ToList();
             if (distributed.Count > 0) db.Publish(new VeteranPostPurged(distributed), time);
             await db.SaveChangesAsync(ct);
             db.ChangeTracker.Clear();
