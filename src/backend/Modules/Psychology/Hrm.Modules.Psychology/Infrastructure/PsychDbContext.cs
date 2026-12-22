@@ -55,6 +55,7 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<Consultation> Consultations => Set<Consultation>();
     public DbSet<Topic> Topics => Set<Topic>();
+    public DbSet<ConsultationTopic> ConsultationTopics => Set<ConsultationTopic>();
     public DbSet<Assessment> Assessments => Set<Assessment>();
     public DbSet<GroupEvent> GroupEvents => Set<GroupEvent>();
     public DbSet<GroupParticipant> GroupParticipants => Set<GroupParticipant>();
@@ -139,6 +140,16 @@ public sealed class PsychDbContext(DbContextOptions<PsychDbContext> options, IOu
             b.HasIndex(x => x.HeldOn);
             b.HasIndex(x => x.ClientId);
             b.HasIndex(x => new { x.EnterpriseId, x.HeldOn });
+            b.HasMany(x => x.Topics).WithOne().HasForeignKey(t => t.ConsultationId).OnDelete(DeleteBehavior.Cascade);
+            b.Navigation(x => x.Topics).UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+        modelBuilder.Entity<ConsultationTopic>(b =>
+        {
+            b.ToTable("consultation_topic");
+            b.HasKey(x => new { x.ConsultationId, x.TopicCode });
+            b.Property(x => x.TopicCode).HasMaxLength(50);
+            b.HasOne<Topic>().WithMany().HasForeignKey(x => x.TopicCode).HasPrincipalKey(t => t.Code).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.TopicCode);
         });
         modelBuilder.Entity<Topic>(b =>
         {
