@@ -7,7 +7,7 @@ owners: [Serhii Mozhovyi]
 prd:
 brd: ../brd.md
 jira: []
-pr: [132, 142]
+pr: [132, 142, 144]
 created: 2026-12-14
 updated: 2026-12-22
 ---
