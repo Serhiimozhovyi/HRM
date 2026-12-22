@@ -56,11 +56,13 @@ const numberFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 });
       <ui-empty-state icon="info" [title]="'psych.reports.off' | transloco" data-test="report-off" />
     } @else if (error()) {
       <p class="notice warn" role="alert" data-test="report-error">{{ error() }}</p>
+    } @else if (loading()) {
+      <p class="ui-mute" role="status">{{ 'psych.reports.loading' | transloco }}</p>
     }
     @if (report(); as r) {
       <h2 class="h2" data-test="report-title">{{ r.title }}: {{ r.from | kyivDate }} – {{ r.to | kyivDate }}</h2>
       @if (r.profile !== 'own') { <p class="notice" data-test="report-note">{{ 'psych.reports.note' | transloco: { min: n(r.minGroup) } }}</p> }
-      <div class="stack" [attr.aria-busy]="loading()">
+      <div class="stack">
         @for (s of r.sections; track s.key) {
           <section class="card" [attr.data-test]="'section-' + s.key">
             @if (s.rows.length === 0) {
@@ -148,13 +150,15 @@ export class PsychReports implements OnInit {
 
   private load(): void {
     const { code, period, from, to } = { code: this.code(), period: this.period(), from: this.from(), to: this.to() };
+    // Попередній звіт прибираємо одразу: під новими фільтрами його числа читалися б як відповідь на них.
+    this.report.set(null);
+    const id = ++this.request;
     // Порожня чи недописана дата — чекаємо, поки її введуть.
     if (!from || (period === 'custom' && !to)) return;
-    const id = ++this.request;
     this.loading.set(true);
     const call = this.profile() === 'hr'
       ? this.api.getPsychHrReport({ code, period, from }, quiet())
-      : this.api.getPsychServiceReport({ code, period, from, ...(period === 'custom' ? { to } : {}), mine: this.mine() }, quiet());
+      : this.api.getPsychServiceReport({ code, period, from, ...(period === 'custom' ? { to } : {}), mine: !this.lead() || this.mine() }, quiet());
     call.subscribe({
       next: (r) => { if (id === this.request) this.show(r, null); },
       error: (e: HttpErrorResponse) => { if (id === this.request) this.show(null, e); },

@@ -75,12 +75,12 @@
       },
       "byFormat": {
         "in_person": {
-          "suppressed": false,
-          "value": 10
-        },
-        "online": {
           "suppressed": true,
           "value": null
+        },
+        "online": {
+          "suppressed": false,
+          "value": 6
         },
         "phone": {
           "suppressed": true,
@@ -92,8 +92,8 @@
       "enterprise": "Вигадане підприємство статистики",
       "enterpriseId": "5e0a7c11-0000-4000-8000-00000000e001",
       "repeat": {
-        "suppressed": false,
-        "value": 5
+        "suppressed": true,
+        "value": null
       },
       "suppressed": false,
       "topics": [],
@@ -153,12 +153,12 @@
       },
       "byFormat": {
         "in_person": {
-          "suppressed": false,
-          "value": 16
-        },
-        "online": {
           "suppressed": true,
           "value": null
+        },
+        "online": {
+          "suppressed": false,
+          "value": 11
         },
         "phone": {
           "suppressed": true,

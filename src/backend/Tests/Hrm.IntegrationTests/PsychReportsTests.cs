@@ -8,7 +8,7 @@ namespace Hrm.IntegrationTests;
 
 /// <summary>
 /// Звіти служби (TDD reporting-export, PR 3; БВ-12, БВ-19): профілі HR, служби й психолога, пороги, журнал перегляду. Дані вигадані, за
-/// лютий і березень 2019 року — у цьому періоді немає рядків інших тестів.
+/// лютий — квітень 2019 року — у цьому періоді немає рядків інших тестів.
 /// </summary>
 [Collection("hrm")]
 public class PsychReportsTests(HrmFixture fx) : IAsyncLifetime
@@ -16,6 +16,7 @@ public class PsychReportsTests(HrmFixture fx) : IAsyncLifetime
     private const string B = PsychHarness.Base;
     private const string Feb = "period=month&from=2019-02-01";
     private const string Mar = "period=month&from=2019-03-01";
+    private const string Apr = "period=month&from=2019-04-01";
     private static readonly Guid A = Guid.Parse("5e0a7c12-0000-4000-8000-00000000e001");
     private static readonly Guid Small = Guid.Parse("5e0a7c12-0000-4000-8000-00000000e002");
     private readonly PsychHarness _psych = new(fx);
@@ -48,14 +49,15 @@ public class PsychReportsTests(HrmFixture fx) : IAsyncLifetime
     private Task Cleanup() => fx.Exec($"""
         delete from psych.consultation where enterprise_id in ('{A}', '{Small}');
         delete from psych.assessment where enterprise_id in ('{A}', '{Small}');
-        delete from psych.group_participant where event_id = '{Id('a', 1)}';
-        delete from psych.group_event where id = '{Id('a', 1)}';
+        delete from psych.group_participant where event_id in ('{Id('a', 1)}', '{Id('a', 2)}', '{Id('a', 3)}');
+        delete from psych.group_event where id in ('{Id('a', 1)}', '{Id('a', 2)}', '{Id('a', 3)}');
         delete from psych.client where enterprise_id in ('{A}', '{Small}');
         delete from org.enterprise where id in ('{A}', '{Small}');
         """);
 
     /// <summary>
     /// Клієнти 1–12 — підприємство А (Цех 6, Офіс 4, Склад 2), 13–18 — мале Б. Лютий: А — 12 (ветерани 1–5), Б — 3 (ветеран один).
+    /// Квітень: лише А — 9 ветеранів і 3 працівники; БСТ з 3 учасниками, тренінг з 9.
     /// Березень: А — 12, Б — 6; діагностики А — 6 кандидатів (співбесіди — 5 з них), Б — 2; один тренінг з 6 учасниками А.
     /// </summary>
     private async Task Seed()
@@ -68,7 +70,8 @@ public class PsychReportsTests(HrmFixture fx) : IAsyncLifetime
         string Consultation(int id, int client, string date, Guid staff, bool veteran) =>
             $"('{Id('d', id)}', '{Id('c', client)}', '{staff}', '{date}', '{date}T09:00:00Z', 'online', 'primary', '{(veteran ? "veteran" : "employee")}', {(veteran ? "'adaptation'" : "null")}, 60, 'final', '{(client <= 12 ? A : Small)}', now())";
         var consultations = Enumerable.Range(1, 15).Select(n => Consultation(n, n, $"2019-02-{n:D2}", _first.StaffId, n <= 5 || n == 13))
-            .Concat(Enumerable.Range(1, 18).Select(n => Consultation(100 + n, n, $"2019-03-{n:D2}", n <= 12 ? _first.StaffId : _second.StaffId, false)));
+            .Concat(Enumerable.Range(1, 18).Select(n => Consultation(100 + n, n, $"2019-03-{n:D2}", n <= 12 ? _first.StaffId : _second.StaffId, false)))
+            .Concat(Enumerable.Range(1, 12).Select(n => Consultation(200 + n, n, $"2019-04-{n:D2}", _first.StaffId, n <= 9)));
         var cards = Enumerable.Range(1, 8).Select(n =>
             $"('{Id('f', n)}', 'diagnostics', 'reports-test-{n}', 'test', 'test', 'test', '{(n <= 6 ? A : Small)}', '{_first.StaffId}', '2019-03-10', 1, now(), 'psychologist_written', 'recommended', 'final', 1, now())");
         string Procedure(int id, int card, string type, string conclusion) =>
@@ -89,9 +92,14 @@ public class PsychReportsTests(HrmFixture fx) : IAsyncLifetime
             insert into psych.assessment_procedure (id, assessment_id, activity_type, staff_id, held_on, consent_version, consent_at, consent_source, conclusion, status, revision, created_at) values
             {string.Join(",\n", procedures)};
             insert into psych.group_event (id, kind, title, host_staff_id, starts_at, ends_at, format, audience_enterprise_ids, self_registration, status, held_count, taken, waitlist_next, feedback_count, created_at)
-              values ('{Id('a', 1)}', 'training', 'Вигаданий тренінг', '{_first.StaffId}', '2019-03-12T09:00:00Z', '2019-03-12T11:00:00Z', 'in_person', array[]::uuid[], false, 'held', 8, 6, 1, 0, now());
+              values ('{Id('a', 1)}', 'training', 'Вигаданий тренінг', '{_first.StaffId}', '2019-03-12T09:00:00Z', '2019-03-12T11:00:00Z', 'in_person', array[]::uuid[], false, 'held', 8, 6, 1, 0, now()),
+              ('{Id('a', 2)}', 'bst_group', 'Вигаданий сеанс', '{_first.StaffId}', '2019-04-12T09:00:00Z', '2019-04-12T10:00:00Z', 'in_person', array[]::uuid[], false, 'held', 3, 3, 1, 0, now()),
+              ('{Id('a', 3)}', 'training', 'Вигаданий тренінг', '{_first.StaffId}', '2019-04-13T09:00:00Z', '2019-04-13T10:00:00Z', 'in_person', array[]::uuid[], false, 'held', 9, 9, 1, 0, now());
             insert into psych.group_participant (id, event_id, client_id, status, source, consent_version, consent_source, created_at)
               select gen_random_uuid(), '{Id('a', 1)}', id, 'attended', 'staff', 1, 'psychologist', now() from psych.client where id in ({string.Join(',', Enumerable.Range(1, 6).Select(n => $"'{Id('c', n)}'"))});
+            insert into psych.group_participant (id, event_id, client_id, status, source, consent_version, consent_source, created_at)
+              select gen_random_uuid(), case when id in ('{Id('c', 1)}', '{Id('c', 2)}', '{Id('c', 3)}') then '{Id('a', 2)}'::uuid else '{Id('a', 3)}'::uuid end, id, 'attended', 'staff', 1, 'psychologist', now()
+              from psych.client where enterprise_id = '{A}';
             """);
     }
 
@@ -218,6 +226,28 @@ public class PsychReportsTests(HrmFixture fx) : IAsyncLifetime
         Cells(trainings, "kinds", "training").ShouldBe([1, 8, 6, 2]);
         Cells(await Get(_hr, $"stats/reports/trainings?{Mar}"), "enterprises", $"{A}:training").ShouldBe([1, 6]);
         Cells(await Get(_hr, $"stats/reports/activity?{Mar}"), "enterprises", A.ToString()).ShouldBe([12, 12, null, null, 1, 6, 6, 5]);
+    }
+
+    [Fact]
+    public async Task Sections_of_one_report_do_not_reveal_each_other()
+    {
+        var consultations = await Get(_lead, $"reports/consultations?{Apr}");
+        Cells(consultations, "totals", "clients").ShouldBe([12]);
+        // Троє працівників приховані разом з ветеранами; етапи (9 «адаптація») дали б 12 − 9 = 3.
+        Cells(consultations, "category", "veteran").ShouldBe([null]);
+        Cells(consultations, "veteranStage", "adaptation").ShouldBe([null]);
+
+        // БСТ (3 учасники) приховано разом з тренінгом (9): ні учасники, ні відвідування, ні зведений звіт їх не показують.
+        Cells(await Get(_lead, $"reports/trainings?{Apr}"), "kinds", "training").ShouldBe([1, null, null, 1]);
+        Cells(await Get(_lead, $"reports/bst?{Apr}"), "kinds", "bst_group").ShouldBe([1, null, null, 1]);
+        var activity = await Get(_lead, $"reports/activity?{Apr}");
+        Cells(activity, "totals", "trainingsParticipants").ShouldBe([null]);
+        Cells(activity, "totals", "bstParticipants").ShouldBe([null]);
+        Cells(await Get(_hr, $"stats/reports/activity?{Apr}"), "enterprises", A.ToString()).ShouldBe([12, 12, null, null, null, null, null, null]);
+
+        // Ведучий свої числа бачить.
+        Cells(await Get(_first.Client, $"reports/bst?{Apr}"), "kinds", "bst_group").ShouldBe([1, 3, 3, 1]);
+        (await _lead.Get($"{B}/reports/activity?period=year&from=9999-12-31")).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
     }
 
     [Fact]

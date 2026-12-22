@@ -56,8 +56,8 @@ public sealed record ReportDto(string Code, string Title, string Profile, string
 /// Звіти служби (TDD reporting-export §3). Числа підприємств — ті самі, що в <see cref="StatsService"/>. Імен, кодів клієнтів і карток немає в жодному профілі.
 /// <list type="bullet">
 /// <item>HR: підприємства області, підрозділи — лише в консультаціях; прихований підрозділ не називається (сама назва — вже факт звернення).</item>
-/// <item>Служба: підсумки, розрізи й навантаження психологів. Клітинка ховається й тоді, коли з неї та звіту HR виводиться мала група
-/// (<see cref="Table{T}.HiddenKeys"/>, <c>residual</c>). Кількість консультацій, заходів і годин — навантаження, без порогу.</item>
+/// <item>Служба: підсумки, розрізи й навантаження психологів. Число про людей видно, лише коли його видно в кожному підприємстві, де такі люди є:
+/// тоді воно — сума клітинок звіту HR і нічого нового не відкриває. Кількість консультацій, процедур, заходів і годин — навантаження, без порогу.</item>
 /// <item>Власна діяльність: без порогу (свої картки психолог бачить і так), крім оцінок опитувань — вони анонімні й для ведучого.</item>
 /// </list>
 /// </summary>
@@ -70,6 +70,7 @@ public sealed class ReportsService(
     private const string NoDepartment = "Підрозділ не вказано";
     private const string OtherDepartments = "Інші підрозділи (малі групи)";
     private const string TopicsNote = "У консультації може бути кілька тем, тому сума часток буває більшою за 100 %.";
+    private const string ParticipantsNote = "Учасник, який був на заходах різних видів, рахується в кожному виді.";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
     public async Task<ReportDto> ForHr(string code, string? period, DateOnly? from, CancellationToken ct)
@@ -103,6 +104,7 @@ public sealed class ReportsService(
             throw PsychErrors.NotFound();
         period ??= "month";
         var anchor = from ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), BookingRules.Kyiv).DateTime);
+        if (anchor.Year is < 2000 or > 2100 || to?.Year is < 2000 or > 2100) throw PsychErrors.Invalid("Дата має бути між 2000 і 2100 роками.");
         DateOnly start, end;
         if (period is "week" or "custom")
         {
@@ -166,35 +168,30 @@ public sealed class ReportsService(
                     if (s.Groups)
                     {
                         var bst = groups[e.Id].ByKind?.GetValueOrDefault(GroupKinds.BstGroup);
-                        var (events, participants) = OtherGroups(s, groupRows.Where(r => r.EnterpriseId == e.Id).ToList(), groups[e.Id]);
+                        var (events, participants) = OtherGroups(groups[e.Id]);
                         cells.AddRange([Cell(bst?.Events), Cell(bst?.Participants), events, participants]);
                     }
                     if (s.Assessments)
                         foreach (var type in ActivityTypes.All)
                         {
                             var mine = procedures.Where(p => p.EnterpriseId == e.Id && p.ActivityType == type).ToList();
-                            cells.Add(mine.Count == 0 || ProcedureTable(s).Check.Hidden(mine) ? Hidden : Cell(mine.Count));
+                            cells.Add(mine.Count == 0 || ProcedureTable(s).Hidden(mine) ? Hidden : Cell(mine.Count));
                         }
                     return new ReportRow(e.Id.ToString(), null, e.Name, cells);
                 }).ToList();
-                return [new ReportSection("enterprises", "За підприємствами", "Підприємство", columns, rows, null)];
+                return [new ReportSection("enterprises", "За підприємствами", "Підприємство", columns, rows, s.Groups ? ParticipantsNote : null)];
             }
         }
     }
 
     /// <summary>
-    /// Заходи, крім БСТ, одним числом: ховаються, якщо мала вся група або її частина, прихована в розрізі за видами (інакше «разом − видимі
-    /// види» відкриє її), чи прихований БСТ («усі заходи − ці» = БСТ).
+    /// Заходи, крім БСТ, одним числом — сума видимих клітинок за видами; прихований хоч один вид ховає суму. Людина, яка була на двох видах,
+    /// рахується в кожному: число різних людей за всіма видами відкрило б, скільки осіб відвідали лише один із них.
     /// </summary>
-    private static (ReportCell Events, ReportCell Participants) OtherGroups(ReportScope s, List<GroupStatRow> rows, EnterpriseGroupStatsDto dto)
+    private static (ReportCell Events, ReportCell Participants) OtherGroups(EnterpriseGroupStatsDto dto)
     {
-        var mine = rows.Where(r => r.Kind != GroupKinds.BstGroup).ToList();
-        if (dto.Suppressed || mine.Count == 0) return (Hidden, Hidden);
-        var check = GroupTable(s).Check;
-        bool KindHidden(string kind) => dto.ByKind?.GetValueOrDefault(kind) is null or { Suppressed: true };
-        var hiddenKinds = mine.Where(r => KindHidden(r.Kind)).ToList();
-        if (check.Hidden(mine) || check.Hidden(hiddenKinds) || rows.Any(r => r.Kind == GroupKinds.BstGroup) && KindHidden(GroupKinds.BstGroup)) return (Hidden, Hidden);
-        return (Cell(mine.Select(r => r.EventId).Distinct().Count()), Cell(mine.Select(r => r.ClientId).Distinct().Count()));
+        var kinds = dto.ByKind?.Where(k => k.Key != GroupKinds.BstGroup).Select(k => k.Value).ToList() ?? [];
+        return kinds.Count == 0 || kinds.Any(k => k.Suppressed) ? (Hidden, Hidden) : (Cell(kinds.Sum(k => k.Events)), Cell(kinds.Sum(k => k.Participants)));
     }
 
     // ——— Служба і власна діяльність ———
@@ -209,6 +206,14 @@ public sealed class ReportsService(
             {
                 var rows = await stats.Consultations(s.Start, s.End, null, s.StaffId, ct);
                 var hr = await HrView(s, enterprises, rows, ct);
+                // Етапи ділять ветеранів, тож за період, де категорію приховано, приховано й усі етапи.
+                bool VeteransHidden(string period, DateOnly from)
+                {
+                    var slice = Table(s).Slice(rows, period, from);
+                    var view = hr.At(period, from);
+                    return new ReportTable<StatRow>(period, from, s.Min, r => r.ClientId, r => r.HeldOn)
+                        .HiddenKeys(slice, r => r.Category, view.Residual(slice, r => r.Category, e => e.ByCategory)).Contains(ClientCategories.Veteran);
+                }
                 var sections = new List<ReportSection>
                 {
                     ConsultationTotals(s, rows, hr),
@@ -217,17 +222,17 @@ public sealed class ReportsService(
                     await ServiceTopics(s, rows, hr, ct),
                     // Етап ветерана — лише служба (Q-316).
                     ConsultationCells(s, "veteranStage", "Етап шляху ветерана", "Етап", rows.Where(r => r.Category == ClientCategories.Veteran).ToList(),
-                        r => r.VeteranStage ?? "none", Stages, hr.Residual(rows, r => r.Category, e => e.ByCategory).Where(r => r.Category == ClientCategories.Veteran).ToList())
+                        r => r.VeteranStage ?? "none", Stages, [], VeteransHidden)
                 };
                 var table = Table(s);
                 var hidden = table.HiddenKeys(rows, r => r.EnterpriseId.ToString());
                 sections.Add(new ReportSection("enterprises", "За підприємствами", "Підприємство", [Count("consultations", "Консультації"), Count("clients", "Унікальні клієнти")],
-                    enterprises.Where(e => rows.Any(r => r.EnterpriseId == e.Id)).Select(e =>
+                    Listed(s, enterprises, rows, r => r.EnterpriseId).Select(e =>
                     {
                         var mine = rows.Where(r => r.EnterpriseId == e.Id).ToList();
-                        return new ReportRow(e.Id.ToString(), null, e.Name, hidden.Contains(e.Id.ToString()) ? [Hidden, Hidden] : [Cell(mine.Count), Cell(table.Subjects(mine))]);
+                        return new ReportRow(e.Id.ToString(), null, e.Name, mine.Count == 0 || hidden.Contains(e.Id.ToString()) ? [Hidden, Hidden] : [Cell(mine.Count), Cell(table.Subjects(mine))]);
                     }).ToList(), null));
-                sections.Add(await Departments(s, enterprises.Where(e => !hidden.Contains(e.Id.ToString())).ToList(), rows, ct));
+                sections.Add(await Departments(s, enterprises.Where(e => rows.Any(r => r.EnterpriseId == e.Id) && !hidden.Contains(e.Id.ToString())).ToList(), rows, ct));
                 if (service) sections.Add(await Workload(s, rows, [], [], ct));
                 return sections;
             }
@@ -236,17 +241,16 @@ public sealed class ReportsService(
                 var rows = await Procedures(s, Activity(s.Code), null, ct);
                 var table = ProcedureTable(s);
                 var perEnterprise = CandidateCells(s, rows);
-                var residual = service ? rows.Where(r => !perEnterprise.TryGetValue(r.EnterpriseId, out var hidden) || hidden.Contains(r.Conclusion) || r.EnterpriseId == Guid.Empty).ToList() : [];
-                var hiddenEnterprises = rows.Where(r => r.EnterpriseId == Guid.Empty || !perEnterprise.ContainsKey(r.EnterpriseId)).ToList();
+                var residual = rows.Where(r => !perEnterprise.TryGetValue(r.EnterpriseId, out var hidden) || hidden.Contains(r.Conclusion)).ToList();
                 var sections = new List<ReportSection>
                 {
                     new("totals", "Разом", "Показник", [Count("value", "Значення")],
                     [
                         new("procedures", null, ReportCodes.Titles[s.Code], [Cell(rows.Count)]),
-                        new("candidates", null, "Унікальні кандидати", [table.Total(rows, service ? hiddenEnterprises : [])])
+                        new("candidates", null, "Унікальні кандидати", [CandidateTotal(s, rows)])
                     ], null),
                     Rows(table, "conclusions", "За висновками", "Висновок", rows, r => r.Conclusion, Conclusions, residual),
-                    CandidateSection(s, enterprises.Where(e => rows.Any(r => r.EnterpriseId == e.Id)).ToList(), rows)
+                    CandidateSection(s, Listed(s, enterprises, rows, r => r.EnterpriseId).ToList(), rows)
                 };
                 if (service) sections.Add(await Workload(s, [], rows, [], ct));
                 return sections;
@@ -259,7 +263,7 @@ public sealed class ReportsService(
                 var groups = StatsService.GroupStats(enterprises, all, s.CheckPeriod, s.Start, s.Min);
                 var sections = new List<ReportSection>
                 {
-                    KindSection(s, events, all, groups),
+                    KindSection(s, enterprises, events, all),
                     GroupEnterpriseSection(s, service ? groups : groups.Where(g => !g.Suppressed).ToList()),
                     new("titles", "Теми", "Назва", [Count("events", "Заходи"), Hours("hours", "Години")],
                         events.GroupBy(e => e.Title.Trim()).OrderBy(g => g.Key).Select((g, i) => new ReportRow($"title-{i}", null, g.Key, [Cell(g.Count()), Cell(Round(g.Sum(e => e.Hours)))])).ToList(), null)
@@ -279,31 +283,25 @@ public sealed class ReportsService(
                 {
                     events = await Events(s, ct);
                     var all = await stats.GroupRows(s.Start, s.End, null, s.StaffId, ct);
-                    var groups = StatsService.GroupStats(enterprises, all, s.CheckPeriod, s.Start, s.Min);
+                    var hiddenKinds = KindsHidden(enterprises, all, s.CheckPeriod, s.Start, s.Min);
                     foreach (var (key, title, participants, isBst) in new[] { ("bst", "Сеанси БСТ", "Учасники сеансів БСТ", true), ("trainings", "Тренінги й заходи", "Учасники тренінгів і заходів", false) })
                     {
-                        var kinds = KindSection(s, events.Where(e => e.Kind == GroupKinds.BstGroup == isBst).ToList(), all, groups).Rows;
-                        var mine = all.Where(r => r.Kind == GroupKinds.BstGroup == isBst).ToList();
-                        // Вид, прихований у звіті за заходами, не має виводитися з підсумку.
-                        var hiddenKinds = kinds.Where(k => k.Cells[2].Suppressed).Select(k => k.Key).ToHashSet();
+                        // Сума видимих видів, як у звіті HR: прихований вид ховає суму.
+                        var kinds = all.Where(r => r.Kind == GroupKinds.BstGroup == isBst).GroupBy(r => r.Kind).ToList();
                         rows.Add(new(key, null, title, [Cell(events.Count(e => e.Kind == GroupKinds.BstGroup == isBst))]));
-                        rows.Add(new(key + "Participants", null, participants, [GroupTable(s).Total(mine, mine.Where(r => hiddenKinds.Contains(r.Kind)).ToList())]));
+                        rows.Add(new(key + "Participants", null, participants, [Value(s, kinds.Sum(k => GroupTable(s).Subjects(k)), kinds.Any(k => hiddenKinds.Contains(k.Key)))]));
                     }
                 }
                 if (s.Assessments)
                 {
                     procedures = await Procedures(s, null, null, ct);
-                    var table = ProcedureTable(s);
-                    var byType = ActivityTypes.All.ToDictionary(t => t, t => procedures.Where(p => p.ActivityType == t).Select(p => p.Subject).ToHashSet());
                     rows.Add(new("diagnostics", null, "Психодіагностики кандидатів", [Cell(procedures.Count(p => p.ActivityType == ActivityTypes.Diagnostics))]));
                     rows.Add(new("interviews", null, "Співбесіди кандидатів", [Cell(procedures.Count(p => p.ActivityType == ActivityTypes.Interview))]));
-                    // Кандидат з обома процедурами — одна особа. «Лише діагностика» й «лише співбесіда» виводяться з унікальних у звітах за процедурами.
-                    var only = ActivityTypes.All.Select(t => procedures.Where(p => !byType[t].Contains(p.Subject)).ToList());
-                    rows.Add(new("candidates", null, "Унікальні кандидати", [only.Any(table.Check.Hidden) ? Hidden : table.Total(procedures, [])]));
+                    rows.Add(new("candidates", null, "Унікальні кандидати", [CandidateUnion(s, procedures)]));
                 }
                 var sections = new List<ReportSection>
                 {
-                    new("totals", "Показники", "Показник", [Count("value", "Значення")], rows, null),
+                    new("totals", "Показники", "Показник", [Count("value", "Значення")], rows, s.Groups ? ParticipantsNote : null),
                     ConsultationCells(s, "category", "Розподіл консультацій", "Категорія", consultations, r => r.Category, Categories, hr.Residual(consultations, r => r.Category, e => e.ByCategory))
                 };
                 if (service) sections.Add(await Workload(s, consultations, procedures, events, ct));
@@ -312,54 +310,63 @@ public sealed class ReportsService(
         }
     }
 
-    /// <summary>Що з цих самих рядків показує звіт HR: усе, чого він не показує, не має виводитися відніманням від підсумку служби.</summary>
-    private sealed class HrCells(IReadOnlyDictionary<Guid, EnterpriseStatsDto>? cells)
+    /// <summary>
+    /// Що з цих самих рядків показує звіт HR (клієнти без підприємства — як окреме підприємство). Рядок, якого там не видно, ховає клітинку служби.
+    /// Для власної діяльності нічого не ховається.
+    /// </summary>
+    private sealed class HrCells(IReadOnlyDictionary<Guid, EnterpriseStatsDto>? cells, Func<string, DateOnly, HrCells> at)
     {
-        public List<StatRow> Hidden(IEnumerable<StatRow> rows) =>
-            cells is null ? [] : rows.Where(r => !cells.TryGetValue(r.EnterpriseId, out var e) || e.Suppressed).ToList();
+        public HrCells At(string period, DateOnly from) => at(period, from);
+
+        private List<StatRow> Rows(IEnumerable<StatRow> rows, Func<EnterpriseStatsDto, StatRow, bool> visible) =>
+            cells is null ? [] : rows.Where(r => !cells.TryGetValue(r.EnterpriseId, out var e) || e.Suppressed || !visible(e, r)).ToList();
+
+        public List<StatRow> Hidden(IEnumerable<StatRow> rows) => Rows(rows, (_, _) => true);
 
         public List<StatRow> Residual(IEnumerable<StatRow> rows, Func<StatRow, string> key, Func<EnterpriseStatsDto, IReadOnlyDictionary<string, StatCell>?> dimension) =>
-            cells is null ? [] : rows.Where(r => !cells.TryGetValue(r.EnterpriseId, out var e) || dimension(e)?.GetValueOrDefault(key(r)) is null or { Suppressed: true }).ToList();
+            Rows(rows, (e, r) => dimension(e)?.GetValueOrDefault(key(r)) is { Suppressed: false });
 
-        public List<StatRow> TopicResidual(IEnumerable<StatRow> topicRows) =>
-            cells is null ? [] : topicRows.Where(r => !cells.TryGetValue(r.EnterpriseId, out var e) || e.Topics?.Any(t => t.Code == r.TopicCode) != true).ToList();
+        public List<StatRow> TopicResidual(IEnumerable<StatRow> topicRows) => Rows(topicRows, (e, r) => e.Topics?.Any(t => t.Code == r.TopicCode) == true);
 
-        public List<StatRow> RepeatResidual(IEnumerable<StatRow> repeat) =>
-            cells is null ? [] : repeat.Where(r => !cells.TryGetValue(r.EnterpriseId, out var e) || e.Repeat is null or { Suppressed: true }).ToList();
+        public List<StatRow> RepeatResidual(IEnumerable<StatRow> repeat) => Rows(repeat, (e, _) => e.Repeat is { Suppressed: false });
     }
 
-    private async Task<HrCells> HrView(ReportScope s, List<EnterpriseInfo> enterprises, List<StatRow> rows, CancellationToken ct) => new(
-        s.Profile == ReportProfiles.Own ? null : (await EnterpriseCells(s, enterprises.Where(e => e.Id != Guid.Empty).ToList(), rows, ct)).ToDictionary(e => e.EnterpriseId));
+    private async Task<HrCells> HrView(ReportScope s, List<EnterpriseInfo> enterprises, List<StatRow> rows, CancellationToken ct)
+    {
+        var topicRows = await stats.WithTopics(rows, ct);
+        var titles = await stats.TopicTitles(ct);
+        HrCells At(string period, DateOnly from) => new(s.Profile == ReportProfiles.Own ? null
+            : EnterpriseCells(enterprises, Table(s).Slice(rows, period, from), Table(s).Slice(topicRows, period, from), titles, period, from, s.Min).ToDictionary(e => e.EnterpriseId), At);
+        return At(s.CheckPeriod, s.Start);
+    }
 
     private static ReportSection ConsultationTotals(ReportScope s, List<StatRow> rows, HrCells hr)
     {
         var table = Table(s);
-        var clients = table.Total(rows, hr.Hidden(rows));
         var repeat = rows.Where(r => r.VisitType == VisitTypes.Repeat).ToList();
-        var repeatIds = repeat.Select(r => r.ClientId).ToHashSet();
-        var repeatCell = table.Check.Hidden(rows.Where(r => !repeatIds.Contains(r.ClientId)).ToList()) ? Hidden : table.Total(repeat, hr.RepeatResidual(repeat));
         return new ReportSection("totals", "Разом", "Показник", [Count("value", "Значення")],
         [
             new("consultations", null, "Консультації", [Cell(rows.Count)]),
-            new("clients", null, "Унікальні клієнти", [clients]),
-            new("repeat", null, "Клієнти з повторними зверненнями", [repeatCell])
+            new("clients", null, "Унікальні клієнти", [Value(s, table.Subjects(rows), hr.Hidden(rows).Count > 0)]),
+            new("repeat", null, "Клієнти з повторними зверненнями", [Value(s, table.Subjects(repeat), hr.RepeatResidual(repeat).Count > 0)])
         ], null);
     }
 
     private static ReportSection ConsultationCells(ReportScope s, string key, string title, string rowTitle, List<StatRow> rows, Func<StatRow, string> by,
-        IReadOnlyDictionary<string, string> titles, List<StatRow> residual) => Rows(Table(s), key, title, rowTitle, rows, by, titles, residual);
+        IReadOnlyDictionary<string, string> titles, List<StatRow> residual,
+        Func<string, DateOnly, bool>? allHidden = null) => Rows(Table(s), key, title, rowTitle, rows, by, titles, residual, allHidden);
 
     private async Task<ReportSection> ServiceTopics(ReportScope s, List<StatRow> rows, HrCells hr, CancellationToken ct)
     {
-        var table = Table(s);
         var topicRows = await stats.WithTopics(rows, ct);
         var titles = await stats.TopicTitles(ct);
-        var hidden = table.HiddenKeys(topicRows, r => r.TopicCode!, hr.TopicResidual(topicRows));
-        var cells = topicRows.GroupBy(r => r.TopicCode!).Select(g => (g.Key, Rows: g.Count(),
-            Hide: hidden.Contains(g.Key) || StatsService.TopicRestHidden(table.Check, rows, topicRows, g.Key))).ToList();
+        var hidden = hr.TopicResidual(topicRows).Select(r => r.TopicCode!).ToHashSet();
+        var counts = topicRows.GroupBy(r => r.TopicCode!).ToDictionary(g => g.Key, g => g.Count());
+        // Під порогом перелічуються всі теми довідника: відсутній рядок означав би «нікого», а прихований — «один-чотири».
+        var rowsOut = (s.Min > 1 ? titles.Keys.Union(counts.Keys) : counts.Keys).Select(t => (Code: t, Title: titles.GetValueOrDefault(t, t), Count: counts.GetValueOrDefault(t), Hide: s.Min > 1 && (hidden.Contains(t) || !counts.ContainsKey(t))))
+            .OrderBy(t => t.Hide).ThenByDescending(t => t.Hide ? 0 : t.Count).ThenBy(t => t.Title, StringComparer.Ordinal);
         return new ReportSection("topics", "За темами", "Тема", [Count("consultations", "Консультації"), Percent("share", "Частка звернень")],
-            cells.OrderBy(c => c.Hide).ThenByDescending(c => c.Hide ? 0 : c.Rows).ThenBy(c => titles.GetValueOrDefault(c.Key, c.Key)).Select(c => new ReportRow(c.Key, null,
-                titles.GetValueOrDefault(c.Key, c.Key), c.Hide ? [Hidden, Hidden] : [Cell(c.Rows), Cell(Share(c.Rows, rows.Count))])).ToList(), TopicsNote);
+            rowsOut.Select(t => new ReportRow(t.Code, null, t.Title, t.Hide ? [Hidden, Hidden] : [Cell(t.Count), Cell(Share(t.Count, rows.Count))])).ToList(), TopicsNote);
     }
 
     /// <summary>Навантаження психологів (лише керівнику служби): кількість і години без порогу — це робота психолога, а не опис клієнтів.</summary>
@@ -392,10 +399,12 @@ public sealed class ReportsService(
     {
         var topicRows = await stats.WithTopics(rows, ct);
         var titles = await stats.TopicTitles(ct);
-        var check = StatsService.Check(s.CheckPeriod, s.Start, s.Min);
-        return enterprises.Select(e => StatsService.Enterprise(e, check, s.Min, rows.Where(r => r.EnterpriseId == e.Id).ToList(),
-            topicRows.Where(r => r.EnterpriseId == e.Id).ToList(), titles)).ToList();
+        return EnterpriseCells(enterprises, rows, topicRows, titles, s.CheckPeriod, s.Start, s.Min);
     }
+
+    private static List<EnterpriseStatsDto> EnterpriseCells(List<EnterpriseInfo> enterprises, List<StatRow> rows, List<StatRow> topicRows, IReadOnlyDictionary<string, string> titles,
+        string period, DateOnly start, int min) =>
+        enterprises.Select(e => StatsService.Enterprise(e, period, start, min, rows.Where(r => r.EnterpriseId == e.Id).ToList(), topicRows.Where(r => r.EnterpriseId == e.Id).ToList(), titles)).ToList();
 
     private static ReportSection EnterpriseSection(List<EnterpriseStatsDto> cells)
     {
@@ -428,7 +437,8 @@ public sealed class ReportsService(
         {
             var mine = rows.Where(r => r.EnterpriseId == e.Id).ToList();
             string Department(StatRow r) => departments[r.ClientId];
-            var hidden = table.HiddenKeys(mine, Department);
+            // Місяць, де приховано все підприємство, приховує й усі його підрозділи.
+            var hidden = table.HiddenKeys(mine, Department, allHidden: (period, from) => table.HiddenAt(mine, period, from));
             result.AddRange(mine.GroupBy(Department).Where(g => !hidden.Contains(g.Key)).OrderBy(g => g.Key)
                 .Select((g, i) => new ReportRow($"{e.Id}:{i}", e.Name, g.Key, [Cell(g.Count()), Cell(table.Subjects(g))])));
             if (hidden.Count > 0) result.Add(new ReportRow($"{e.Id}:other", e.Name, OtherDepartments, [Hidden, Hidden]));
@@ -460,7 +470,31 @@ public sealed class ReportsService(
     private static Dictionary<Guid, HashSet<string>> CandidateCells(ReportScope s, List<ProcedureRow> rows)
     {
         var table = ProcedureTable(s);
-        return rows.GroupBy(r => r.EnterpriseId).Where(g => !table.Check.Hidden(g.ToList())).ToDictionary(g => g.Key, g => table.HiddenKeys(g.ToList(), r => r.Conclusion));
+        return rows.GroupBy(r => r.EnterpriseId).Where(g => !table.Hidden(g.ToList()))
+            .ToDictionary(g => g.Key, g => table.HiddenKeys(g.ToList(), r => r.Conclusion, allHidden: (period, from) => table.HiddenAt(g.ToList(), period, from)));
+    }
+
+    /// <summary>
+    /// Унікальні кандидати служби: видно, коли видно в кожному підприємстві. Кандидати кількох підприємств — окрема група: «сума підприємств −
+    /// разом» відкриває її розмір.
+    /// </summary>
+    private static ReportCell CandidateTotal(ReportScope s, List<ProcedureRow> rows)
+    {
+        var table = ProcedureTable(s);
+        var shared = rows.GroupBy(r => r.Subject).Where(g => g.Select(r => r.EnterpriseId).Distinct().Count() > 1).SelectMany(g => g).ToList();
+        return Value(s, table.Subjects(rows), rows.GroupBy(r => r.EnterpriseId).Any(g => table.Hidden(g.ToList())) || table.Hidden(shared));
+    }
+
+    /// <summary>
+    /// Кандидат з обома процедурами — одна особа. Поруч з унікальними кожної процедури це число відкриває три групи: лише діагностика, лише
+    /// співбесіда, обидві — кожна має бути порожня або не мала.
+    /// </summary>
+    private static ReportCell CandidateUnion(ReportScope s, List<ProcedureRow> rows)
+    {
+        var table = ProcedureTable(s);
+        var types = rows.GroupBy(r => r.Subject).ToDictionary(g => g.Key, g => g.Select(r => r.ActivityType).Distinct().Count() > 1 ? "both" : g.First().ActivityType);
+        return CandidateTotal(s, rows).Suppressed || ActivityTypes.All.Any(t => rows.Any(r => r.ActivityType == t) && CandidateTotal(s, rows.Where(r => r.ActivityType == t).ToList()).Suppressed)
+            || rows.GroupBy(r => types[r.Subject]).Any(g => table.Hidden(g.ToList())) ? Value(s, 0, true) : Cell(table.Subjects(rows));
     }
 
     /// <summary>Кандидати — лише за підприємством: вакансія з однією-двома заявками розкриває людину (Q-315).</summary>
@@ -478,13 +512,13 @@ public sealed class ReportsService(
                 if (!visible.TryGetValue(e.Id, out var hiddenConclusions) || hidden.Contains(e.Id.ToString()))
                     return new ReportRow(e.Id.ToString(), null, e.Name, Enumerable.Repeat(Hidden, 2 + Conclusions.Count).ToList());
                 return new ReportRow(e.Id.ToString(), null, e.Name, [Cell(mine.Count), Cell(table.Subjects(mine)),
-                    .. Conclusions.Keys.Select(c => table.Value(mine.Count(r => r.Conclusion == c), hiddenConclusions.Contains(c)))]);
+                    .. Conclusions.Keys.Select(c => Value(s, mine.Count(r => r.Conclusion == c), hiddenConclusions.Contains(c)))]);
             }).ToList(), null);
     }
 
     // ——— Заходи ———
 
-    private sealed record EventRow(Guid Id, string Kind, string Title, Guid? HostStaffId, decimal Hours, int Visits);
+    private sealed record EventRow(Guid Id, string Kind, string Title, Guid? HostStaffId, decimal Hours, int Visits, DateOnly HeldOn);
 
     private async Task<List<EventRow>> Events(ReportScope s, CancellationToken ct)
     {
@@ -493,25 +527,46 @@ public sealed class ReportsService(
                 .Where(e => e.Status == GroupStatuses.Held && e.StartsAt >= lo && e.StartsAt < hi && (s.StaffId == null || e.HostStaffId == s.StaffId))
                 .Select(e => new { e.Id, e.Kind, e.Title, e.HostStaffId, e.StartsAt, e.EndsAt, e.HeldCount }).ToListAsync(ct))
             .Where(e => BookingRules.KyivDate(e.StartsAt) >= s.Start && BookingRules.KyivDate(e.StartsAt) < s.End)
-            .Select(e => new EventRow(e.Id, e.Kind, e.Title, e.HostStaffId, (decimal)(e.EndsAt - e.StartsAt).TotalHours, e.HeldCount ?? 0)).ToList();
+            .Select(e => new EventRow(e.Id, e.Kind, e.Title, e.HostStaffId, (decimal)(e.EndsAt - e.StartsAt).TotalHours, e.HeldCount ?? 0, BookingRules.KyivDate(e.StartsAt))).ToList();
+    }
+
+    /// <summary>Види, унікальних учасників яких служба не показує: хоч в одному підприємстві цей вид приховано (далі — додаткове приховування).</summary>
+    private static HashSet<string> KindsHidden(List<EnterpriseInfo> enterprises, List<GroupStatRow> rows, string period, DateOnly start, int min)
+    {
+        if (min <= 1) return [];
+        var visible = StatsService.GroupStats(enterprises, rows, period, start, min).ToDictionary(g => g.EnterpriseId);
+        var residual = rows.Where(r => !visible.TryGetValue(r.EnterpriseId, out var g) || g.ByKind?.GetValueOrDefault(r.Kind) is null or { Suppressed: true }).ToList();
+        return new ReportTable<GroupStatRow>(period, start, min, r => r.ClientId, r => r.HeldOn).HiddenKeys(rows, r => r.Kind, residual);
+    }
+
+    /// <summary>
+    /// Відвідування за підрахунком ведучого: ховаються разом з унікальними учасниками, а заходи без списку — за самою кількістю присутніх (кожен
+    /// присутній вважається окремою особою), так само з перевіркою підперіодів.
+    /// </summary>
+    private static bool VisitsHidden(List<EnterpriseInfo> enterprises, string kind, List<EventRow> events, List<GroupStatRow> rows, string period, DateOnly start, int min)
+    {
+        if (min <= 1) return false;
+        if (rows.Any(r => r.Kind == kind) && KindsHidden(enterprises, rows, period, start, min).Contains(kind)) return true;
+        var visits = events.Where(e => e.Kind == kind).SelectMany(e => Enumerable.Range(0, Math.Min(e.Visits, min)).Select(_ => (Id: Guid.NewGuid(), e.HeldOn))).ToList();
+        return new SmallCellSuppression<(Guid Id, DateOnly HeldOn)>(period, start, min, v => v.Id, v => v.HeldOn).Hidden(visits, (sub, from) =>
+        {
+            var to = SmallCellSuppression.Period(sub, from).To;
+            return VisitsHidden(enterprises, kind, events.Where(e => e.HeldOn >= from && e.HeldOn < to).ToList(), rows.Where(r => r.HeldOn >= from && r.HeldOn < to).ToList(), sub, from, min);
+        });
     }
 
     /// <summary>Види заходів: кількість, відвідування за підрахунком ведучого, унікальні учасники зі списків, години.</summary>
-    private static ReportSection KindSection(ReportScope s, List<EventRow> events, List<GroupStatRow> all, List<EnterpriseGroupStatsDto> groups)
+    private static ReportSection KindSection(ReportScope s, List<EnterpriseInfo> enterprises, List<EventRow> events, List<GroupStatRow> all)
     {
         var table = GroupTable(s);
-        var byEnterprise = groups.ToDictionary(g => g.EnterpriseId);
-        // Учасники, яких не показує звіт HR за підприємством і видом.
-        var residual = s.Profile == ReportProfiles.Own ? [] : all.Where(r => r.EnterpriseId == Guid.Empty || !byEnterprise.TryGetValue(r.EnterpriseId, out var g)
-            || g.ByKind?.GetValueOrDefault(r.Kind) is null or { Suppressed: true }).ToList();
-        var hidden = table.HiddenKeys(all, r => r.Kind, residual);
+        var hidden = KindsHidden(enterprises, all, s.CheckPeriod, s.Start, s.Min);
         return new ReportSection("kinds", "За видами", "Вид",
             [Count("events", "Заходи"), Count("visits", "Відвідування"), Count("participants", "Унікальні учасники"), Hours("hours", "Години")],
             GroupKinds.All.Where(k => events.Any(e => e.Kind == k)).Select(k =>
             {
                 var mine = events.Where(e => e.Kind == k).ToList();
-                var visits = mine.Sum(e => e.Visits);
-                return new ReportRow(k, null, Kinds[k], [Cell(mine.Count), table.Value(visits, s.Min > 1 && visits < s.Min), table.Value(table.Subjects(all.Where(r => r.Kind == k)), hidden.Contains(k)), Cell(Round(mine.Sum(e => e.Hours)))]);
+                return new ReportRow(k, null, Kinds[k], [Cell(mine.Count), Value(s, mine.Sum(e => e.Visits), VisitsHidden(enterprises, k, events, all, s.CheckPeriod, s.Start, s.Min)),
+                    Value(s, table.Subjects(all.Where(r => r.Kind == k)), hidden.Contains(k)), Cell(Round(mine.Sum(e => e.Hours)))]);
             }).ToList(), "Відвідування — кількість присутніх за підрахунком ведучого; унікальні учасники — лише зі списків заходів.");
     }
 
@@ -541,16 +596,25 @@ public sealed class ReportsService(
     private static ReportColumn Hours(string key, string title) => new(key, title, "hours");
     private static ReportColumn Percent(string key, string title) => new(key, title, "percent");
 
-    private static ReportTable<StatRow> Table(ReportScope s) => new(StatsService.Check(s.CheckPeriod, s.Start, s.Min), s.Min, r => r.ClientId);
-    private static ReportTable<ProcedureRow> ProcedureTable(ReportScope s) => new(new(s.CheckPeriod, s.Start, s.Min, r => r.Subject, r => r.HeldOn), s.Min, r => r.Subject);
-    private static ReportTable<GroupStatRow> GroupTable(ReportScope s) => new(new(s.CheckPeriod, s.Start, s.Min, r => r.ClientId, r => r.HeldOn), s.Min, r => r.ClientId);
+    /// <summary>Під порогом нуль не відрізняється від малої групи.</summary>
+    private static ReportCell Value(ReportScope s, int value, bool hidden) => s.Min > 1 && (hidden || value == 0) ? Hidden : Cell(value);
 
-    /// <summary>Розріз служби: усі значення довідника; «нікого» й «мало» під порогом виглядають однаково.</summary>
-    private static ReportSection Rows<T>(ReportTable<T> table, string key, string title, string rowTitle, List<T> rows, Func<T, string> by, IReadOnlyDictionary<string, string> titles, List<T> residual)
+    /// <summary>Підприємства розрізу: під порогом — усі (відсутній рядок означав би «нікого»), у власній діяльності — лише з рядками.</summary>
+    private static IEnumerable<EnterpriseInfo> Listed<T>(ReportScope s, List<EnterpriseInfo> enterprises, List<T> rows, Func<T, Guid> enterprise) =>
+        enterprises.Where(e => s.Min > 1 && e.Id != Guid.Empty || rows.Any(r => enterprise(r) == e.Id));
+
+    private static ReportTable<StatRow> Table(ReportScope s) => new(s.CheckPeriod, s.Start, s.Min, r => r.ClientId, r => r.HeldOn);
+    private static ReportTable<ProcedureRow> ProcedureTable(ReportScope s) => new(s.CheckPeriod, s.Start, s.Min, r => r.Subject, r => r.HeldOn);
+    private static ReportTable<GroupStatRow> GroupTable(ReportScope s) => new(s.CheckPeriod, s.Start, s.Min, r => r.ClientId, r => r.HeldOn);
+
+    /// <summary>Розріз служби: усі значення довідника.</summary>
+    private static ReportSection Rows<T>(ReportTable<T> table, string key, string title, string rowTitle, List<T> rows, Func<T, string> by, IReadOnlyDictionary<string, string> titles, List<T> residual,
+        Func<string, DateOnly, bool>? allHidden = null)
     {
-        var hidden = table.HiddenKeys(rows, by, residual);
+        var hidden = table.HiddenKeys(rows, by, residual, allHidden);
         return new ReportSection(key, title, rowTitle, [Count("count", "Кількість")],
-            titles.Select(t => new ReportRow(t.Key, null, t.Value, [table.Value(rows.Count(r => by(r) == t.Key), hidden.Contains(t.Key))])).ToList(), null);
+            titles.Select(t => (t.Key, t.Value, Count: rows.Count(r => by(r) == t.Key)))
+                .Select(t => new ReportRow(t.Key, null, t.Value, [table.Min > 1 && (hidden.Contains(t.Key) || t.Count == 0) ? Hidden : Cell(t.Count)])).ToList(), null);
     }
 
     private static readonly IReadOnlyDictionary<string, string> Categories = new Dictionary<string, string> { [ClientCategories.Employee] = "Працівники", [ClientCategories.Veteran] = "Ветерани" };
@@ -569,32 +633,55 @@ public sealed class ReportsService(
     };
 }
 
-/// <summary>Правила приховування таблиць звіту поверх <see cref="SmallCellSuppression{TRow}"/>; з порогом 1 нічого не ховає.</summary>
-public sealed class ReportTable<T>(SmallCellSuppression<T> check, int min, Func<T, Guid> subject)
+/// <summary>
+/// Правила приховування таблиць звіту поверх <see cref="SmallCellSuppression{TRow}"/>; з порогом 1 нічого не ховає. Підперіоди перевіряються за
+/// їхньою готовою відповіддю: клітинка, прихована в місяці з будь-якої причини, не виводиться як «квартал − інші місяці».
+/// </summary>
+public sealed class ReportTable<T>(string period, DateOnly start, int min, Func<T, Guid> subject, Func<T, DateOnly> date)
 {
-    public SmallCellSuppression<T> Check => check;
+    private readonly SmallCellSuppression<T> _check = new(period, start, min, subject, date);
+
+    public int Min => min;
 
     public int Subjects(IEnumerable<T> rows) => rows.Select(subject).Distinct().Count();
 
-    /// <summary>
-    /// Приховані ключі розрізу, підсумок якого видно. Ховається мала група; група, частина якої (<paramref name="residual"/>) не видна у звіті
-    /// HR і мала; далі — найменші з видимих, доки всі приховані разом не перестануть бути малою групою («підсумок − видимі» = приховані разом).
-    /// </summary>
-    public HashSet<string> HiddenKeys(IReadOnlyCollection<T> rows, Func<T, string> key, IReadOnlyCollection<T>? residual = null)
+    public List<T> Slice(IEnumerable<T> rows, string sub, DateOnly from)
     {
-        var groups = rows.GroupBy(key).ToDictionary(g => g.Key, g => g.ToList());
-        var outside = residual?.GroupBy(key).ToDictionary(g => g.Key, g => g.ToList()) ?? [];
-        var hidden = groups.Where(g => check.Hidden(g.Value) || outside.TryGetValue(g.Key, out var o) && check.Hidden(o)).Select(g => g.Key).ToHashSet();
-        while (hidden.Count > 0 && hidden.Count < groups.Count
-               && (hidden.Count == 1 || check.Hidden(groups.Where(g => hidden.Contains(g.Key)).SelectMany(g => g.Value).ToList())))
-            hidden.Add(groups.Where(g => !hidden.Contains(g.Key)).OrderBy(g => Subjects(g.Value)).ThenBy(g => g.Value.Count).ThenBy(g => g.Key, StringComparer.Ordinal).First().Key);
-        return hidden;
+        // Тиждень і довільний період є лише без порогу й підперіодів не мають.
+        if (min <= 1) return rows.ToList();
+        var to = SmallCellSuppression.Period(sub, from).To;
+        return rows.Where(r => date(r) >= from && date(r) < to).ToList();
     }
 
-    /// <summary>Унікальні особи всього зрізу; ховаються й тоді, коли мала частина, якої не видно в іншому звіті.</summary>
-    public ReportCell Total(IReadOnlyCollection<T> rows, IReadOnlyCollection<T> residual) =>
-        Value(Subjects(rows), check.Hidden(rows) || check.Hidden(residual));
+    private ReportTable<T> At(string sub, DateOnly from) => new(sub, from, min, subject, date);
 
-    /// <summary>Під порогом нуль не відрізняється від малої групи.</summary>
-    public ReportCell Value(int value, bool hidden) => hidden || value == 0 && min > 1 ? new ReportCell(null, true) : new ReportCell(value, false);
+    /// <summary>Група цілком (підприємство): мала або виводиться з підперіодів.</summary>
+    public bool Hidden(IReadOnlyCollection<T> rows) => _check.Hidden(rows, (sub, from) => HiddenAt(rows, sub, from));
+
+    /// <summary>Чи прихована ця група у звіті за підперіод.</summary>
+    public bool HiddenAt(IReadOnlyCollection<T> rows, string sub, DateOnly from) =>
+        sub == period && from == start ? Hidden(rows) : At(sub, from).Hidden(Slice(rows, sub, from));
+
+    /// <summary>
+    /// Приховані ключі розрізу, підсумок якого видно. Ховається мала група; група, хоч один рядок якої не показує звіт HR (<paramref name="residual"/>); усі
+    /// групи, коли приховано весь розріз (<paramref name="allHidden"/>); далі — найменші з видимих, доки всі приховані разом не перестануть бути малою
+    /// групою й однією групою («підсумок − видимі» = приховані разом).
+    /// </summary>
+    public HashSet<string> HiddenKeys(IReadOnlyCollection<T> rows, Func<T, string> key, IReadOnlyCollection<T>? residual = null, Func<string, DateOnly, bool>? allHidden = null)
+    {
+        if (min <= 1) return [];
+        var groups = rows.GroupBy(key).ToDictionary(g => g.Key, g => g.ToList());
+        if (allHidden?.Invoke(period, start) == true) return groups.Keys.ToHashSet();
+        var memo = new Dictionary<(string, DateOnly), HashSet<string>>();
+        HashSet<string> Sub(string sub, DateOnly from) => memo.TryGetValue((sub, from), out var known) ? known
+            : memo[(sub, from)] = At(sub, from).HiddenKeys(Slice(rows, sub, from), key, null, allHidden);
+
+        var hidden = residual?.Select(key).ToHashSet() ?? [];
+        hidden.UnionWith(groups.Where(g => _check.Hidden(g.Value, (sub, from) => Sub(sub, from).Contains(g.Key))).Select(g => g.Key));
+        while (hidden.Count > 0 && hidden.Count < groups.Count
+               && (hidden.Count == 1 || _check.Hidden(groups.Where(g => hidden.Contains(g.Key)).SelectMany(g => g.Value).ToList())))
+            hidden.Add(groups.Where(g => !hidden.Contains(g.Key))
+                .OrderBy(g => _check.Composable(g.Value, (sub, from) => Sub(sub, from).Contains(g.Key))).ThenBy(g => Subjects(g.Value)).ThenBy(g => g.Value.Count).ThenBy(g => g.Key, StringComparer.Ordinal).First().Key);
+        return hidden;
+    }
 }

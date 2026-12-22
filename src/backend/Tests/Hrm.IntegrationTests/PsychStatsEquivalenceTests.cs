@@ -77,7 +77,8 @@ public static class PsychStatsEquivalenceFixture
 /// <summary>
 /// Перехід агрегатів Psychology на платформний <c>SmallCellSuppression</c> не змінює відповідь <c>GET /psych/stats</c>: знімок
 /// <c>Snapshots/psych-stats-equivalence.json</c> знято на коді до переходу (перший коміт PR 1 зрізу 2). 2026-12-22 знімок свідомо
-/// змінено (R-PS, PR 1): приховано теми, для яких група «без теми» мала чи виводиться відніманням періодів.
+/// змінено (R-PS, PR 1): приховано теми, для яких група «без теми» мала чи виводиться відніманням періодів; PR 3: квартал і рік не
+/// відкривають клітинку, приховану в місяці лише додатково (поруч з малою), а додатково ховається та, якої не складають видимі місяці.
 /// </summary>
 [Collection("hrm")]
 public class PsychStatsEquivalenceTests(HrmFixture fx)

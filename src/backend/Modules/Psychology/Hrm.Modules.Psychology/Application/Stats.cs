@@ -69,9 +69,8 @@ public sealed class StatsService(
         var rows = await Consultations(start, end, ids, null, ct);
         var topicRows = await WithTopics(rows, ct);
         var topics = await TopicTitles(ct);
-        var check = Check(period, start, min);
         var result = visible.OrderBy(e => e.Name)
-            .Select(e => Enterprise(e, check, min, rows.Where(r => r.EnterpriseId == e.Id).ToList(), topicRows.Where(r => r.EnterpriseId == e.Id).ToList(), topics))
+            .Select(e => Enterprise(e, period, start, min, rows.Where(r => r.EnterpriseId == e.Id).ToList(), topicRows.Where(r => r.EnterpriseId == e.Id).ToList(), topics))
             .ToList();
         var groups = await toggles.IsEnabled(PsychologyModule.Groups.Key, ct) ? GroupStats(visible, await GroupRows(start, end, ids, null, ct), period, start, min) : null;
         var feedback = groups is not null && await toggles.IsEnabled(PsychologyModule.GroupFeedback.Key, ct) && await Unrestricted(ct)
@@ -108,32 +107,50 @@ public sealed class StatsService(
 
     public Task<Dictionary<string, string>> TopicTitles(CancellationToken ct) => db.Topics.AsNoTracking().ToDictionaryAsync(t => t.Code, t => t.Title, ct);
 
-    /// <summary>Агрегат одного підприємства — той самий для <c>/stats</c> і звітів (клітинки, приховані в одному місці, приховані й в іншому).</summary>
-    public static EnterpriseStatsDto Enterprise(EnterpriseInfo e, SmallCellSuppression<StatRow> check, int min, List<StatRow> mine, List<StatRow> mineTopics,
+    /// <summary>
+    /// Агрегат одного підприємства — той самий для <c>/stats</c> і звітів. Перевірка підперіодів дивиться на готову відповідь за підперіод: клітинку,
+    /// приховану там лише додатково (щоб не вивести сусідню), різниця «квартал − місяці» теж не відкриває.
+    /// </summary>
+    public static EnterpriseStatsDto Enterprise(EnterpriseInfo e, string period, DateOnly start, int min, List<StatRow> mine, List<StatRow> mineTopics,
         IReadOnlyDictionary<string, string> topics)
     {
-        if (mine.Count == 0 || check.Hidden(mine)) return Hidden(e);
+        var check = Check(period, start, min);
+        var memo = new Dictionary<(string, DateOnly), EnterpriseStatsDto>();
+        EnterpriseStatsDto Sub(string sub, DateOnly from)
+        {
+            if (memo.TryGetValue((sub, from), out var known)) return known;
+            var to = SmallCellSuppression.Period(sub, from).To;
+            return memo[(sub, from)] = Enterprise(e, sub, from, min, mine.Where(r => r.HeldOn >= from && r.HeldOn < to).ToList(),
+                mineTopics.Where(r => r.HeldOn >= from && r.HeldOn < to).ToList(), topics);
+        }
+
+        if (mine.Count == 0 || check.Hidden(mine, (sub, from) => Sub(sub, from).Suppressed)) return Hidden(e);
         var clients = mine.Select(r => r.ClientId).Distinct().Count();
         var repeat = mine.Where(r => r.VisitType == VisitTypes.Repeat).ToList();
         var repeatClients = repeat.Select(r => r.ClientId).Distinct().Count();
         // Повторні: ховаються і мала група повторних, і мала група «лише первинних» (інакше вона = унікальні − повторні).
-        var repeatCell = repeatClients > 0 && (check.Hidden(repeat) || SmallCellSuppression.Suppressed(clients - repeatClients, min) && clients > repeatClients)
+        var repeatCell = repeatClients > 0 && (check.Hidden(repeat, (sub, from) => Sub(sub, from).Repeat is null or { Suppressed: true })
+                                               || SmallCellSuppression.Suppressed(clients - repeatClients, min) && clients > repeatClients)
             ? new StatCell(null, true) : new StatCell(repeatClients, false);
-        return new EnterpriseStatsDto(e.Id, e.Name, false, null, mine.Count, clients, repeatCell,
-            Cells(check, mine, r => r.Format), Cells(check, mine, r => r.Category),
-            check.Cells(mineTopics, r => r.TopicCode!).Select(t => new TopicShareDto(t.Key, topics.GetValueOrDefault(t.Key, t.Key),
-                    t.Value.Suppressed || TopicRestHidden(check, mine, mineTopics, t.Key) ? -1 : Math.Round(t.Value.Value!.Value / (double)mine.Count, 3)))
-                .Where(t => t.Share >= 0).OrderByDescending(t => t.Share).ToList());
-    }
 
-    /// <summary>
-    /// Теми не ділять звернення на частини, тож мала група «без теми X» не має власної клітинки, а виводиться як «усі − X»: тема ховається, якщо її
-    /// доповнення непорожнє й приховане (поріг і віднімання підперіодів — ті самі).
-    /// </summary>
-    public static bool TopicRestHidden(SmallCellSuppression<StatRow> check, IReadOnlyCollection<StatRow> rows, IReadOnlyCollection<StatRow> topicRows, string topic)
-    {
-        var with = topicRows.Where(r => r.TopicCode == topic).Select(r => r.ConsultationId).ToHashSet();
-        return check.Hidden(rows.Where(r => !with.Contains(r.ConsultationId)).ToList());
+        Dictionary<string, StatCell> Cells(Func<StatRow, string> key, Func<EnterpriseStatsDto, IReadOnlyDictionary<string, StatCell>?> dimension) =>
+            check.Cells(mine, key, subHidden: (sub, from, k) => dimension(Sub(sub, from))?.GetValueOrDefault(k) is null or { Suppressed: true })
+                .ToDictionary(c => c.Key, c => StatCell.From(c.Value));
+
+        // Теми не ділять звернення на частини, тож мала група «без теми X» не має власної клітинки, а виводиться як «усі − X»: тема ховається, якщо її
+        // доповнення непорожнє й приховане (поріг і віднімання підперіодів — ті самі).
+        bool TopicHidden(string sub, DateOnly from, string topic) => Sub(sub, from).Topics?.Any(t => t.Code == topic) != true;
+        bool HiddenByPeriodsOrRest(string topic)
+        {
+            var with = mineTopics.Where(r => r.TopicCode == topic).ToList();
+            var ids = with.Select(r => r.ConsultationId).ToHashSet();
+            return check.Hidden(with, (sub, from) => TopicHidden(sub, from, topic)) || check.Hidden(mine.Where(r => !ids.Contains(r.ConsultationId)).ToList(), (sub, from) => Sub(sub, from).Suppressed
+                || with.Any(r => r.HeldOn >= from && r.HeldOn < SmallCellSuppression.Period(sub, from).To) && TopicHidden(sub, from, topic));
+        }
+        return new EnterpriseStatsDto(e.Id, e.Name, false, null, mine.Count, clients, repeatCell, Cells(r => r.Format, x => x.ByFormat), Cells(r => r.Category, x => x.ByCategory),
+            check.Cells(mineTopics, r => r.TopicCode!).Where(t => !t.Value.Suppressed && !HiddenByPeriodsOrRest(t.Key))
+                .Select(t => new TopicShareDto(t.Key, topics.GetValueOrDefault(t.Key, t.Key), Math.Round(t.Value.Value!.Value / (double)mine.Count, 3)))
+                .OrderByDescending(t => t.Share).ToList());
     }
 
     /// <summary>Участі «був» у проведених заходах періоду; <paramref name="hostId"/> — лише заходи цього ведучого. Без підприємства — <see cref="Guid.Empty"/>.</summary>
@@ -164,21 +181,28 @@ public sealed class StatsService(
     public static List<EnterpriseGroupStatsDto> GroupStats(
         IReadOnlyCollection<EnterpriseInfo> visible, List<GroupStatRow> rows, string period, DateOnly start, int min)
     {
-        var result = new List<EnterpriseGroupStatsDto>();
-        foreach (var e in visible.OrderBy(e => e.Name))
+        return visible.OrderBy(e => e.Name).Select(e => GroupEnterprise(e, period, start, min, rows.Where(r => r.EnterpriseId == e.Id).ToList())).ToList();
+    }
+
+    private static EnterpriseGroupStatsDto GroupEnterprise(EnterpriseInfo e, string period, DateOnly start, int min, List<GroupStatRow> mine)
+    {
+        var check = new SmallCellSuppression<GroupStatRow>(period, start, min, r => r.ClientId, r => r.HeldOn);
+        var memo = new Dictionary<(string, DateOnly), EnterpriseGroupStatsDto>();
+        EnterpriseGroupStatsDto Sub(string sub, DateOnly from)
         {
-            var mine = rows.Where(r => r.EnterpriseId == e.Id).ToList();
-            var check = new SmallCellSuppression<GroupStatRow>(period, start, min, r => r.ClientId, r => r.HeldOn);
-            // Як у консультаціях: «нікого» й «мало» дають однаковий прихований рядок — відсутність рядка не відрізняється від малої групи.
-            if (mine.Count == 0 || check.Hidden(mine)) { result.Add(new(e.Id, e.Name, true, "< порогу", null, null, null)); continue; }
-            var cells = check.Cells(mine, r => r.Kind);
-            var byKind = cells.ToDictionary(c => c.Key, c => c.Value.Suppressed
+            if (memo.TryGetValue((sub, from), out var known)) return known;
+            var to = SmallCellSuppression.Period(sub, from).To;
+            return memo[(sub, from)] = GroupEnterprise(e, sub, from, min, mine.Where(r => r.HeldOn >= from && r.HeldOn < to).ToList());
+        }
+
+        // Як у консультаціях: «нікого» й «мало» дають однаковий прихований рядок — відсутність рядка не відрізняється від малої групи.
+        if (mine.Count == 0 || check.Hidden(mine, (sub, from) => Sub(sub, from).Suppressed)) return new(e.Id, e.Name, true, "< порогу", null, null, null);
+        var byKind = check.Cells(mine, r => r.Kind, subHidden: (sub, from, kind) => Sub(sub, from).ByKind?.GetValueOrDefault(kind) is null or { Suppressed: true })
+            .ToDictionary(c => c.Key, c => c.Value.Suppressed
                 ? new GroupKindStatDto(null, null, true)
                 : new GroupKindStatDto(mine.Where(r => r.Kind == c.Key).Select(r => r.EventId).Distinct().Count(),
                     mine.Where(r => r.Kind == c.Key).Select(r => r.ClientId).Distinct().Count(), false));
-            result.Add(new(e.Id, e.Name, false, null, mine.Select(r => r.EventId).Distinct().Count(), mine.Select(r => r.ClientId).Distinct().Count(), byKind));
-        }
-        return result;
+        return new(e.Id, e.Name, false, null, mine.Select(r => r.EventId).Distinct().Count(), mine.Select(r => r.ClientId).Distinct().Count(), byKind);
     }
 
     /// <summary>
@@ -203,9 +227,6 @@ public sealed class StatsService(
     }
 
     public async Task<bool> Unrestricted(CancellationToken ct) => (await scope.DepartmentIds(PsychologyModule.StatsRead, ct)).Unrestricted;
-
-    private static Dictionary<string, StatCell> Cells(SmallCellSuppression<StatRow> check, IReadOnlyCollection<StatRow> rows, Func<StatRow, string> key) =>
-        check.Cells(rows, key).ToDictionary(c => c.Key, c => StatCell.From(c.Value));
 
     private static EnterpriseStatsDto Hidden(EnterpriseInfo e) =>
         new(e.Id, e.Name, true, "< порогу", null, null, null, null, null, null);
