@@ -15,6 +15,9 @@ public interface ILetterRenderer
 {
     /// <summary>Відтворює email-шаблон; null, якщо шаблону з таким кодом немає.</summary>
     Task<RenderedLetter?> Render(string templateCode, LetterModel model, CancellationToken ct = default);
+
+    /// <summary>Те саме для шаблонів зі своїм набором змінних.</summary>
+    Task<RenderedLetter?> Render(string templateCode, IReadOnlyDictionary<string, string> model, CancellationToken ct = default);
 }
 
 /// <summary>Шаблони листів, якими користується Candidate Portal (сідяться міграцією Notifications).</summary>

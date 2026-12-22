@@ -4,7 +4,7 @@ using Hrm.Platform.Security;
 
 namespace Hrm.Modules.Recruiting.Domain;
 
-/// <summary>Стани оферу (TDD offer-approval): чернетка → погодження → погоджено чи повернуто; стани відповіді кандидата вводить PR 3.</summary>
+/// <summary>Стани оферу (TDD offer-approval): чернетка → погодження → погоджено чи повернуто; → надіслано → відповідь кандидата чи сплив строку.</summary>
 public static class OfferStatuses
 {
     public const string Draft = "draft";
@@ -31,6 +31,7 @@ public sealed class Offer : Entity
 {
     public const int ConditionsMax = 2000;
     public const int MaxProbationMonths = 6;
+    public const int DeclineReasonMax = 1000;
 
     public Guid ApplicationId { get; private set; }
     public int Version { get; private set; }
@@ -55,6 +56,18 @@ public sealed class Offer : Entity
 
     /// <summary>Коли погодження завершилося (погоджено чи повернуто).</summary>
     public DateTimeOffset? DecidedAt { get; private set; }
+
+    public DateTimeOffset? SentAt { get; private set; }
+    public Guid? SentBy { get; private set; }
+
+    /// <summary>Умови пішли листом; <c>false</c> — рекрутер передав їх сам (телефон, зустріч), а система лише відлічує строк.</summary>
+    public bool LetterSent { get; private set; }
+
+    /// <summary>Коли рекрутер вніс відповідь кандидата (БВ-ОФ-6).</summary>
+    public DateTimeOffset? RespondedAt { get; private set; }
+
+    /// <summary>Причина відмови словами кандидата; може містити особисте, тож у журнал не йде.</summary>
+    [Sensitive] public string? DeclineReason { get; private set; }
 
     private Offer() { }
 
@@ -141,6 +154,42 @@ public sealed class Offer : Entity
         Status = status;
         DecidedAt = at;
         Raise(new OfferDecided(Id, ApplicationId, DepartmentId, status == OfferStatuses.Approved));
+    }
+
+    /// <summary>Фіксує передачу умов кандидату: лише погоджена версія (БВ-ОФ-2) і поки строк відповіді не минув.</summary>
+    public void Send(bool letter, Guid? by, DateTimeOffset now, DateOnly today)
+    {
+        if (Status != OfferStatuses.Approved)
+            throw new AppException("offer_not_approved", "Надіслати можна лише погоджений офер.", 409);
+        if (RespondBy < today)
+            throw new AppException("offer_respond_by_passed", "Строк відповіді кандидата вже минув: скасуйте офер і погодьте нову версію з новим строком.");
+        Status = OfferStatuses.Sent;
+        SentAt = now;
+        SentBy = by;
+        LetterSent = letter;
+        Raise(new OfferSent(Id, ApplicationId, DepartmentId, letter));
+    }
+
+    /// <summary>Відповідь кандидата. Після спливу строку теж приймається: кандидат міг відповісти вчасно, а рекрутер внести пізніше.</summary>
+    public void Respond(bool accepted, string? reason, DateTimeOffset now)
+    {
+        if (Status is not (OfferStatuses.Sent or OfferStatuses.Expired))
+            throw new AppException("offer_not_sent", "Відповідь можна внести лише на надісланий офер.", 409);
+        if (!accepted && string.IsNullOrWhiteSpace(reason))
+            throw new AppException("offer_decline_reason_required", "Вкажіть причину відмови кандидата.");
+        Status = accepted ? OfferStatuses.Accepted : OfferStatuses.Declined;
+        RespondedAt = now;
+        DeclineReason = accepted ? null : reason!.Trim();
+        Raise(new OfferResponded(Id, ApplicationId, DepartmentId, Status));
+    }
+
+    /// <summary>Строк відповіді минув (останній день — включно). <c>false</c> — ще не час або відповідь уже є.</summary>
+    public bool Expire(DateOnly today)
+    {
+        if (Status != OfferStatuses.Sent || RespondBy is not { } due || due >= today) return false;
+        Status = OfferStatuses.Expired;
+        Raise(new OfferResponded(Id, ApplicationId, DepartmentId, OfferStatuses.Expired));
+        return true;
     }
 
     /// <summary>Скасовує офер разом із незавершеними кроками погодження (запуски процесів закриває обробник <see cref="OfferCancelled"/>).</summary>

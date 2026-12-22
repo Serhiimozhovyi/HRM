@@ -2767,6 +2767,122 @@
         }
       }
     },
+    "/api/v1/recruiting/applications/{id}/offer/letter": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Лист кандидату з умовами чинної версії. Без org.salary.read замість суми — «прихований»; у самому листі суму підставляє сервер (Q-302).",
+        "operationId": "previewOfferLetter",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferLetterPreviewDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/applications/{id}/offer/send": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Надсилає погоджений офер кандидату (sendLetter = false — умови передано особисто). 409 offer_not_approved, candidate_no_email, letters_disabled; 422 offer_respond_by_passed.",
+        "operationId": "sendOffer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendOfferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/applications/{id}/offer/response": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку. 409 offer_not_sent.",
+        "operationId": "respondOffer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferResponseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/recruiting/vacancies/{id}/offer-rules": {
       "get": {
         "tags": [
@@ -2801,7 +2917,7 @@
         "tags": [
           "Recruiting"
         ],
-        "description": "Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання).",
+        "description": "Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання) і чи потрібен прийнятий офер для етапу «Прийнятий» (лише ця вакансія; без поля — не змінюється).",
         "operationId": "setOfferRules",
         "parameters": [
           {
@@ -36241,6 +36357,10 @@
           "cancelledAt",
           "submittedAt",
           "decidedAt",
+          "sentAt",
+          "letterSent",
+          "respondedAt",
+          "declineReason",
           "rowVersion"
         ],
         "type": "object",
@@ -36357,6 +36477,29 @@
             ],
             "format": "date-time"
           },
+          "sentAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "letterSent": {
+            "type": "boolean"
+          },
+          "respondedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "declineReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "rowVersion": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
@@ -36364,6 +36507,36 @@
               "string"
             ],
             "format": "uint32"
+          }
+        }
+      },
+      "OfferLetterPreviewDto": {
+        "required": [
+          "subject",
+          "body",
+          "candidateHasEmail",
+          "lettersEnabled",
+          "salaryVisible"
+        ],
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "candidateHasEmail": {
+            "type": "boolean"
+          },
+          "lettersEnabled": {
+            "type": "boolean"
+          },
+          "salaryVisible": {
+            "type": "boolean"
+          },
+          "canSendLetter": {
+            "type": "boolean"
           }
         }
       },
@@ -36447,12 +36620,41 @@
           }
         }
       },
+      "OfferResponseRequest": {
+        "required": [
+          "accepted",
+          "reason",
+          "rowVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
       "OfferRulesDto": {
         "required": [
           "departmentId",
           "departmentName",
           "hrbpApproval",
           "inherited",
+          "offerRequired",
           "canEdit"
         ],
         "type": "object",
@@ -36470,6 +36672,9 @@
           "inherited": {
             "type": "boolean"
           },
+          "offerRequired": {
+            "type": "boolean"
+          },
           "canEdit": {
             "type": "boolean"
           }
@@ -36483,6 +36688,12 @@
         "properties": {
           "hrbpApproval": {
             "type": "boolean"
+          },
+          "offerRequired": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -36544,6 +36755,8 @@
           "steps",
           "canEdit",
           "canSubmit",
+          "canSend",
+          "canRespond",
           "canCancel",
           "salaryVisible",
           "defaultPositionName",
@@ -36577,6 +36790,12 @@
             "type": "boolean"
           },
           "canSubmit": {
+            "type": "boolean"
+          },
+          "canSend": {
+            "type": "boolean"
+          },
+          "canRespond": {
             "type": "boolean"
           },
           "canCancel": {
@@ -41207,6 +41426,27 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "SendOfferRequest": {
+        "required": [
+          "sendLetter",
+          "rowVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "sendLetter": {
+            "type": "boolean"
+          },
+          "rowVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
           }
         }
       },

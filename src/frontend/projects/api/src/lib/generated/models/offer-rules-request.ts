@@ -3,4 +3,5 @@
 
 export interface OfferRulesRequest {
   hrbpApproval: boolean;
+  offerRequired?: (boolean | null);
 }

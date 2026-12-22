@@ -4,7 +4,7 @@ import { OfferRulesDto, RecruitingService } from 'api';
 import { UiToastService } from 'ui';
 import { quiet } from '../../psych/psych-common';
 
-/** Хто погоджує офери підрозділу вакансії (Q-300): керівник і C&B завжди, HRBP — за правилом підрозділу. Тогл вимкнено (404) — рядка немає. */
+/** Хто погоджує офери підрозділу вакансії (Q-300): керівник і C&B завжди, HRBP — за правилом підрозділу; чи потрібен прийнятий офер для «Прийнятий» (Q-303). Тогл вимкнено (404) — рядка немає. */
 @Component({
   selector: 'app-offer-rules',
   imports: [TranslocoPipe],
@@ -13,11 +13,14 @@ import { quiet } from '../../psych/psych-common';
       <p class="rules" data-test="offer-rules">
         <span>{{ 'hiring.offer.rules.base' | transloco }}</span>
         @if (r.canEdit) {
-          <label><input type="checkbox" [checked]="r.hrbpApproval" [disabled]="busy()" (change)="set($any($event.target))" data-test="offer-rules-hrbp" />
+          <label><input type="checkbox" [checked]="r.hrbpApproval" [disabled]="busy()" (change)="set($any($event.target), 'hrbpApproval')" data-test="offer-rules-hrbp" />
             {{ 'hiring.offer.rules.hrbp' | transloco }}</label>
           <span class="ui-mute">{{ (r.inherited && r.hrbpApproval ? 'hiring.offer.rules.inherited' : 'hiring.offer.rules.scope') | transloco: { name: r.departmentName } }}</span>
-        } @else if (r.hrbpApproval) {
-          <span data-test="offer-rules-hrbp-on">{{ 'hiring.offer.rules.hrbp' | transloco }}</span>
+          <label><input type="checkbox" [checked]="r.offerRequired" [disabled]="busy()" (change)="set($any($event.target), 'offerRequired')" data-test="offer-rules-required" />
+            {{ 'hiring.offer.rules.required' | transloco }}</label>
+        } @else {
+          @if (r.hrbpApproval) { <span data-test="offer-rules-hrbp-on">{{ 'hiring.offer.rules.hrbp' | transloco }}</span> }
+          <span class="ui-mute">{{ (r.offerRequired ? 'hiring.offer.rules.requiredOn' : 'hiring.offer.rules.requiredOff') | transloco }}</span>
         }
       </p>
     }
@@ -40,9 +43,10 @@ export class OfferRules implements OnInit {
     this.api.getOfferRules({ id: this.vacancyId() }, quiet()).subscribe({ next: (r) => this.rules.set(r), error: () => this.rules.set(null) });
   }
 
-  protected set(box: HTMLInputElement): void {
+  protected set(box: HTMLInputElement, rule: 'hrbpApproval' | 'offerRequired'): void {
+    const r = this.rules()!;
     this.busy.set(true);
-    this.api.setOfferRules({ id: this.vacancyId(), body: { hrbpApproval: box.checked } }).subscribe({
+    this.api.setOfferRules({ id: this.vacancyId(), body: { hrbpApproval: r.hrbpApproval, offerRequired: r.offerRequired, [rule]: box.checked } }).subscribe({
       next: (r) => { this.busy.set(false); this.rules.set(r); this.toast.success(this.i18n.translate('hiring.offer.rules.saved')); },
       error: () => { this.busy.set(false); box.checked = !box.checked; },
     });

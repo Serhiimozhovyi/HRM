@@ -21,12 +21,12 @@ public sealed record OfferDto(
     Guid Id, Guid ApplicationId, int Version, string Status, string PositionName, Guid DepartmentId, DateOnly? StartDate,
     decimal? SalaryAmount, string SalaryCurrency, bool SalaryVisible, bool SalaryFilled, int? ProbationMonths, string? Conditions,
     DateOnly? RespondBy, Guid? CreatedBy, DateTimeOffset CreatedAt, DateTimeOffset? UpdatedAt, DateTimeOffset? CancelledAt, DateTimeOffset? SubmittedAt,
-    DateTimeOffset? DecidedAt, uint RowVersion)
+    DateTimeOffset? DecidedAt, DateTimeOffset? SentAt, bool LetterSent, DateTimeOffset? RespondedAt, string? DeclineReason, uint RowVersion)
 {
     public static OfferDto From(Offer o, bool salaryVisible, uint rowVersion) => new(
         o.Id, o.ApplicationId, o.Version, o.Status, o.PositionName, o.DepartmentId, o.StartDate,
         salaryVisible ? o.SalaryAmount : null, o.SalaryCurrency, salaryVisible, o.SalaryAmount is not null, o.ProbationMonths, o.Conditions,
-        o.RespondBy, o.CreatedBy, o.CreatedAt, o.UpdatedAt, o.CancelledAt, o.SubmittedAt, o.DecidedAt, rowVersion);
+        o.RespondBy, o.CreatedBy, o.CreatedAt, o.UpdatedAt, o.CancelledAt, o.SubmittedAt, o.DecidedAt, o.SentAt, o.LetterSent, o.RespondedAt, o.DeclineReason, rowVersion);
 }
 
 /// <summary>
@@ -39,7 +39,7 @@ public sealed record OfferStepDto(
 /// <summary>Офер заявки: чинна версія (<c>null</c>, якщо оферу ще немає), усі версії від нової до старої й дії поточного користувача.
 /// <see cref="CanSubmit"/> — чернетку можна подати (заявка на етапі «Офер»); <see cref="Steps"/> — погодження всіх версій.</summary>
 public sealed record OfferViewDto(
-    OfferDto? Current, IReadOnlyList<OfferDto> Versions, IReadOnlyList<OfferStepDto> Steps, bool CanEdit, bool CanSubmit, bool CanCancel, bool SalaryVisible, string DefaultPositionName, string DepartmentName);
+    OfferDto? Current, IReadOnlyList<OfferDto> Versions, IReadOnlyList<OfferStepDto> Steps, bool CanEdit, bool CanSubmit, bool CanSend, bool CanRespond, bool CanCancel, bool SalaryVisible, string DefaultPositionName, string DepartmentName);
 
 internal static class OfferErrors
 {
@@ -138,6 +138,8 @@ internal sealed class GetOfferHandler(
         return new OfferViewDto(current, versions, await Steps(application, rows.Select(r => r.Offer).ToList(), ct),
             CanEdit: writable && (current is null || current.Status == OfferStatuses.Draft || OfferStatuses.Closed.Contains(current.Status)),
             CanSubmit: writable && current?.Status == OfferStatuses.Draft && application.StageCode == StageCodes.Offer,
+            CanSend: writable && current?.Status == OfferStatuses.Approved && application.StageCode == StageCodes.Offer,
+            CanRespond: writable && current?.Status is OfferStatuses.Sent or OfferStatuses.Expired,
             CanCancel: writable && current is not null && current.Status != OfferStatuses.Accepted && !OfferStatuses.Closed.Contains(current.Status),
             salaryVisible, vacancy.Title, vacancy.DepartmentName);
     }

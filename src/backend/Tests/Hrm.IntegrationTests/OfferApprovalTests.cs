@@ -9,9 +9,13 @@ namespace Hrm.IntegrationTests;
 /// вхідні й сповіщення без суми. Усі дані вигадані.
 /// </summary>
 [Collection("hrm")]
-public class OfferApprovalTests(HrmFixture fx)
+public partial class OfferApprovalTests(HrmFixture fx) : IAsyncLifetime
 {
     private const string Api = "/api/v1/recruiting";
+
+    // Тогл за замовчуванням вимкнено в прогоні (Infrastructure.EnableAllToggles): він забороняє «Прийнятий» без оферу в чужих сценаріях.
+    public async ValueTask InitializeAsync() => await fx.Exec("update settings.feature_toggle set enabled = true where key = 'recruiting.offer'");
+    public async ValueTask DisposeAsync() => await fx.Exec("update settings.feature_toggle set enabled = false where key = 'recruiting.offer'");
     private const decimal Salary = 46239m;
 
     private sealed record Setup(Slice1Scenario S, Guid Vacancy, Guid Application, ApiClient Cnb, TestUser CnbUser)
@@ -21,7 +25,6 @@ public class OfferApprovalTests(HrmFixture fx)
 
     private async Task<Setup> Arrange(bool toOfferStage = true)
     {
-        await fx.Exec("update settings.feature_toggle set enabled = true where key = 'recruiting.offer'");
         var s = await Slice1Scenario.Create(fx);
         var vacancy = await s.OpenVacancy();
         var candidate = await s.NewCandidate(s.RecruiterEast, $"Погоджувальний{s.Tag} Кандидат");
@@ -277,6 +280,8 @@ public class OfferApprovalTests(HrmFixture fx)
         await a.S.MoveOk(a.S.RecruiterEast, a.Application, "offer", sendLetter: false);
         (await InInbox(a.Cnb, a)).ShouldBeTrue();
 
+        // Для вакансії з усним офером блок «Прийнятий» вимкнено (Q-303): незавершений раунд закривається разом із прийомом.
+        (await a.S.Hr.Put($"{Api}/vacancies/{a.Vacancy}/offer-rules", new { hrbpApproval = false, offerRequired = false })).EnsureSuccessStatusCode();
         await a.S.MoveOk(a.S.RecruiterEast, a.Application, "hired", sendLetter: false);
         await fx.Drain();
         (await View(a.S.Hr, a))["current"]!["status"]!.GetValue<string>().ShouldBe("cancelled");

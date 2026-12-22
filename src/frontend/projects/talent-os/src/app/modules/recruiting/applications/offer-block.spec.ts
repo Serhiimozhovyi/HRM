@@ -8,7 +8,8 @@ import { OfferBlock } from './offer-block';
 const offer = (o: Partial<OfferDto> = {}): OfferDto => ({
   id: 'o1', applicationId: 'app1', version: 1, status: 'draft', positionName: 'Менеджер з продажу', departmentId: 'd1',
   startDate: '2027-01-11', salaryAmount: null, salaryCurrency: 'UAH', salaryVisible: false, salaryFilled: true, probationMonths: 3,
-  conditions: 'Графік 5/2', respondBy: null, createdBy: null, createdAt: '2026-12-14T10:00:00Z', updatedAt: null, cancelledAt: null, submittedAt: null, decidedAt: null,
+  conditions: 'Графік 5/2', respondBy: null, createdBy: null, createdAt: '2026-12-14T10:00:00Z', updatedAt: null, cancelledAt: null, submittedAt: null, decidedAt: null, sentAt: null, letterSent: false,
+  respondedAt: null, declineReason: null,
   rowVersion: 7, ...o,
 });
 
@@ -17,22 +18,25 @@ const step = (o: Partial<OfferStepDto> = {}): OfferStepDto => ({
 });
 
 const view = (o: Partial<OfferViewDto> = {}): OfferViewDto => ({
-  current: offer(), versions: [offer()], steps: [], canEdit: true, canSubmit: true, canCancel: true, salaryVisible: false, defaultPositionName: 'Менеджер з продажу', departmentName: 'Схід', ...o,
+  current: offer(), versions: [offer()], steps: [], canEdit: true, canSubmit: true, canSend: false, canRespond: false, canCancel: true, salaryVisible: false, defaultPositionName: 'Менеджер з продажу', departmentName: 'Схід', ...o,
 });
 
-function render(v: OfferViewDto | 'missing', save = vi.fn(() => of(offer()))) {
+function render(v: OfferViewDto | 'missing', save = vi.fn(() => of(offer())), hasEmail = true) {
   const getOffer = vi.fn(() => (v === 'missing' ? throwError(() => new HttpErrorResponse({ status: 404 })) : of(v)));
   const submitOffer = vi.fn(() => of(offer({ status: 'on_approval' })));
   const decideOffer = vi.fn(() => of(offer()));
+  const previewOfferLetter = vi.fn(() => of({ subject: 'Пропозиція роботи', body: 'Оклад: прихований', candidateHasEmail: hasEmail, lettersEnabled: true, salaryVisible: false, canSendLetter: hasEmail }));
+  const sendOffer = vi.fn(() => of(offer({ status: 'sent' })));
+  const respondOffer = vi.fn(() => of(offer({ status: 'accepted' })));
   const cancelOffer = vi.fn(() => of(offer({ status: 'cancelled' })));
   TestBed.configureTestingModule({
     providers: [provideTestI18n(), provideFakeAuth(['recruiting.offer.read', 'recruiting.offer.write']),
-      { provide: RecruitingService, useValue: { getOffer, saveOffer: save, submitOffer, decideOffer, cancelOffer } }],
+      { provide: RecruitingService, useValue: { getOffer, saveOffer: save, submitOffer, decideOffer, cancelOffer, previewOfferLetter, sendOffer, respondOffer } }],
   });
   const f = TestBed.createComponent(OfferBlock);
   f.componentRef.setInput('applicationId', 'app1');
   f.detectChanges();
-  return { f, el: f.nativeElement as HTMLElement, save, getOffer, submitOffer, decideOffer, cancelOffer };
+  return { f, el: f.nativeElement as HTMLElement, save, getOffer, submitOffer, decideOffer, cancelOffer, sendOffer, respondOffer };
 }
 
 describe('OfferBlock (офер, PR 1)', () => {
@@ -120,5 +124,33 @@ describe('OfferBlock (офер, PR 1)', () => {
     const b = render(view({ current: offer({ id: 'o2', version: 2 }), versions: [offer({ id: 'o2', version: 2 }), offer({ status: 'returned' })], steps }));
     expect($(b.el, 'offer-steps')).toBeNull();
     expect($(b.el, 'offer-old-version')?.textContent).toContain('Дата зарано');
+  });
+
+  it('надсилання: спершу перегляд листа з «прихований»; без email — лише «передано особисто»', () => {
+    const v = view({ canEdit: false, canSend: true, current: offer({ status: 'approved' }) });
+    const a = render(v);
+    expect($(a.el, 'offer-send-letter')).toBeNull();
+    $(a.el, 'offer-letter-open')!.click(); a.f.detectChanges();
+    expect($(a.el, 'offer-letter')?.textContent).toContain('прихований');
+    $(a.el, 'offer-send-letter')!.click();
+    expect(a.sendOffer).toHaveBeenCalledWith({ id: 'app1', body: { sendLetter: true, rowVersion: 7 } });
+    TestBed.resetTestingModule();
+    const b = render(v, undefined, false);
+    $(b.el, 'offer-letter-open')!.click(); b.f.detectChanges();
+    expect(($(b.el, 'offer-send-letter') as HTMLButtonElement).disabled).toBe(true);
+    expect($(b.el, 'offer-letter-blocked')).not.toBeNull();
+    $(b.el, 'offer-send-person')!.click();
+    expect(b.sendOffer).toHaveBeenCalledWith({ id: 'app1', body: { sendLetter: false, rowVersion: 7 } });
+  });
+
+  it('відповідь кандидата: відмова — лише з причиною', () => {
+    const { f, el, respondOffer } = render(view({ canEdit: false, canRespond: true, current: offer({ status: 'sent', sentAt: '2026-12-22T10:00:00Z', letterSent: true }) }));
+    expect($(el, 'offer-sent')).not.toBeNull();
+    const no = $(el, 'offer-declined') as HTMLButtonElement;
+    expect(no.disabled).toBe(true);
+    const box = $(el, 'offer-answer-reason') as HTMLTextAreaElement;
+    box.value = 'Інша пропозиція'; box.dispatchEvent(new Event('input')); f.detectChanges();
+    no.click();
+    expect(respondOffer).toHaveBeenCalledWith({ id: 'app1', body: { accepted: false, reason: 'Інша пропозиція', rowVersion: 7 } });
   });
 });

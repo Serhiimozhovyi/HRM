@@ -259,8 +259,8 @@ internal sealed class DecideOfferHandler(
 
 // ---- Правила підрозділу ----
 
-/// <summary>Правило оферу для підрозділу вакансії. <see cref="Inherited"/> — діє правило вищого підрозділу (або типове «без HRBP»).</summary>
-public sealed record OfferRulesDto(Guid DepartmentId, string DepartmentName, bool HrbpApproval, bool Inherited, bool CanEdit);
+/// <summary>Правила оферу: погодження HRBP — для підрозділу вакансії, <see cref="OfferRequired"/> (Q-303) — лише для цієї вакансії. <see cref="Inherited"/> — діє правило вищого підрозділу (або типове «без HRBP»).</summary>
+public sealed record OfferRulesDto(Guid DepartmentId, string DepartmentName, bool HrbpApproval, bool Inherited, bool OfferRequired, bool CanEdit);
 
 public sealed record GetOfferRulesQuery(Guid VacancyId) : IQuery<OfferRulesDto>;
 
@@ -271,12 +271,12 @@ internal sealed class GetOfferRulesHandler(Visibility visibility, OfferApprovals
         var vacancy = await visibility.Vacancy(query.VacancyId, RecruitingPermissions.OfferRead, ct);
         var rule = await approvals.Rule(vacancy.DepartmentId, ct);
         var canEdit = (await scope.DepartmentIds(RecruitingPermissions.RequisitionApprove, ct)).Allows(vacancy.DepartmentId);
-        return new OfferRulesDto(vacancy.DepartmentId, vacancy.DepartmentName, rule?.HrbpApproval == true, rule?.DepartmentId != vacancy.DepartmentId, canEdit);
+        return new OfferRulesDto(vacancy.DepartmentId, vacancy.DepartmentName, rule?.HrbpApproval == true, rule?.DepartmentId != vacancy.DepartmentId, vacancy.OfferRequired, canEdit);
     }
 }
 
-/// <summary>Діє на наступні подання: раунди, що вже йдуть, складу кроків не змінюють.</summary>
-public sealed record SetOfferRulesCommand(Guid VacancyId, bool HrbpApproval) : ICommand<OfferRulesDto>;
+/// <summary>HRBP діє на наступні подання: раунди, що вже йдуть, складу кроків не змінюють.</summary>
+public sealed record SetOfferRulesCommand(Guid VacancyId, bool HrbpApproval, bool? OfferRequired = null) : ICommand<OfferRulesDto>;
 
 internal sealed class SetOfferRulesHandler(RecruitingDbContext db, Visibility visibility, OfferApprovals approvals) : ICommandHandler<SetOfferRulesCommand, OfferRulesDto>
 {
@@ -284,6 +284,7 @@ internal sealed class SetOfferRulesHandler(RecruitingDbContext db, Visibility vi
     {
         var vacancy = await visibility.Vacancy(command.VacancyId, RecruitingPermissions.RequisitionApprove, ct);
         var rule = await db.OfferRules.FirstOrDefaultAsync(r => r.DepartmentId == vacancy.DepartmentId, ct);
+        if (command.OfferRequired is { } required) vacancy.SetOfferRequired(required);
         // Збігається з успадкованим — власного правила немає: інакше зняте й знову поставлене «ні» мовчки перекривало б пізніше рішення вищого підрозділу.
         var inherited = (await approvals.Rule(vacancy.DepartmentId, ct, inheritedOnly: true))?.HrbpApproval == true;
         var own = command.HrbpApproval != inherited;
@@ -295,7 +296,7 @@ internal sealed class SetOfferRulesHandler(RecruitingDbContext db, Visibility vi
         {
             throw new AppException("concurrent_update", "Правило змінено паралельно. Оновіть сторінку й повторіть дію.", 409);
         }
-        return new OfferRulesDto(vacancy.DepartmentId, vacancy.DepartmentName, command.HrbpApproval, !own, true);
+        return new OfferRulesDto(vacancy.DepartmentId, vacancy.DepartmentName, command.HrbpApproval, !own, vacancy.OfferRequired, true);
     }
 }
 

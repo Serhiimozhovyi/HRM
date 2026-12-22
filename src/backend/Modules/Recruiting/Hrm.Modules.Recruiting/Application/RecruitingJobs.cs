@@ -75,6 +75,24 @@ internal sealed class RecruitingJobs(RecruitingDbContext db, ISettings settings,
         return notified;
     }
 
+    public async Task<int> ExpireOffers(CancellationToken ct = default)
+    {
+        var today = KyivCalendar.DateOf(time.GetUtcNow());
+        var ids = await db.Offers.AsNoTracking().Where(o => o.Status == OfferStatuses.Sent && o.RespondBy < today).OrderBy(o => o.RespondBy).Select(o => o.Id).ToListAsync(ct);
+        var total = 0;
+        foreach (var id in ids)
+        {
+            // Один офер — одна транзакція: відповідь, яку рекрутер вносить саме зараз, не зриває решту.
+            db.ChangeTracker.Clear();
+            var offer = await db.Offers.FirstAsync(o => o.Id == id, ct);
+            if (!offer.Expire(today)) continue;
+            try { await db.SaveChangesAsync(ct); total++; }
+            catch (DbUpdateConcurrencyException) { }
+        }
+        db.ChangeTracker.Clear();
+        return total;
+    }
+
     /// <summary>«60,90» → [60, 90]; сміття ігнорується.</summary>
     internal static List<int> ParseThresholds(string value) =>
         value.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

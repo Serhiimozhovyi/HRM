@@ -7,4 +7,5 @@ export interface OfferRulesDto {
   departmentName: string;
   hrbpApproval: boolean;
   inherited: boolean;
+  offerRequired: boolean;
 }

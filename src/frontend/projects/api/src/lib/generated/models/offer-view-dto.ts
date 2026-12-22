@@ -6,6 +6,8 @@ import { OfferStepDto } from '../models/offer-step-dto';
 export interface OfferViewDto {
   canCancel: boolean;
   canEdit: boolean;
+  canRespond: boolean;
+  canSend: boolean;
   canSubmit: boolean;
   current: (null | OfferDto);
   defaultPositionName: string;

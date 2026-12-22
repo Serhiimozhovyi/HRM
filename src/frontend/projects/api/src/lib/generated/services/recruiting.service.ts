@@ -109,12 +109,15 @@ import { MergeCandidates$Params } from '../fn/recruiting/merge-candidates';
 import { moveApplication } from '../fn/recruiting/move-application';
 import { MoveApplication$Params } from '../fn/recruiting/move-application';
 import { OfferDto } from '../models/offer-dto';
+import { OfferLetterPreviewDto } from '../models/offer-letter-preview-dto';
 import { OfferRulesDto } from '../models/offer-rules-dto';
 import { OfferViewDto } from '../models/offer-view-dto';
 import { PageOfCandidateListItemDto } from '../models/page-of-candidate-list-item-dto';
 import { PageOfRequisitionDto } from '../models/page-of-requisition-dto';
 import { previewLetter } from '../fn/recruiting/preview-letter';
 import { PreviewLetter$Params } from '../fn/recruiting/preview-letter';
+import { previewOfferLetter } from '../fn/recruiting/preview-offer-letter';
+import { PreviewOfferLetter$Params } from '../fn/recruiting/preview-offer-letter';
 import { ProfileDto } from '../models/profile-dto';
 import { PsychConclusionDto } from '../models/psych-conclusion-dto';
 import { PublicationDto } from '../models/publication-dto';
@@ -129,6 +132,8 @@ import { RecordSecurityCheck$Params } from '../fn/recruiting/record-security-che
 import { rejectRequisition } from '../fn/recruiting/reject-requisition';
 import { RejectRequisition$Params } from '../fn/recruiting/reject-requisition';
 import { RequisitionDto } from '../models/requisition-dto';
+import { respondOffer } from '../fn/recruiting/respond-offer';
+import { RespondOffer$Params } from '../fn/recruiting/respond-offer';
 import { ResumeParseDto } from '../models/resume-parse-dto';
 import { runCandidateBulkAction } from '../fn/recruiting/run-candidate-bulk-action';
 import { RunCandidateBulkAction$Params } from '../fn/recruiting/run-candidate-bulk-action';
@@ -138,6 +143,8 @@ import { ScorecardDto } from '../models/scorecard-dto';
 import { searchCandidates } from '../fn/recruiting/search-candidates';
 import { SearchCandidates$Params } from '../fn/recruiting/search-candidates';
 import { SecurityCheckDto } from '../models/security-check-dto';
+import { sendOffer } from '../fn/recruiting/send-offer';
+import { SendOffer$Params } from '../fn/recruiting/send-offer';
 import { setApplicationShortlist } from '../fn/recruiting/set-application-shortlist';
 import { SetApplicationShortlist$Params } from '../fn/recruiting/set-application-shortlist';
 import { setOfferRules } from '../fn/recruiting/set-offer-rules';
@@ -1470,6 +1477,99 @@ export class RecruitingService extends BaseService {
     );
   }
 
+  /** Path part for operation `previewOfferLetter()` */
+  static readonly PreviewOfferLetterPath = '/api/v1/recruiting/applications/{id}/offer/letter';
+
+  /**
+   * Лист кандидату з умовами чинної версії. Без org.salary.read замість суми — «прихований»; у самому листі суму підставляє сервер (Q-302).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `previewOfferLetter()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  previewOfferLetter$Response(params: PreviewOfferLetter$Params, context?: HttpContext): Observable<StrictHttpResponse<OfferLetterPreviewDto>> {
+    const obs = previewOfferLetter(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Лист кандидату з умовами чинної версії. Без org.salary.read замість суми — «прихований»; у самому листі суму підставляє сервер (Q-302).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `previewOfferLetter$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  previewOfferLetter(params: PreviewOfferLetter$Params, context?: HttpContext): Observable<OfferLetterPreviewDto> {
+    const resp = this.previewOfferLetter$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OfferLetterPreviewDto>): OfferLetterPreviewDto => r.body)
+    );
+  }
+
+  /** Path part for operation `sendOffer()` */
+  static readonly SendOfferPath = '/api/v1/recruiting/applications/{id}/offer/send';
+
+  /**
+   * Надсилає погоджений офер кандидату (sendLetter = false — умови передано особисто). 409 offer_not_approved, candidate_no_email, letters_disabled; 422 offer_respond_by_passed.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `sendOffer()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  sendOffer$Response(params: SendOffer$Params, context?: HttpContext): Observable<StrictHttpResponse<OfferDto>> {
+    const obs = sendOffer(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Надсилає погоджений офер кандидату (sendLetter = false — умови передано особисто). 409 offer_not_approved, candidate_no_email, letters_disabled; 422 offer_respond_by_passed.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `sendOffer$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  sendOffer(params: SendOffer$Params, context?: HttpContext): Observable<OfferDto> {
+    const resp = this.sendOffer$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OfferDto>): OfferDto => r.body)
+    );
+  }
+
+  /** Path part for operation `respondOffer()` */
+  static readonly RespondOfferPath = '/api/v1/recruiting/applications/{id}/offer/response';
+
+  /**
+   * Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку. 409 offer_not_sent.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `respondOffer()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  respondOffer$Response(params: RespondOffer$Params, context?: HttpContext): Observable<StrictHttpResponse<OfferDto>> {
+    const obs = respondOffer(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Відповідь кандидата, яку вносить рекрутер; відмова — з причиною. Можна й після спливу строку. 409 offer_not_sent.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `respondOffer$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  respondOffer(params: RespondOffer$Params, context?: HttpContext): Observable<OfferDto> {
+    const resp = this.respondOffer$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<OfferDto>): OfferDto => r.body)
+    );
+  }
+
   /** Path part for operation `getOfferRules()` */
   static readonly GetOfferRulesPath = '/api/v1/recruiting/vacancies/{id}/offer-rules';
 
@@ -1501,7 +1601,7 @@ export class RecruitingService extends BaseService {
   static readonly SetOfferRulesPath = '/api/v1/recruiting/vacancies/{id}/offer-rules';
 
   /**
-   * Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання).
+   * Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання) і чи потрібен прийнятий офер для етапу «Прийнятий» (лише ця вакансія; без поля — не змінюється).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `setOfferRules()` instead.
@@ -1514,7 +1614,7 @@ export class RecruitingService extends BaseService {
   }
 
   /**
-   * Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання).
+   * Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання) і чи потрібен прийнятий офер для етапу «Прийнятий» (лише ця вакансія; без поля — не змінюється).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `setOfferRules$Response()` instead.

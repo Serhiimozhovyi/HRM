@@ -2,14 +2,15 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { OfferDto, OfferStepDto, OfferViewDto, RecruitingService } from 'api';
+import { OfferDto, OfferLetterPreviewDto, OfferStepDto, OfferViewDto, RecruitingService } from 'api';
 import { Observable } from 'rxjs';
 import { UiButton, UiDateInput, UiFormField, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { quiet } from '../../psych/psych-common';
 
 /**
- * Блок «Офер» у карті найму й на сторінці погоджувача (TDD offer-approval): чернетка умов з версіями, подання й паралельні кроки погодження. Оклад — лише з `org.salary.read`
+ * Блок «Офер» у карті найму й на сторінці погоджувача (TDD offer-approval): чернетка умов з версіями, подання й паралельні кроки погодження,
+ * лист кандидату й відповідь, яку вносить рекрутер. Оклад — лише з `org.salary.read`
  * на підрозділ вакансії; без права сервер віддає `salaryAmount = null`, а блок показує «прихований» (Q-302).
  * Тогл `recruiting.offer` вимкнено (404) — блоку немає.
  */
@@ -109,10 +110,51 @@ import { quiet } from '../../psych/psych-common';
           </div>
         }
 
+        @if (v.current; as cur) {
+          @if (cur.sentAt) {
+            <p data-test="offer-sent">{{ (cur.letterSent ? 'hiring.offer.send.byLetter' : 'hiring.offer.send.inPerson') | transloco: { at: (cur.sentAt | kyivDate: true) } }}
+              @if (cur.status === 'sent' && cur.respondBy) { · {{ 'hiring.offer.send.waiting' | transloco: { date: (cur.respondBy | kyivDate) } }} }</p>
+          }
+          @if (cur.declineReason) { <p data-test="offer-decline-reason">{{ 'hiring.offer.answer.declinedBecause' | transloco }}: <q>{{ cur.declineReason }}</q></p> }
+        }
+
+        @if (v.canSend) {
+          <div class="decision" data-test="offer-send">
+            <h3>{{ 'hiring.offer.send.title' | transloco }}</h3>
+            @if (letter(); as l) {
+              <p><strong>{{ l.subject }}</strong></p>
+              <pre data-test="offer-letter">{{ l.body }}</pre>
+              @if (!l.salaryVisible) { <p class="ui-mute">{{ 'hiring.offer.send.hiddenHint' | transloco }}</p> }
+              @if (!l.canSendLetter) {
+                <p class="ui-mute" data-test="offer-letter-blocked">{{ (l.candidateHasEmail ? 'hiring.offer.send.lettersOff' : 'hiring.offer.send.noEmail') | transloco }}</p>
+              }
+              <div class="row">
+                <button uiButton variant="primary" type="button" [disabled]="busy() || !l.canSendLetter" (click)="send(v, true)" data-test="offer-send-letter">{{ 'hiring.offer.send.letter' | transloco }}</button>
+                <button uiButton type="button" [disabled]="busy()" (click)="send(v, false)" data-test="offer-send-person">{{ 'hiring.offer.send.person' | transloco }}</button>
+              </div>
+            } @else {
+              <div class="row"><button uiButton variant="primary" type="button" [disabled]="busy()" (click)="openLetter()" data-test="offer-letter-open">{{ 'hiring.offer.send.preview' | transloco }}</button></div>
+            }
+          </div>
+        }
+
+        @if (v.canRespond) {
+          <div class="decision" data-test="offer-answer">
+            <h3>{{ 'hiring.offer.answer.title' | transloco }}</h3>
+            <ui-form-field #dr [label]="'hiring.offer.answer.reason' | transloco">
+              <textarea #why [id]="dr.controlId" rows="2" maxlength="1000" [value]="reason()" (input)="reason.set(why.value)" data-test="offer-answer-reason"></textarea>
+            </ui-form-field>
+            <div class="row">
+              <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="respond(v, true)" data-test="offer-accepted">{{ 'hiring.offer.answer.accepted' | transloco }}</button>
+              <button uiButton type="button" [disabled]="busy() || !reason().trim()" (click)="respond(v, false)" data-test="offer-declined">{{ 'hiring.offer.answer.declined' | transloco }}</button>
+            </div>
+          </div>
+        }
+
         @if (v.canCancel) {
           <div class="row">
             @if (confirming()) {
-              <span data-test="offer-cancel-ask">{{ 'hiring.offer.cancelAsk' | transloco }}</span>
+              <span data-test="offer-cancel-ask">{{ (v.current?.status === 'sent' ? 'hiring.offer.cancelAskSent' : 'hiring.offer.cancelAsk') | transloco }}</span>
               <button uiButton variant="danger" type="button" [disabled]="busy()" (click)="cancel()" data-test="offer-cancel-yes">{{ 'hiring.offer.cancelYes' | transloco }}</button>
               <button uiButton type="button" [disabled]="busy()" (click)="confirming.set(false)" data-test="offer-cancel-no">{{ 'hiring.offer.cancelNo' | transloco }}</button>
             } @else {
@@ -152,6 +194,7 @@ import { quiet } from '../../psych/psych-common';
     ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
     li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     q { overflow-wrap: anywhere; }
+    pre { white-space: pre-wrap; font: 12px/1.5 var(--ui-sans); margin: 0; background: var(--ui-bg-2); padding: 10px; border-radius: var(--ui-r); }
     .decision { border-top: 1px solid var(--ui-line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -169,6 +212,8 @@ export class OfferBlock implements OnInit {
   protected readonly view = signal<OfferViewDto | null>(null);
   protected readonly busy = signal(false);
   protected readonly confirming = signal(false);
+  protected readonly letter = signal<OfferLetterPreviewDto | null>(null);
+  protected readonly reason = signal('');
   private readonly comments = signal<Record<string, string>>({});
   /** Кроки чинної версії; після повернення лишаються видимими разом із коментарем, доки не створено нову чернетку. */
   protected readonly steps = computed(() => this.stepsOf(this.view()?.current?.id));
@@ -252,6 +297,25 @@ export class OfferBlock implements OnInit {
       approve ? 'hiring.offer.decision.approved' : 'hiring.offer.decision.returned');
   }
 
+  /** Перегляд перед надсиланням: без права на оклад замість суми — «прихований», у лист її підставить сервер (Q-302). */
+  protected openLetter(): void {
+    this.busy.set(true);
+    this.api.previewOfferLetter({ id: this.applicationId() }).subscribe({
+      next: (l) => { this.busy.set(false); this.letter.set(l); },
+      error: () => this.busy.set(false),
+    });
+  }
+
+  protected send(v: OfferViewDto, sendLetter: boolean): void {
+    this.run(this.api.sendOffer({ id: this.applicationId(), body: { sendLetter, rowVersion: Number(v.current!.rowVersion) } }),
+      sendLetter ? 'hiring.offer.send.done' : 'hiring.offer.send.donePerson');
+  }
+
+  protected respond(v: OfferViewDto, accepted: boolean): void {
+    this.run(this.api.respondOffer({ id: this.applicationId(), body: { accepted, reason: accepted ? null : this.reason().trim(), rowVersion: Number(v.current!.rowVersion) } }),
+      'hiring.offer.answer.saved');
+  }
+
   protected cancel(): void {
     this.run(this.api.cancelOffer({ id: this.applicationId() }), 'hiring.offer.cancelled');
   }
@@ -267,6 +331,8 @@ export class OfferBlock implements OnInit {
 
   private apply(v: OfferViewDto): void {
     this.view.set(v);
+    this.letter.set(null);
+    this.reason.set('');
     const cur = v.current;
     this.form.setValue({
       positionName: cur?.positionName ?? v.defaultPositionName,

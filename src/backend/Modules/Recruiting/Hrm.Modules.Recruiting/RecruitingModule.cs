@@ -76,7 +76,7 @@ public sealed class RecruitingModule : ModuleBase
 
     public static readonly FeatureDefinition OfferFeature = new(
         RecruitingFeatureKeys.Offer, "—", "Офер кандидату",
-        "Вмикає офер як окремий документ за заявкою кандидата: умови з версіями (посада, дата виходу, оклад, випробувальний строк, умови), вкладка «Офер» у картці кандидата. Вимкнено — ендпоінти оферу 404, етап «офер» працює як раніше.");
+        "Вмикає офер як окремий документ за заявкою кандидата: умови з версіями (посада, дата виходу, оклад, випробувальний строк, умови), погодження, лист кандидату й відповідь. Перевести на «Прийнятий» можна лише з прийнятим офером (вимикається для вакансії), а лист етапу «Офер» замінює лист погодженого оферу. Вимкнено — ендпоінти оферу 404, етапи працюють як раніше.");
 
     public override string Name => "Recruiting";
     public override string Schema => "recruit";
@@ -142,6 +142,7 @@ public sealed class RecruitingModule : ModuleBase
         // Вакансії для знімків HR-метрик (Reports): без окладу.
         services.AddScoped<IVacancyFacts, VacancyFacts>();
         services.AddScoped<IPendingActionSource, RecruitingActionSource>();
+        services.AddScoped<IOfferLetterDirectory, Application.OfferLetterDirectory>();
         services.AddScoped<IRecruitingJobs, Application.RecruitingJobs>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ResumeParseTaskType>();
         services.AddScoped<AiTasks.Contracts.IAiTaskType, Application.Ai.ShortlistTaskType>();

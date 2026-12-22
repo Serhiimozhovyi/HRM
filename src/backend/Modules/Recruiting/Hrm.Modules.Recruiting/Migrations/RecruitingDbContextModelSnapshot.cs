@@ -919,9 +919,18 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("decided_at");
 
+                    b.Property<string>("DeclineReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("decline_reason");
+
                     b.Property<Guid>("DepartmentId")
                         .HasColumnType("uuid")
                         .HasColumnName("department_id");
+
+                    b.Property<bool>("LetterSent")
+                        .HasColumnType("boolean")
+                        .HasColumnName("letter_sent");
 
                     b.Property<string>("PositionName")
                         .IsRequired()
@@ -937,6 +946,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("date")
                         .HasColumnName("respond_by");
 
+                    b.Property<DateTimeOffset?>("RespondedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("responded_at");
+
                     b.Property<decimal?>("SalaryAmount")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)")
@@ -947,6 +960,14 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)")
                         .HasColumnName("salary_currency");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<Guid?>("SentBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sent_by");
 
                     b.Property<DateOnly?>("StartDate")
                         .HasColumnType("date")
@@ -991,6 +1012,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_offer_application_open")
                         .HasFilter("status not in ('returned', 'cancelled', 'declined', 'expired')");
+
+                    b.HasIndex("RespondBy")
+                        .HasDatabaseName("ix_offer_awaiting")
+                        .HasFilter("status = 'sent'");
 
                     b.HasIndex("ApplicationId", "Version")
                         .IsUnique()
@@ -1689,6 +1714,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.Property<int>("HiredCount")
                         .HasColumnType("integer")
                         .HasColumnName("hired_count");
+
+                    b.Property<bool>("OfferRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("offer_required");
 
                     b.Property<DateTimeOffset>("OpenedAt")
                         .HasColumnType("timestamp with time zone")

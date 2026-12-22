@@ -199,6 +199,8 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.Property(x => x.SalaryAmount).HasPrecision(12, 2);
             b.Property(x => x.SalaryCurrency).HasMaxLength(3);
             b.Property(x => x.Conditions).HasMaxLength(Offer.ConditionsMax);
+            b.Property(x => x.DeclineReason).HasMaxLength(Offer.DeclineReasonMax);
+            b.HasIndex(x => x.RespondBy).HasDatabaseName("ix_offer_awaiting").HasFilter("status = 'sent'");
             b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.ApplicationId, x.Version }).IsUnique();
             // Одна відкрита (не закрита) версія на заявку.

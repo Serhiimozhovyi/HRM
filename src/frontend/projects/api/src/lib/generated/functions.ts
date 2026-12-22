@@ -223,6 +223,12 @@ export type { SubmitOffer$Params as SubmitOffer$Params } from './fn/recruiting/s
 export { submitOffer as submitOffer } from './fn/recruiting/submit-offer';
 export type { DecideOffer$Params as DecideOffer$Params } from './fn/recruiting/decide-offer';
 export { decideOffer as decideOffer } from './fn/recruiting/decide-offer';
+export type { PreviewOfferLetter$Params as PreviewOfferLetter$Params } from './fn/recruiting/preview-offer-letter';
+export { previewOfferLetter as previewOfferLetter } from './fn/recruiting/preview-offer-letter';
+export type { SendOffer$Params as SendOffer$Params } from './fn/recruiting/send-offer';
+export { sendOffer as sendOffer } from './fn/recruiting/send-offer';
+export type { RespondOffer$Params as RespondOffer$Params } from './fn/recruiting/respond-offer';
+export { respondOffer as respondOffer } from './fn/recruiting/respond-offer';
 export type { GetOfferRules$Params as GetOfferRules$Params } from './fn/recruiting/get-offer-rules';
 export { getOfferRules as getOfferRules } from './fn/recruiting/get-offer-rules';
 export type { SetOfferRules$Params as SetOfferRules$Params } from './fn/recruiting/set-offer-rules';
