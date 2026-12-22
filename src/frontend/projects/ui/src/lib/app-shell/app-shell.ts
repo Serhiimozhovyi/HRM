@@ -27,6 +27,12 @@ export interface UiNavGroup {
 const pathOf = (url: string): string => url.split(/[?#]/)[0] || '/';
 
 /** Оболонка: бічне меню з групами модулів (згортається до смужки іконок) і «вставна» панель вмісту. */
+/** Адреса пункту меню для сторінки без власного пункту; решту адрес повертає як є. */
+export function aliased(path: string, aliases: Readonly<Record<string, string>>): string {
+  const from = Object.keys(aliases).find((a) => path === a || path.startsWith(`${a}/`));
+  return from ? aliases[from] : path;
+}
+
 @Component({
   selector: 'ui-app-shell',
   imports: [RouterLink, UiIcon, UiToastHost],
@@ -67,6 +73,9 @@ export class UiAppShell {
   readonly main = viewChild.required<ElementRef<HTMLElement>>('main');
 
   /** Обране — першою групою, у порядку меню. */
+  /** Сторінки без свого пункту: початок адреси → адреса пункту, який підсвітити. */
+  readonly aliases = input<Readonly<Record<string, string>>>({});
+
   protected readonly view = computed<UiNavGroup[]>(() => {
     const pins = this.pinned();
     const items = this.groups().flatMap((g) => g.items).filter((i) => i.key && pins.has(i.key));
@@ -82,7 +91,7 @@ export class UiAppShell {
    * `/development/events` без власного пункту — «Розвиток». Фільтри в адресі не важать.
    */
   protected readonly current = computed(() => {
-    const path = this.path();
+    const path = aliased(this.path(), this.aliases());
     return this.groups().flatMap((g) => g.items.map((i) => i.link))
       .filter((l) => (l === '/' ? path === '/' : path === l || path.startsWith(`${l}/`)))
       .reduce<string | null>((best, l) => (best && best.length >= l.length ? best : l), null);

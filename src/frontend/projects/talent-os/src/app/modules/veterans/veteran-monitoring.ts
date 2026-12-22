@@ -1,5 +1,4 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { VeteranMonitoringRunDto, VeteranSourceDto, VeteransService } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiTabs, UiToastService } from 'ui';
@@ -9,6 +8,7 @@ import { listState } from '../../core/list-state';
 import { PERMISSIONS } from '../../core/permissions';
 import { quiet } from '../hr-control/control-common';
 import { Attempt, DESK_STYLES, RUN_TONE, SOURCE_TONE, deskCode, deskError, httpStatus, loadFailure } from './veterans-desk';
+import { VeteransNav } from './veterans-nav';
 
 const splitDomains = (v: string): string[] => v.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
 
@@ -88,15 +88,15 @@ export class VeteranSourceForm implements OnInit {
 /** Моніторинг офіційних джерел (сюди ведуть повідомлення про невдалу перевірку): перевірки й список джерел. */
 @Component({
   selector: 'app-veteran-monitoring',
-  imports: [RouterLink, TranslocoPipe, KyivDatePipe, UiPageHeader, UiButton, UiTabs, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, VeteranSourceForm],
+  imports: [VeteransNav, TranslocoPipe, KyivDatePipe, UiPageHeader, UiButton, UiTabs, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, VeteranSourceForm],
   template: `
     <ui-page-header [title]="'veteransDesk.monitoring.title' | transloco" [subtitle]="'veteransDesk.monitoring.subtitle' | transloco">
-      <a uiButton variant="ghost" routerLink="/veterans">{{ 'veteransDesk.toQueues' | transloco }}</a>
       @if (canManage && !failure()) {
         <button uiButton type="button" (click)="editing.set({ source: null })" data-test="source-new">{{ 'veteransDesk.source.add' | transloco }}</button>
         <button uiButton variant="primary" type="button" [disabled]="starting() || running()" (click)="start()" data-test="run-start">{{ (running() ? 'veteransDesk.monitoring.running' : 'veteransDesk.monitoring.start') | transloco }}</button>
       }
     </ui-page-header>
+    <app-veterans-nav />
     @if (failure(); as f) {
       <ui-empty-state [icon]="f === 'error' ? 'alert' : 'info'" [title]="'veteransDesk.failure.' + f | transloco" [attr.data-test]="'monitoring-' + f">
         @if (f === 'error') { <button uiButton type="button" (click)="reload()">{{ 'veteransDesk.retry' | transloco }}</button> }

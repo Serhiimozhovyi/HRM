@@ -10,7 +10,7 @@ import { ManagerInbox } from '../modules/manager/manager-common';
 import { PsychFeatures } from '../modules/psych/psych-features';
 import { CommandPalette } from './command-palette';
 import { Hotkeys } from './hotkeys';
-import { NavModel } from './nav-model';
+import { NAV_ALIASES, NavModel } from './nav-model';
 import { NotificationBell } from './notification-bell';
 import { PageTitle } from './page-title';
 import { ThemeChoice, UiPrefs } from './prefs';
@@ -23,7 +23,7 @@ import { Workspace, pathOf } from './workspace';
   selector: 'app-shell',
   imports: [UiAppShell, UiIcon, RouterOutlet, RouterLink, NotificationBell, RecordTabs, CommandPalette, ShortcutsHelp, TranslocoPipe, CdkMenu, CdkMenuItem, CdkMenuItemRadio, CdkMenuTrigger],
   template: `
-    <ui-app-shell [groups]="nav.groups()" [brand]="'app.name' | transloco" [navLabel]="'nav.label' | transloco" [skipLabel]="'nav.skip' | transloco"
+    <ui-app-shell [groups]="nav.groups()" [aliases]="aliases" [brand]="'app.name' | transloco" [navLabel]="'nav.label' | transloco" [skipLabel]="'nav.skip' | transloco"
                   [collapsed]="prefs.collapsed()" [closedGroups]="prefs.closedGroups()" [pinned]="prefs.pinned()" [busy]="busy()"
                   [collapseLabel]="'nav.collapse' | transloco" [expandLabel]="'nav.expand' | transloco" [pinnedLabel]="'nav.pinned' | transloco"
                   [pinLabel]="'nav.pin' | transloco" [unpinLabel]="'nav.unpin' | transloco"
@@ -87,6 +87,7 @@ import { Workspace, pathOf } from './workspace';
 export class Shell implements AfterViewInit {
   protected readonly auth = inject(AuthService);
   protected readonly nav = inject(NavModel);
+  protected readonly aliases = NAV_ALIASES;
   protected readonly prefs = inject(UiPrefs);
   protected readonly keys = inject(Hotkeys);
   private readonly psych = inject(PsychFeatures);

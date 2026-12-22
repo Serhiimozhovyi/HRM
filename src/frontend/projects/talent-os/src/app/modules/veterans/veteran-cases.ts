@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { VeteranCaseRowDto, VeteransService } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiPageHeader, UiStatusBadge } from 'ui';
@@ -11,16 +11,17 @@ import { num, quiet } from '../hr-control/control-common';
 import { VETERAN_CATEGORIES, veteranCode } from './veteran-actions';
 import { VeteranCaseCreate } from './veteran-case-create';
 import { CASE_VIEWS, OPEN_STAGES, loadFailure } from './veterans-desk';
+import { VeteransNav } from './veterans-nav';
 
 /** Реєстр справ супроводу за кодами: імен у списку немає, пошук лише за номером справи. */
 @Component({
   selector: 'app-veteran-cases',
-  imports: [RouterLink, TranslocoPipe, KyivDatePipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, VeteranCaseCreate],
+  imports: [VeteransNav, TranslocoPipe, KyivDatePipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, VeteranCaseCreate],
   template: `
     <ui-page-header [title]="'veteransDesk.cases.title' | transloco" [subtitle]="'veteransDesk.cases.subtitle' | transloco">
-      <a uiButton variant="ghost" routerLink="/veterans">{{ 'veteransDesk.toQueues' | transloco }}</a>
       @if (canCreate) { <button uiButton variant="primary" type="button" (click)="creating.set(true)" data-test="case-new">{{ 'veteransDesk.cases.create' | transloco }}</button> }
     </ui-page-header>
+    <app-veterans-nav />
     @if (failure(); as f) {
       <ui-empty-state [icon]="f === 'error' ? 'alert' : 'info'" [title]="'veteransDesk.failure.' + f | transloco" [attr.data-test]="'cases-' + f">
         @if (f === 'error') { <button uiButton type="button" (click)="load(true)">{{ 'veteransDesk.retry' | transloco }}</button> }
