@@ -122,6 +122,7 @@ export class NavModel {
         it(has(P.orgImport), 'orgImport', 'file-up', '/org/import'),
         it(has(P.processRunManage), 'processes', 'workflow', '/admin/processes'),
         it(has(P.togglesRead), 'toggles', 'toggle', '/admin/toggles'),
+        it(has(P.togglesRead), 'settingsValues', 'settings', '/admin/settings'),
         it(has(P.aiAgentClientManage), 'aiAgents', 'bot', '/admin/ai'),
       ),
     ].filter((grp) => grp.items.length > 0);

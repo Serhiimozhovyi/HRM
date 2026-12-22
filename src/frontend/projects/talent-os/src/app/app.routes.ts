@@ -211,6 +211,11 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/admin/toggles').then((m) => m.Toggles),
       },
       {
+        path: 'admin/settings',
+        canActivate: [permissionGuard(PERMISSIONS.togglesRead)],
+        loadComponent: () => import('./modules/admin/settings-values').then((m) => m.SettingsValues),
+      },
+      {
         path: 'admin/ai',
         canActivate: [permissionGuard(PERMISSIONS.aiAgentClientManage)],
         loadComponent: () => import('./modules/admin/ai-agents').then((m) => m.AiAgents),

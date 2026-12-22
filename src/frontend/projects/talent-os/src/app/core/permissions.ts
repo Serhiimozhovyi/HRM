@@ -106,6 +106,7 @@ export const PERMISSIONS = {
   hrMetricsExits: 'reports.metrics.exits',
   hrMetricsAbsence: 'reports.metrics.absence',
   hrMetricsMilitary: 'reports.metrics.military',
+  hrSnapshotManage: 'reports.snapshot.manage',
   hrMetricAlertRead: 'reports.alert.read',
   hrMetricAlertHandle: 'reports.alert.handle',
   hrMetricAlertPay: 'reports.alert.pay',
@@ -120,4 +121,5 @@ export const PERMISSIONS = {
   processRunManage: 'processes.run.manage',
   togglesRead: 'settings.toggle.read',
   togglesWrite: 'settings.toggle.write',
+  settingsWrite: 'settings.setting.write',
 } as const;
