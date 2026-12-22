@@ -47,6 +47,18 @@ describe('MyTasks', () => {
     expect(list.mock.calls.length).toBeGreaterThan(2); // перезавантаження черги після виконання
   });
 
+  it('виконавець додає документ до виконаного пункту, де його бракує', async () => {
+    const { fixture, el } = await setup();
+    expect(el.querySelector('[data-test="queue-document-add"]')).toBeNull();
+    list.mockReturnValue(of({ items: [queueTask({ status: 'done', documentRequired: true, documentMissing: true })], nextCursor: null }));
+    const s = el.querySelector('[data-test="tasks-status"]') as HTMLSelectElement;
+    s.value = 'done'; s.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    (el.querySelector('[data-test="queue-document-add"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(document.querySelector('[data-test="document-paper"]')).not.toBeNull();
+  });
+
   it('фільтр «Виконані» перезавантажує чергу зі статусом done', async () => {
     const { fixture, el } = await setup();
     const s = el.querySelector('[data-test="tasks-status"]') as HTMLSelectElement;

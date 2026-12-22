@@ -14,6 +14,7 @@ public static class HrControlNoticeCodes
     public const string DeadlineHr = "hr-deadlines.hr";
     public const string DeadlineManager = "hr-deadlines.manager";
     public const string DataIssue = "hr-data.issue";
+    public const string PersonalDataReminder = "hr-admin.personal-data-reminder";
 }
 
 /// <summary>
@@ -94,6 +95,24 @@ internal sealed class HrControlTaskOpenedHandler(NotificationsDbContext db, HrCo
                 await notifier.Send([user], HrControlNoticeCodes.DataIssue,
                     new Dictionary<string, string> { ["count"] = count.ToString(), ["link"] = "/hr-control" }, dedupe, ct);
             }
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Нагадування працівнику про зміну облікових даних (ТЗ 3 §19): текст без ПІБ; без облікового запису — лист на робочу пошту.</summary>
+internal sealed class PersonalDataReminderDueHandler(
+    NotificationsDbContext db, HrControlNotifier notifier, IHrControlNoticeDirectory directory, ExternalEmailQueue external, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<PersonalDataReminderDue>
+{
+    public async Task Handle(PersonalDataReminderDue evt, CancellationToken ct)
+    {
+        if (await notifier.On(HrControlFeatureKeys.PersonalDataReminder, ct) && await directory.GetPersonalDataReminder(evt.ReminderId, ct) is { } to)
+        {
+            var dedupe = $"hr-control.personal-data:{evt.ReminderId}";
+            var model = new Dictionary<string, string>();
+            if (to.UserId is { } user) await notifier.Send([user], HrControlNoticeCodes.PersonalDataReminder, model, dedupe, ct);
+            else if (to.Email is { } email) await external.Stage(HrControlNoticeCodes.PersonalDataReminder, email, model, dedupe, containsSecret: false, ct);
         }
         await InboxSaver.Save(db, realtime, ct);
     }

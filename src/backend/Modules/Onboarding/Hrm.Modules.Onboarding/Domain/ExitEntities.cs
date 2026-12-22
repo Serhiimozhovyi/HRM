@@ -125,6 +125,15 @@ public sealed class ExitCase : Entity, ITaskCase
     public Guid? SettlementAckBy { get; private set; }
     public DateTimeOffset? SettlementAckAt { get; private set; }
 
+    /// <summary>Дата виплати й номер відомості зі слів кадровика (без сум): підтвердження ручне, зв'язку з 1С немає.</summary>
+    public DateOnly? SettledOn { get; private set; }
+    public string? SettlementRef { get; private set; }
+
+    /// <summary>«Документи передано в особову справу» (БВ-10): хто, коли й реквізит (номер справи чи опису).</summary>
+    public Guid? ArchiveAckBy { get; private set; }
+    public DateTimeOffset? ArchiveAckAt { get; private set; }
+    public string? ArchiveRef { get; private set; }
+
     public string Status { get; private set; } = ExitStatuses.InProgress;
 
     /// <summary>Коли вимкнено обліковий запис HRM; <see cref="AccountDeactivatedByCase"/> — вимкнула саме ця справа (лише тоді її можна ввімкнути назад).</summary>
@@ -318,12 +327,30 @@ public sealed class ExitCase : Entity, ITaskCase
         return true;
     }
 
-    public void AckSettlement(Guid by, DateTimeOffset now)
+    public void AckSettlement(Guid by, DateTimeOffset now, DateOnly? settledOn = null, string? reference = null)
     {
         EnsureActive();
         if (SettlementAckAt is not null) throw new AppException("exit_settlement_acked", "Розрахунок уже проведено.", 409);
         SettlementAckBy = by;
         SettlementAckAt = now;
+        SettledOn = settledOn;
+        SettlementRef = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim();
+    }
+
+    /// <summary>
+    /// Документи справи передано в особову справу: після останнього дня (зокрема в уже закритій справі) і лише коли жодного документа не бракує.
+    /// Закриття справи від цієї позначки не залежить.
+    /// </summary>
+    public void AckArchive(Guid by, DateTimeOffset now, string? reference, int missingDocuments)
+    {
+        if (Status is not (ExitStatuses.Separated or ExitStatuses.Closed))
+            throw new AppException("exit_not_separated", "Передати документи можна після останнього дня (статус «звільнено»).", 409);
+        if (ArchiveAckAt is not null) throw new AppException("exit_archive_acked", "Документи вже передано в особову справу.", 409);
+        if (missingDocuments > 0)
+            throw new AppException("exit_documents_missing", $"У справі бракує документів: {missingDocuments}. Додайте файл або позначте паперовий оригінал.", 409);
+        ArchiveAckBy = by;
+        ArchiveAckAt = now;
+        ArchiveRef = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim();
     }
 
     /// <summary>Наступного дня після останнього: <c>in_progress</c> → <c>separated</c>.</summary>
@@ -340,6 +367,10 @@ public sealed class ExitCase : Entity, ITaskCase
     {
         if (Status != ExitStatuses.Separated) return false;
         Status = ExitStatuses.InProgress;
+        // Працівник ще працює, тож передачу документів треба буде підтвердити знову.
+        ArchiveAckBy = null;
+        ArchiveAckAt = null;
+        ArchiveRef = null;
         return true;
     }
 
@@ -406,6 +437,9 @@ public sealed class ExitCase : Entity, ITaskCase
         Rehire = null;
         RehireComment = null;
         CancelReason = null;
+        SettledOn = null;
+        SettlementRef = null;
+        ArchiveRef = null;
         PurgedAt = now;
         Raise(new OffboardingCasePurged(Id, taskIds));
     }

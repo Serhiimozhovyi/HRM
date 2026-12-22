@@ -26,6 +26,10 @@ export const MANAGER_ROUTES: Routes = [
         loadComponent: () => import('./manager-deadlines').then((m) => m.ManagerDeadlines),
       },
       {
+        path: 'training', canActivate: [permissionGuard(PERMISSIONS.learningTeamRead)],
+        loadComponent: () => import('./manager-training').then((m) => m.ManagerTraining),
+      },
+      {
         path: 'newcomers', canActivate: [permissionGuard(PERMISSIONS.onboardingCaseRead)],
         loadComponent: () => import('./manager-newcomers').then((m) => m.ManagerNewcomers),
       },

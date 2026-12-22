@@ -87,6 +87,7 @@ internal sealed class Briefings(
         }
         var briefing = Briefing.Create(b.DepartmentId, b.CourseId, topic, b.HeldOn, hours, total, access.Me);
         db.Briefings.Add(briefing);
+        await MonthlyReports.Changed(db, [b.HeldOn], time, ct);
         db.BriefingParticipants.AddRange(persons.Select(p => new BriefingParticipant(briefing.Id, p)));
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -100,8 +101,11 @@ internal sealed class Briefings(
         // Рядки учасників зникають каскадом і в журнал змін не пишуться: хто був у вилученому записі, лишається в журналі доступу.
         var persons = await db.BriefingParticipants.AsNoTracking().Where(p => p.BriefingId == id).Select(p => p.PersonId).ToListAsync(ct);
         if (persons.Count > 0) await accessLog.RecordMany("training_participant", persons, AccessActions.View, $"briefing={id};count={persons.Count};deleted", ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await MonthlyReports.Changed(db, [b.HeldOn], time, ct);
         db.Briefings.Remove(b);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
     /// <summary>Поіменно: підрозділ інструктажу в області, а людину показуємо, лише якщо вона теж в області (могла перейти).</summary>

@@ -28,7 +28,7 @@ public sealed record AddTaskRequest(
 
 public sealed record EditTaskRequest(string Title, string? Description, string AssigneeKind, string? AssigneeRole, DateOnly? DueDate);
 public sealed record RejectTaskRequest(string Comment);
-public sealed record CompleteTaskRequest(string? Comment, Guid? FileId, string? WorkEmail);
+public sealed record CompleteTaskRequest(string? Comment, Guid? FileId, string? WorkEmail, bool? PaperOriginal = null);
 public sealed record MeetingRequest(DateTimeOffset HeldAt, string? Comment);
 public sealed record SubmitResponseRequest(string FormCode, JsonElement Answers, string? Comment, bool? OnPaper);
 public sealed record ProbationDecisionRequest(string Decision, DateOnly? NewEndDate, int? Readiness, string? Comment);
@@ -129,7 +129,7 @@ internal static class OnboardingEndpoints
             .WithName("rejectOnboardingTask").RequireFeature(module).RequirePermission(OnboardingPermissions.TaskApprove);
 
         g.MapPost("/tasks/{id:guid}/complete", (Guid id, CompleteTaskRequest body, IDispatcher d, CancellationToken ct) =>
-                d.Send(new CompleteTaskCommand(id, body.Comment, body.FileId, body.WorkEmail), ct))
+                d.Send(new CompleteTaskCommand(id, body.Comment, body.FileId, body.WorkEmail, body.PaperOriginal ?? false), ct))
             .WithName("completeOnboardingTask").RequireFeature(module).RequirePermission(OnboardingPermissions.TaskComplete);
 
         g.MapPost("/tasks/{id:guid}/files", async (Guid id, IFormFile? file, IDispatcher d, CancellationToken ct) =>
@@ -143,6 +143,20 @@ internal static class OnboardingEndpoints
             .DisableAntiforgery()
             .Accepts<IFormFile>("multipart/form-data")
             .RequireFeature(module).RequirePermission(OnboardingPermissions.TaskComplete);
+
+        // Виконаний пункт-документ без файлу: паперовий оригінал у кадровій службі (виконавець або кадровик справи).
+        g.MapPost("/tasks/{id:guid}/paper-original", (Guid id, IDispatcher d, CancellationToken ct) => d.Send(new MarkPaperOriginalCommand(id), ct))
+            .WithName("markOnboardingPaperOriginal").RequireFeature(module).RequirePermission(OnboardingPermissions.TaskComplete);
+
+        // ---- Контроль справ обох процесів (TDD «case-control») ----
+        g.MapGet("/control", (string? process, string? issue, Guid? departmentId, string? cursor, int? limit, IDispatcher d, CancellationToken ct) =>
+                d.Query(new ListCaseControlQuery(process, issue, departmentId, cursor, limit ?? 25), ct))
+            .WithName("listCaseControl").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseManage)
+            .WithSummary("Незавершені кроки, строки й документи справ прийому та звільнення.")
+            .WithDescription(
+                "Рядки прийому — за onboarding.case.manage, рядки звільнення — за offboarding.case.manage і тоглом offboarding, у межах області дозволу. Види " +
+                "проблем (issue): overdue, approval, documents, settlement, archive; без issue — усі справи хоча б з однією проблемою. Власна справа користувача " +
+                "не показується. Причин звільнення, рекомендацій, коментарів і відповідей анкет у відповіді немає.");
 
         g.MapGet("/tasks", (string? scope, string? status, bool? overdue, string? cursor, int? limit, IDispatcher d, CancellationToken ct) =>
             {

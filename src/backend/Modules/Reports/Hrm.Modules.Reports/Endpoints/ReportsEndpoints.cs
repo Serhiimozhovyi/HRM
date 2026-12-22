@@ -33,14 +33,14 @@ internal static class ReportsEndpoints
         g.MapGet("/catalog", (MetricService s, CancellationToken ct) => s.Catalog(ct))
             .WithName("getHrMetricCatalog")
             .WithDescription("Каталог метрик: код, назва, формула, складові, розрізи, фільтри, періоди, чутливість; available — є дозвіл (military — ще тогл reports.military). " +
-                             "Також поріг малих груп, вікно ранньої плинності й глибини чутливих метрик.")
+                             "Також поріг малих груп, вікна ранньої плинності, поріг укомплектованості, квота бронювання й глибини чутливих метрик.")
             .RequireAnyPermission(AnyMetric);
 
         g.MapGet("/summary", (string? period, string? anchor, Guid? departmentId, Guid? enterpriseId, MetricService s, CancellationToken ct) =>
                 s.Summary(period, anchor, departmentId, enterpriseId, ct))
             .WithName("getHrMetricSummary")
             .WithDescription("Плитки огляду за період (month|quarter|year, anchor YYYY-MM; без anchor — поточний місяць) з monthStatus, builtAt, approximate і sources. " +
-                             "Секції без дозволу — null: exits (reports.metrics.exits), absence (reports.metrics.absence), military (reports.metrics.military, тогл reports.military, " +
+                             "Секції без дозволу — null: exits (reports.metrics.exits), absence й absentRates (reports.metrics.absence), military (reports.metrics.military, тогл reports.military, " +
                              "область «все» або «підприємство»; перегляд пишеться в журнал доступу до відповіді — збій 503 access_log_unavailable).")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -53,6 +53,7 @@ internal static class ReportsEndpoints
             .WithName("getHrMetricValues")
             .WithDescription("Одна метрика на запит: клітинки розрізу (key, label, values) і «разом»; values — словник складових → {value, suppressed}. " +
                              "cut: none, segment, enterprise, function, department, position, category, employment_type. " + Filters +
+                             "componentLabels — назви кодів причин (exit_reasons). " +
                              "Коди: hr_metric_unknown (400), hr_metric_forbidden (403, немає дозволу метрики), hr_metric_period_invalid, hr_metric_cut_invalid, " +
                              "hr_metric_filter_not_allowed, hr_metric_too_many_cells (400, понад reports.max-cells). military: лише область «все» чи «підприємство» " +
                              "(інакше 404 hr_metric_enterprise_not_found), тогл reports.military (інакше 404), рядок журналу доступу reports_military до відповіді " +

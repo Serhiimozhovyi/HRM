@@ -8,6 +8,9 @@ export interface HrMetricValuesResult {
   approximate: Array<string>;
   builtAt: (string | null);
   cells: Array<HrMetricCellDto>;
+  componentLabels?: {
+[key: string]: string;
+};
   cut: string;
   metric: string;
   monthStatus: string;

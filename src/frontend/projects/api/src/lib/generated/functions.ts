@@ -81,6 +81,10 @@ export type { CompleteOnboardingTask$Params as CompleteOnboardingTask$Params } f
 export { completeOnboardingTask as completeOnboardingTask } from './fn/onboarding/complete-onboarding-task';
 export type { UploadOnboardingTaskFile$Params as UploadOnboardingTaskFile$Params } from './fn/onboarding/upload-onboarding-task-file';
 export { uploadOnboardingTaskFile as uploadOnboardingTaskFile } from './fn/onboarding/upload-onboarding-task-file';
+export type { MarkOnboardingPaperOriginal$Params as MarkOnboardingPaperOriginal$Params } from './fn/onboarding/mark-onboarding-paper-original';
+export { markOnboardingPaperOriginal as markOnboardingPaperOriginal } from './fn/onboarding/mark-onboarding-paper-original';
+export type { ListCaseControl$Params as ListCaseControl$Params } from './fn/onboarding/list-case-control';
+export { listCaseControl as listCaseControl } from './fn/onboarding/list-case-control';
 export type { ListOnboardingTasks$Params as ListOnboardingTasks$Params } from './fn/onboarding/list-onboarding-tasks';
 export { listOnboardingTasks as listOnboardingTasks } from './fn/onboarding/list-onboarding-tasks';
 export type { GetOnboardingCheckpoints$Params as GetOnboardingCheckpoints$Params } from './fn/onboarding/get-onboarding-checkpoints';
@@ -553,6 +557,8 @@ export type { AckExitOrder$Params as AckExitOrder$Params } from './fn/offboardin
 export { ackExitOrder as ackExitOrder } from './fn/offboarding/ack-exit-order';
 export type { AckExitSettlement$Params as AckExitSettlement$Params } from './fn/offboarding/ack-exit-settlement';
 export { ackExitSettlement as ackExitSettlement } from './fn/offboarding/ack-exit-settlement';
+export type { AckExitArchive$Params as AckExitArchive$Params } from './fn/offboarding/ack-exit-archive';
+export { ackExitArchive as ackExitArchive } from './fn/offboarding/ack-exit-archive';
 export type { CloseExitCase$Params as CloseExitCase$Params } from './fn/offboarding/close-exit-case';
 export { closeExitCase as closeExitCase } from './fn/offboarding/close-exit-case';
 export type { CancelExitCase$Params as CancelExitCase$Params } from './fn/offboarding/cancel-exit-case';
@@ -633,6 +639,8 @@ export type { GetTrainingType$Params as GetTrainingType$Params } from './fn/deve
 export { getTrainingType as getTrainingType } from './fn/development/get-training-type';
 export type { UpdateTrainingType$Params as UpdateTrainingType$Params } from './fn/development/update-training-type';
 export { updateTrainingType as updateTrainingType } from './fn/development/update-training-type';
+export type { GetTeamMandatoryTraining$Params as GetTeamMandatoryTraining$Params } from './fn/development/get-team-mandatory-training';
+export { getTeamMandatoryTraining as getTeamMandatoryTraining } from './fn/development/get-team-mandatory-training';
 export type { ListNeedCalcs$Params as ListNeedCalcs$Params } from './fn/development/list-need-calcs';
 export { listNeedCalcs as listNeedCalcs } from './fn/development/list-need-calcs';
 export type { RequestNeedCalc$Params as RequestNeedCalc$Params } from './fn/development/request-need-calc';
@@ -681,6 +689,14 @@ export type { GetBriefingOptions$Params as GetBriefingOptions$Params } from './f
 export { getBriefingOptions as getBriefingOptions } from './fn/development/get-briefing-options';
 export type { ListBriefingCandidates$Params as ListBriefingCandidates$Params } from './fn/development/list-briefing-candidates';
 export { listBriefingCandidates as listBriefingCandidates } from './fn/development/list-briefing-candidates';
+export type { GetTrainingDashboard$Params as GetTrainingDashboard$Params } from './fn/development/get-training-dashboard';
+export { getTrainingDashboard as getTrainingDashboard } from './fn/development/get-training-dashboard';
+export type { ListMonthlyTrainingReports$Params as ListMonthlyTrainingReports$Params } from './fn/development/list-monthly-training-reports';
+export { listMonthlyTrainingReports as listMonthlyTrainingReports } from './fn/development/list-monthly-training-reports';
+export type { DownloadMonthlyTrainingReport$Params as DownloadMonthlyTrainingReport$Params } from './fn/development/download-monthly-training-report';
+export { downloadMonthlyTrainingReport as downloadMonthlyTrainingReport } from './fn/development/download-monthly-training-report';
+export type { RegenerateMonthlyTrainingReport$Params as RegenerateMonthlyTrainingReport$Params } from './fn/development/regenerate-monthly-training-report';
+export { regenerateMonthlyTrainingReport as regenerateMonthlyTrainingReport } from './fn/development/regenerate-monthly-training-report';
 export type { ListTrainingEventParticipants$Params as ListTrainingEventParticipants$Params } from './fn/development/list-training-event-participants';
 export { listTrainingEventParticipants as listTrainingEventParticipants } from './fn/development/list-training-event-participants';
 export type { AddTrainingEventParticipants$Params as AddTrainingEventParticipants$Params } from './fn/development/add-training-event-participants';

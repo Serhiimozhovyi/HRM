@@ -72,8 +72,12 @@ internal sealed class TrainingEvents(
         if (course.Status != CourseStatuses.Active) throw new AppException("course_archived", "Захід можна створити лише для активного курсу.", 409);
         var fields = await Fields(body, course.DefaultDurationHours, scope, ct);
         var e = TrainingEvent.Create(course.Id, fields);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Захід можна завести й заднім числом: закритий місяць отримає нову версію звіту.
+        await MonthlyReports.Changed(db, [Kyiv.DateOf(e.StartsAt)], time, ct);
         db.TrainingEvents.Add(e);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return (await Dtos([(e, db.Entry(e).Property<uint>("xmin").CurrentValue)], ct))[0];
     }
 
@@ -103,6 +107,7 @@ internal sealed class TrainingEvents(
         if ((fields.StartsAt != e.StartsAt || fields.EndsAt != e.EndsAt) && (count > 0 || await db.EventReminders.AnyAsync(r => r.EventId == id, ct)))
             throw new AppException("dates_locked", "Люди вже знають дату заходу: змініть її через «Перенести», щоб усі отримали повідомлення.", 409);
         if (body.Version is { } v) db.Entry(e).Property<uint>("xmin").OriginalValue = v;
+        await MonthlyReports.Changed(db, [Kyiv.DateOf(e.StartsAt), Kyiv.DateOf(fields.StartsAt)], time, ct);
         e.Apply(fields);
         db.Touch(e);
         await db.SaveChangesAsync(ct);
@@ -123,6 +128,7 @@ internal sealed class TrainingEvents(
         // Тривалість у годинах: задана явно; інакше та сама, якщо захід не став довшим чи коротшим; інакше — з нових дат.
         var duration = body.DurationHours ?? (body.EndsAt - body.StartsAt == e.EndsAt - e.StartsAt ? e.DurationHours : (decimal)Math.Round((body.EndsAt - body.StartsAt).TotalHours, 2));
         ValidateDuration(duration);
+        await MonthlyReports.Changed(db, [Kyiv.DateOf(e.StartsAt)], time, ct);
         db.TrainingEventReschedules.Add(e.Reschedule(body.StartsAt, body.EndsAt, Math.Round(duration, 2), reason, access.Me, time.GetUtcNow())!);
         await worker.Announce(e, EventReminderSteps.Rescheduled, EventReminderRules.Parse(await settings.Get(TrainingEventWorker.ReminderSteps, EventReminderRules.DefaultSteps, ct)), ct);
         db.Publish(new TrainingEventRescheduled(e.Id, e.RescheduleCount), time);
@@ -139,6 +145,7 @@ internal sealed class TrainingEvents(
         e.Cancel(reason);
         await worker.Announce(e, EventReminderSteps.Cancelled, [], ct);
         db.Publish(new TrainingEventCancelled(e.Id, e.RescheduleCount), time);
+        await MonthlyReports.Changed(db, [Kyiv.DateOf(e.StartsAt)], time, ct);
         return await SaveManaged(e, tx, ct);
     }
 
@@ -325,13 +332,15 @@ internal sealed class TrainingEvents(
         var now = time.GetUtcNow();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Блокування рядка заходу: паралельні записи не перевищать місткість.
-        var capacity = (await LockOpen(e.Id, ct)).Capacity;
+        var locked = await LockOpen(e.Id, ct);
+        var capacity = locked.Capacity;
         var existing = (await db.TrainingParticipants.Where(p => p.EventId == e.Id).Select(p => p.PersonId).ToListAsync(ct)).ToHashSet();
         var fresh = eligible.Where(p => !existing.Contains(p.PersonId)).ToList();
         var free = Math.Max(0, capacity - existing.Count);
         if (fresh.Count > free)
             throw new AppException("capacity_exceeded", $"Вільних місць {free}, а нових учасників {fresh.Count}. Зменште вибір або збільште кількість місць.", 409,
                 new Dictionary<string, object?> { ["free"] = free, ["requested"] = fresh.Count });
+        if (fresh.Count > 0) await MonthlyReports.Changed(db, [Kyiv.DateOf(locked.StartsAt)], time, ct);
         foreach (var p in fresh)
             db.TrainingParticipants.Add(new TrainingParticipant(e.Id, p.PersonId, p.DepartmentId!.Value, enterpriseOf.GetValueOrDefault(p.DepartmentId!.Value),
                 users.TryGetValue(p.PersonId, out var u) ? u : null, access.Me, now));
@@ -347,9 +356,10 @@ internal sealed class TrainingEvents(
         var (e, _) = await Visible(id, await ReadScope(ct), ct);
         if (!e.Open) throw Closed(e);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockOpen(e.Id, ct);
+        var locked = await LockOpen(e.Id, ct);
         var p = await db.TrainingParticipants.FirstOrDefaultAsync(x => x.EventId == e.Id && x.PersonId == personId, ct);
         if (p is null || !scope.Allows(p.DepartmentId)) throw new NotFoundException("participant_not_found", "Учасника не знайдено.");
+        await MonthlyReports.Changed(db, [Kyiv.DateOf(locked.StartsAt)], time, ct);
         db.TrainingParticipants.Remove(p);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

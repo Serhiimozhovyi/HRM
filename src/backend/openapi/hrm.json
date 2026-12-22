@@ -9630,6 +9630,102 @@
         }
       }
     },
+    "/api/v1/onboarding/tasks/{id}/paper-original": {
+      "post": {
+        "tags": [
+          "Onboarding"
+        ],
+        "operationId": "markOnboardingPaperOriginal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/onboarding/control": {
+      "get": {
+        "tags": [
+          "Onboarding"
+        ],
+        "summary": "Незавершені кроки, строки й документи справ прийому та звільнення.",
+        "description": "Рядки прийому — за onboarding.case.manage, рядки звільнення — за offboarding.case.manage і тоглом offboarding, у межах області дозволу. Види проблем (issue): overdue, approval, documents, settlement, archive; без issue — усі справи хоча б з однією проблемою. Власна справа користувача не показується. Причин звільнення, рекомендацій, коментарів і відповідей анкет у відповіді немає.",
+        "operationId": "listCaseControl",
+        "parameters": [
+          {
+            "name": "process",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "issue",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseControlDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/onboarding/tasks": {
       "get": {
         "tags": [
@@ -10626,7 +10722,56 @@
                     "type": "null"
                   },
                   {
-                    "$ref": "#/components/schemas/ExitAckRequest"
+                    "$ref": "#/components/schemas/ExitSettlementAckRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExitCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/offboarding/cases/{id}/archive-ack": {
+      "post": {
+        "tags": [
+          "Offboarding"
+        ],
+        "summary": "Документи справи передано в особову справу.",
+        "description": "Статус separated або closed, інакше 409 exit_not_separated; бракує документів — 409 exit_documents_missing; повтор — 409 exit_archive_acked.",
+        "operationId": "ackExitArchive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExitArchiveAckRequest"
                   }
                 ]
               }
@@ -12188,6 +12333,37 @@
         }
       }
     },
+    "/api/v1/development/team/mandatory": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Поточний рік у підрозділах області: потреба, пройшли, записані, строк сплив, ще не проходили — за видами, і до 10 найближчих заходів з кількістю своїх людей. Без ПІБ. Код: department_not_found (404).",
+        "operationId": "getTeamMandatoryTraining",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningTeamMandatoryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/development/needs": {
       "post": {
         "tags": [
@@ -13093,6 +13269,189 @@
                   "items": {
                     "$ref": "#/components/schemas/LearningEventPersonHitDto"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/dashboard": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Потреба, заплановано, проведено, інструктажі за місяць, квартал або рік (типово — поточний рік) у межах області. Без ПІБ. Код: period_invalid (422).",
+        "operationId": "getTrainingDashboard",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "quarter",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "enterpriseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "function",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "courseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningDashboardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reports/monthly": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Сформовані місячні звіти, від останнього. Область вужча за «все» — без підсумків і без завантаження.",
+        "operationId": "listMonthlyTrainingReports",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningMonthlyReportListDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reports/monthly/{month}/{version}/file": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Файл xlsx про всю компанію: лише область «все», інакше 403. Завантаження — у журналі доступу. Код: report_not_found (404).",
+        "operationId": "downloadMonthlyTrainingReport",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reports/monthly/{month}": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Нова версія звіту за закритий місяць (yyyy-MM, до 24 місяців тому), без листів. Лише область «все». Код: month_invalid (422).",
+        "operationId": "regenerateMonthlyTrainingReport",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningMonthlyReportDto"
                 }
               }
             }
@@ -20216,7 +20575,7 @@
         "tags": [
           "Reports"
         ],
-        "description": "Каталог метрик: код, назва, формула, складові, розрізи, фільтри, періоди, чутливість; available — є дозвіл (military — ще тогл reports.military). Також поріг малих груп, вікно ранньої плинності й глибини чутливих метрик.",
+        "description": "Каталог метрик: код, назва, формула, складові, розрізи, фільтри, періоди, чутливість; available — є дозвіл (military — ще тогл reports.military). Також поріг малих груп, вікна ранньої плинності, поріг укомплектованості, квота бронювання й глибини чутливих метрик.",
         "operationId": "getHrMetricCatalog",
         "responses": {
           "200": {
@@ -20237,7 +20596,7 @@
         "tags": [
           "Reports"
         ],
-        "description": "Плитки огляду за період (month|quarter|year, anchor YYYY-MM; без anchor — поточний місяць) з monthStatus, builtAt, approximate і sources. Секції без дозволу — null: exits (reports.metrics.exits), absence (reports.metrics.absence), military (reports.metrics.military, тогл reports.military, область «все» або «підприємство»; перегляд пишеться в журнал доступу до відповіді — збій 503 access_log_unavailable).",
+        "description": "Плитки огляду за період (month|quarter|year, anchor YYYY-MM; без anchor — поточний місяць) з monthStatus, builtAt, approximate і sources. Секції без дозволу — null: exits (reports.metrics.exits), absence й absentRates (reports.metrics.absence), military (reports.metrics.military, тогл reports.military, область «все» або «підприємство»; перегляд пишеться в журнал доступу до відповіді — збій 503 access_log_unavailable).",
         "operationId": "getHrMetricSummary",
         "parameters": [
           {
@@ -20320,7 +20679,7 @@
         "tags": [
           "Reports"
         ],
-        "description": "Одна метрика на запит: клітинки розрізу (key, label, values) і «разом»; values — словник складових → {value, suppressed}. cut: none, segment, enterprise, function, department, position, category, employment_type. Фільтри: departmentId (піддерево; поза областю — 404 hr_metric_department_not_found), enterpriseId, segment, function, positionId, category, employmentType (порожнє значення виміру — unknown). Чутливі метрики (early_turnover, exit_reasons, absence, види turnover): cut — none, enterprise, department; лише фільтр departmentId на глибинах reports.sensitive-depths; інакше 400 hr_metric_filter_not_allowed. Коди: hr_metric_unknown (400), hr_metric_forbidden (403, немає дозволу метрики), hr_metric_period_invalid, hr_metric_cut_invalid, hr_metric_filter_not_allowed, hr_metric_too_many_cells (400, понад reports.max-cells). military: лише область «все» чи «підприємство» (інакше 404 hr_metric_enterprise_not_found), тогл reports.military (інакше 404), рядок журналу доступу reports_military до відповіді (збій — 503 access_log_unavailable).",
+        "description": "Одна метрика на запит: клітинки розрізу (key, label, values) і «разом»; values — словник складових → {value, suppressed}. cut: none, segment, enterprise, function, department, position, category, employment_type. Фільтри: departmentId (піддерево; поза областю — 404 hr_metric_department_not_found), enterpriseId, segment, function, positionId, category, employmentType (порожнє значення виміру — unknown). Чутливі метрики (early_turnover, exit_reasons, absence, види turnover): cut — none, enterprise, department; лише фільтр departmentId на глибинах reports.sensitive-depths; інакше 400 hr_metric_filter_not_allowed. componentLabels — назви кодів причин (exit_reasons). Коди: hr_metric_unknown (400), hr_metric_forbidden (403, немає дозволу метрики), hr_metric_period_invalid, hr_metric_cut_invalid, hr_metric_filter_not_allowed, hr_metric_too_many_cells (400, понад reports.max-cells). military: лише область «все» чи «підприємство» (інакше 404 hr_metric_enterprise_not_found), тогл reports.military (інакше 404), рядок журналу доступу reports_military до відповіді (збій — 503 access_log_unavailable).",
         "operationId": "getHrMetricValues",
         "parameters": [
           {
@@ -25350,6 +25709,31 @@
           }
         }
       },
+      "CaseControlDto": {
+        "required": [
+          "counts",
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ControlCountsDto"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ControlRowDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CaseListItemDto": {
         "required": [
           "id",
@@ -25921,6 +26305,12 @@
               "null",
               "string"
             ]
+          },
+          "paperOriginal": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -26273,6 +26663,212 @@
             "type": "string"
           },
           "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ControlCountsDto": {
+        "required": [
+          "all",
+          "overdue",
+          "approval",
+          "documents",
+          "settlement",
+          "archive"
+        ],
+        "type": "object",
+        "properties": {
+          "all": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approval": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "documents": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "settlement": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "archive": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ControlRowDto": {
+        "required": [
+          "process",
+          "caseId",
+          "personName",
+          "positionName",
+          "departmentId",
+          "departmentName",
+          "anchorDate",
+          "status",
+          "overdue",
+          "approvals",
+          "documentsMissing",
+          "settlement",
+          "archive",
+          "step"
+        ],
+        "type": "object",
+        "properties": {
+          "process": {
+            "type": "string"
+          },
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "personName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "anchorDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "overdue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "approvals": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "documentsMissing": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "settlement": {
+            "type": "boolean"
+          },
+          "archive": {
+            "type": "boolean"
+          },
+          "step": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ControlStepDto"
+              }
+            ]
+          }
+        }
+      },
+      "ControlStepDto": {
+        "required": [
+          "taskId",
+          "title",
+          "category",
+          "status",
+          "dueDate",
+          "overdue",
+          "assigneeKind",
+          "assigneeRole",
+          "assigneeName"
+        ],
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "dueDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "assigneeKind": {
+            "type": "string"
+          },
+          "assigneeRole": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assigneeName": {
             "type": [
               "null",
               "string"
@@ -28389,6 +28985,20 @@
           }
         }
       },
+      "ExitArchiveAckRequest": {
+        "required": [
+          "reference"
+        ],
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ExitCardDto": {
         "required": [
           "id",
@@ -28670,6 +29280,52 @@
                 "$ref": "#/components/schemas/OnboardingHrEventDto"
               }
             ]
+          },
+          "settledOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "settlementRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "settlementAckByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "archiveAckAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "archiveAckByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "archiveRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentsMissing": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           },
           "orderAckFromHrEventNumber": {
             "type": [
@@ -29218,6 +29874,34 @@
           },
           "suppressed": {
             "type": "boolean"
+          }
+        }
+      },
+      "ExitSettlementAckRequest": {
+        "required": [
+          "fileId"
+        ],
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "settledOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -32365,7 +33049,10 @@
           "metrics",
           "minGroup",
           "earlyLeaveDays",
-          "sensitiveDepths"
+          "sensitiveDepths",
+          "earlyLeaveDaysLong",
+          "staffingMinPct",
+          "militaryQuotaPct"
         ],
         "type": "object",
         "properties": {
@@ -32401,6 +33088,30 @@
               ],
               "format": "int32"
             }
+          },
+          "earlyLeaveDaysLong": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "staffingMinPct": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "militaryQuotaPct": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -32684,6 +33395,15 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/SuppressedValueDto"
             }
+          },
+          "absentRates": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SuppressedValueDto"
+            }
           }
         }
       },
@@ -32751,6 +33471,12 @@
           },
           "total": {
             "$ref": "#/components/schemas/HrMetricTotalDto"
+          },
+          "componentLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },
@@ -35192,6 +35918,297 @@
           }
         }
       },
+      "LearningDashboardDto": {
+        "required": [
+          "from",
+          "to",
+          "need",
+          "total",
+          "events",
+          "byEnterprise",
+          "byCluster",
+          "byFunction",
+          "byCategory",
+          "byCourse",
+          "options",
+          "partial"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "need": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LearningDashboardNeedDto"
+              }
+            ]
+          },
+          "total": {
+            "$ref": "#/components/schemas/LearningTrainingStatDto"
+          },
+          "events": {
+            "$ref": "#/components/schemas/LearningDashboardEventsDto"
+          },
+          "byEnterprise": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardRowDto"
+            }
+          },
+          "byCluster": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardRowDto"
+            }
+          },
+          "byFunction": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardRowDto"
+            }
+          },
+          "byCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardRowDto"
+            }
+          },
+          "byCourse": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardRowDto"
+            }
+          },
+          "options": {
+            "$ref": "#/components/schemas/LearningDashboardOptionsDto"
+          },
+          "partial": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LearningDashboardEventsDto": {
+        "required": [
+          "planned",
+          "inProgress",
+          "done",
+          "cancelled",
+          "rescheduled",
+          "briefings"
+        ],
+        "type": "object",
+        "properties": {
+          "planned": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "inProgress": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "done": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "cancelled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rescheduled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "briefings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningDashboardNeedDto": {
+        "required": [
+          "calculatedAt",
+          "people",
+          "need",
+          "done",
+          "percent"
+        ],
+        "type": "object",
+        "properties": {
+          "calculatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "need": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "done": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningDashboardOptionDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "LearningDashboardOptionsDto": {
+        "required": [
+          "enterprises",
+          "functions",
+          "categories",
+          "courses"
+        ],
+        "type": "object",
+        "properties": {
+          "enterprises": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardOptionDto"
+            }
+          },
+          "functions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardOptionDto"
+            }
+          }
+        }
+      },
+      "LearningDashboardRowDto": {
+        "required": [
+          "name",
+          "stat",
+          "need",
+          "needDone",
+          "percent"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stat": {
+            "$ref": "#/components/schemas/LearningTrainingStatDto"
+          },
+          "need": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "needDone": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "LearningDueBody": {
         "required": [
           "dueOn",
@@ -36384,7 +37401,9 @@
           "recommended",
           "completed",
           "overdueCount",
-          "programs"
+          "programs",
+          "mandatoryTypes",
+          "nextEvent"
         ],
         "type": "object",
         "properties": {
@@ -36434,6 +37453,144 @@
             "items": {
               "$ref": "#/components/schemas/MyLearningProgramDto"
             }
+          },
+          "mandatoryTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningMyMandatoryDto"
+            }
+          },
+          "nextEvent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LearningMyNextEventDto"
+              }
+            ]
+          }
+        }
+      },
+      "LearningMonthlyReportDto": {
+        "required": [
+          "month",
+          "version",
+          "generatedAt",
+          "byJob",
+          "corrected",
+          "totals"
+        ],
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "byJob": {
+            "type": "boolean"
+          },
+          "corrected": {
+            "type": "boolean"
+          },
+          "totals": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LearningMonthlyTotalsDto"
+              }
+            ]
+          }
+        }
+      },
+      "LearningMonthlyReportListDto": {
+        "required": [
+          "items",
+          "canDownload",
+          "canGenerate"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningMonthlyReportDto"
+            }
+          },
+          "canDownload": {
+            "type": "boolean"
+          },
+          "canGenerate": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LearningMonthlyTotalsDto": {
+        "required": [
+          "events",
+          "done",
+          "cancelled",
+          "rescheduled",
+          "briefings",
+          "stat"
+        ],
+        "type": "object",
+        "properties": {
+          "events": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "done": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "cancelled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rescheduled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "briefings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "stat": {
+            "$ref": "#/components/schemas/LearningTrainingStatDto"
           }
         }
       },
@@ -36499,6 +37656,111 @@
           },
           "working": {
             "type": "boolean"
+          }
+        }
+      },
+      "LearningMyMandatoryDto": {
+        "required": [
+          "courseId",
+          "courseTitle",
+          "state",
+          "lastCompletedOn",
+          "validUntil",
+          "periodicityMonths",
+          "nextEventAt"
+        ],
+        "type": "object",
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "lastCompletedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "validUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "periodicityMonths": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "nextEventAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "LearningMyNextEventDto": {
+        "required": [
+          "id",
+          "courseTitle",
+          "startsAt",
+          "endsAt",
+          "status",
+          "location",
+          "onlineLinkText",
+          "responsibleName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "onlineLinkText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "responsibleName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -37856,6 +39118,224 @@
           }
         }
       },
+      "LearningTeamEventDto": {
+        "required": [
+          "id",
+          "courseTitle",
+          "startsAt",
+          "endsAt",
+          "status",
+          "location",
+          "participants"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "location": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "participants": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningTeamMandatoryDto": {
+        "required": [
+          "year",
+          "calculatedAt",
+          "people",
+          "need",
+          "done",
+          "percent",
+          "enrolled",
+          "expired",
+          "never",
+          "rows",
+          "events",
+          "eventsTotal"
+        ],
+        "type": "object",
+        "properties": {
+          "year": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "calculatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "need": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "done": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "enrolled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "expired": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "never": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningTeamMandatoryRowDto"
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningTeamEventDto"
+            }
+          },
+          "eventsTotal": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningTeamMandatoryRowDto": {
+        "required": [
+          "courseId",
+          "courseTitle",
+          "need",
+          "done",
+          "enrolled",
+          "expired",
+          "never"
+        ],
+        "type": "object",
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "need": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "done": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "enrolled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "expired": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "never": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "LearningTeamPageDto": {
         "required": [
           "items",
@@ -38058,6 +39538,94 @@
             "format": "int32"
           },
           "mandatoryCompletionPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningTrainingStatDto": {
+        "required": [
+          "plannedPeople",
+          "plannedParticipations",
+          "attendedPeople",
+          "attendedParticipations",
+          "hours",
+          "briefedPeople",
+          "briefedParticipations",
+          "briefingHours",
+          "outsideCount"
+        ],
+        "type": "object",
+        "properties": {
+          "plannedPeople": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "plannedParticipations": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "attendedPeople": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "attendedParticipations": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "briefedPeople": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "briefedParticipations": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "briefingHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "outsideCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -44908,6 +46476,12 @@
           "process": {
             "type": "string"
           },
+          "documentRequired": {
+            "type": "boolean"
+          },
+          "documentMissing": {
+            "type": "boolean"
+          },
           "lastDay": {
             "type": [
               "null",
@@ -48629,6 +50203,15 @@
           },
           "manual": {
             "type": "boolean"
+          },
+          "documentRequired": {
+            "type": "boolean"
+          },
+          "paperOriginal": {
+            "type": "boolean"
+          },
+          "documentMissing": {
+            "type": "boolean"
           }
         }
       },
@@ -48949,7 +50532,8 @@
           "offsetDays",
           "requiresApproval",
           "sortOrder",
-          "processStep"
+          "processStep",
+          "documentRequired"
         ],
         "type": "object",
         "properties": {
@@ -49009,6 +50593,9 @@
               "string"
             ],
             "format": "int32"
+          },
+          "documentRequired": {
+            "type": "boolean"
           }
         }
       },
@@ -49070,6 +50657,10 @@
               "string"
             ],
             "format": "int32"
+          },
+          "documentRequired": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

@@ -37,7 +37,7 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
             update settings.feature_toggle t set enabled = s.enabled
             from json_to_recordset('{_toggles}'::json) as s(key text, enabled boolean) where t.key = s.key
             """);
-        await fx.Exec("delete from notify.email_outbox where dedupe_key like 'hr-deadlines:%' or dedupe_key like 'hr-control:%' or dedupe_key like 'hr-military.%'");
+        await fx.Exec("delete from notify.email_outbox where dedupe_key like 'hr-deadlines:%' or dedupe_key like 'hr-control%' or dedupe_key like 'hr-military.%'");
     }
 
     private static DateOnly Today() =>
@@ -846,5 +846,54 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
         report["created"]!.GetValue<int>().ShouldBe(7);
         var again = await clerk.Read<JsonNode>(await Import(clerk, source, await File.ReadAllBytesAsync(jsonPath), "military.json"));
         again["unchanged"]!.GetValue<int>().ShouldBe(7);
+    }
+
+    [Fact]
+    public async Task Personal_data_reminder_goes_after_hire_and_yearly_once_to_account_or_work_email()
+    {
+        await using var s = await Build();
+        var today = Today();
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var pos = await s.Org.Position("Комірник Нагадувань");
+        var unit = await s.Org.Unit(s.Dept, pos, 10m);
+        async Task<Person> Hire(string name, DateOnly start, string? email = null, DateOnly? end = null)
+        {
+            var p = await s.Org.Person($"{name}{tag}", "Тест", email);
+            await s.Org.Employ(p, unit, start, end);
+            return p;
+        }
+        var mail = $"new-{tag}@test.local";
+        var newcomer = await Hire("Новий", today, mail);
+        var yearly = await Hire("Річниця", today.AddYears(-3).AddDays(-2));
+        var stale = await Hire("Давній", today.AddDays(-60), $"old-{tag}@test.local");
+        var gone = await Hire("Звільнений", today.AddYears(-1), $"gone-{tag}@test.local", today.AddDays(-1));
+        var user = await fx.CreateUser("hiring_manager", ScopeKind.Subtree, s.Dept.Id);
+        await fx.Exec($"update access.\"user\" set employee_id = '{yearly.Id}' where id = '{user.Id}'");
+        Task<int> Rows(Person p) => fx.Sql<int>($"select count(*)::int as \"Value\" from hradmin.personal_data_reminder where person_id = '{p.Id}'");
+
+        await fx.Exec("update settings.feature_toggle set enabled = false where key like 'hr-%'");
+        await Jobs(At(KyivAt(today, 6, 0)), j => j.RunDeadlines());
+        (await Rows(newcomer)).ShouldBe(0);
+
+        await fx.Exec("update settings.feature_toggle set enabled = true where key = 'hr-personal-data-reminder'");
+        await Jobs(At(KyivAt(today, 6, 0)), j => j.RunDeadlines());
+        await Jobs(At(KyivAt(today.AddDays(1), 6, 0)), j => j.RunDeadlines());
+        await Deliver();
+
+        (await Rows(newcomer)).ShouldBe(1);
+        (await Rows(yearly)).ShouldBe(1);
+        (await Rows(stale)).ShouldBe(0);
+        (await Rows(gone)).ShouldBe(0);
+        // Без облікового запису — один лист на робочу пошту; з обліковим записом — повідомлення в застосунку й лист.
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from notify.email_outbox where to_email = '{mail}' and dedupe_key like 'hr-control.personal-data:%'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from notify.inbox_item where user_id = '{user.Id}' and dedupe_key like 'hr-control.personal-data:%'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from notify.email_outbox where to_email = '{user.Email}' and dedupe_key like 'hr-control.personal-data:%'")).ShouldBe(1);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from notify.email_outbox where dedupe_key like 'hr-control.personal-data:%' and body like '%{tag}%'")).ShouldBe(0);
+
+        // Ретенція прибирає позначки, старші за 400 днів, але не минулорічну.
+        await fx.Exec($"update hradmin.personal_data_reminder set due_on = due_on - 401 where person_id = '{newcomer.Id}'");
+        await Jobs(fx.Factory, j => j.RunRetention());
+        (await Rows(newcomer)).ShouldBe(0);
+        (await Rows(yearly)).ShouldBe(1);
     }
 }

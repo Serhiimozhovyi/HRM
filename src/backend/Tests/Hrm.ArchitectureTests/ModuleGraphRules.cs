@@ -252,7 +252,7 @@ public class ModuleGraphRules
         var names = Modules.All.Single(m => m.Name == "HrAdmin").Contracts.GetExportedTypes()
             .SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
             .Select(a => a.Name).Order().ToList();
-        names.ShouldBe(["hr-control.purged", "hr-control.task-opened", "hr-deadlines.step-reached", "hr-events.closed", "hr-events.mismatch", "hr-events.opened", "hr-events.order-registered", "hr-events.order-signed", "hr-events.purged", "hr-events.step-overdue", "hr-military.event", "hr-requests.cancelled", "hr-requests.claimed", "hr-requests.comment-added", "hr-requests.decided", "hr-requests.dismissal-approved",
+        names.ShouldBe(["hr-control.personal-data-reminder", "hr-control.purged", "hr-control.task-opened", "hr-deadlines.step-reached", "hr-events.closed", "hr-events.mismatch", "hr-events.opened", "hr-events.order-registered", "hr-events.order-signed", "hr-events.purged", "hr-events.step-overdue", "hr-military.event", "hr-requests.cancelled", "hr-requests.claimed", "hr-requests.comment-added", "hr-requests.decided", "hr-requests.dismissal-approved",
             "hr-requests.done", "hr-requests.overdue", "hr-requests.purged", "hr-requests.submitted", "hr-requests.training-approved"]);
         Modules.All.Single(m => m.Name == "Processes").Contracts.GetExportedTypes()
             .SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
@@ -344,9 +344,9 @@ public class ModuleGraphRules
             .Select(a => a.Name).Order().ToList()
             .ShouldBe(["development.assessment-due", "development.assessment-released", "development.assessment-requested", "development.assessments-purged",
                 "development.assigned", "development.due-soon", "development.event-cancelled", "development.event-reminder", "development.event-rescheduled",
-                "development.idp-activated", "development.idp-review-due", "development.idp-updated", "development.overdue",
+                "development.idp-activated", "development.idp-review-due", "development.idp-updated", "development.monthly-report-ready", "development.overdue",
                 "development.plans-purged", "development.program-assigned", "development.purged", "development.request-received", "development.team-digest"]);
-        var allowed = new HashSet<string> { "Kind", "Week", "Step", "Version" };
+        var allowed = new HashSet<string> { "Kind", "Week", "Step", "Version", "Month" };
         foreach (var e in events)
             e.GetProperties().Where(p => p.PropertyType == typeof(string) && !allowed.Contains(p.Name)).Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty();
     }

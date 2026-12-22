@@ -8,6 +8,9 @@ import { TaskDto } from '../models/task-dto';
 export interface ExitCardDto {
   accountDeactivatedAt: (string | null);
   accountIssue: (string | null);
+  archiveAckAt?: (string | null);
+  archiveAckByName?: (string | null);
+  archiveRef?: (string | null);
   canApprove: boolean;
   canEditPlan: boolean;
   canManage: boolean;
@@ -16,6 +19,7 @@ export interface ExitCardDto {
   closedAt: (string | null);
   departmentId: string;
   departmentName: string;
+  documentsMissing?: (number | string);
   hrEvent?: (null | OnboardingHrEventDto);
   id: string;
   interviews: Array<ExitInterviewStatusDto>;
@@ -41,7 +45,10 @@ export interface ExitCardDto {
   reasonComment: (string | null);
   rehire: (string | null);
   rehireComment: (string | null);
+  settledOn?: (string | null);
   settlementAckAt: (string | null);
+  settlementAckByName?: (string | null);
+  settlementRef?: (string | null);
   source: string;
   status: string;
   steps: Array<ProcessStepDto>;

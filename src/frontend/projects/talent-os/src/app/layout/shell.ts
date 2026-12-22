@@ -109,6 +109,7 @@ export class Shell {
         ...slice('file-up', 'orgImport', '/org/import', PERMISSIONS.orgImport),
         ...(this.onboarding.moduleOn() ? [
           ...slice('log-in', 'onboarding', '/onboarding', PERMISSIONS.onboardingCaseRead),
+          ...slice('calendar', 'caseControl', '/onboarding/control', PERMISSIONS.onboardingCaseManage),
           ...slice('clipboard-list', 'onboardingTasks', '/onboarding/tasks', PERMISSIONS.onboardingTaskExecute),
           ...slice('file-text', 'onboardingTemplates', '/onboarding/templates', PERMISSIONS.onboardingTemplateRead),
           ...(this.onboarding.cabinetOn() ? [
@@ -134,6 +135,7 @@ export class Shell {
         // Ті самі дозволи, що й у guard маршруту /development; hradmin із самим читанням заходів веде одразу на «Заходи».
         ...([PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead].some((p) => this.auth.hasPermission(p))
           ? [{ label: t('nav.items.development'), icon: 'graduation' as const, link: this.developmentLink() }] : [off('graduation', 'development')]),
+        ...slice('graduation', 'myLearning', '/me/learning', PERMISSIONS.learningSelf),
         ...(this.assessments.moduleOn() ? [
           ...slice('star', 'assessments', '/development/assessments', PERMISSIONS.assessmentManage),
           ...slice('star', 'teamAssessments', '/development/assessments/team', PERMISSIONS.assessmentRead),
@@ -147,7 +149,9 @@ export class Shell {
           ? [{ label: t('nav.items.veterans'), icon: 'medal' as const, link: '/veterans' }] : [off('medal', 'veterans')]),
       ]),
       g('analytics', [
-        off('chart', 'reports'),
+        // HR-метрики (R-MET): кожен показник має свій дозвіл, тож пункт — за будь-яким із них; іншим — неактивний пункт.
+        ...([PERMISSIONS.hrMetricsRead, PERMISSIONS.hrMetricsExits, PERMISSIONS.hrMetricsAbsence, PERMISSIONS.hrMetricsMilitary].some((p) => this.auth.hasPermission(p))
+          ? [{ label: t('nav.items.hrMetrics'), icon: 'chart' as const, link: '/reports/hr-metrics' }] : [off('chart', 'reports')]),
         // Алерти HR-метрик і реєстр окладів нижче вилки (F-110, F-303).
         ...([PERMISSIONS.hrMetricAlertRead, PERMISSIONS.hrMetricAlertPay, PERMISSIONS.salaryRead].some((p) => this.auth.hasPermission(p))
           ? [{ label: t('nav.items.hrAlerts'), icon: 'bell' as const, link: '/reports/hr-metrics/alerts' }] : []),

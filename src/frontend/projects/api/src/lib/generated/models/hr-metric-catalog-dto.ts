@@ -4,7 +4,10 @@
 import { HrMetricDefinitionDto } from '../models/hr-metric-definition-dto';
 export interface HrMetricCatalogDto {
   earlyLeaveDays: (number | string);
+  earlyLeaveDaysLong: (number | string);
   metrics: Array<HrMetricDefinitionDto>;
+  militaryQuotaPct: (number | string);
   minGroup: (number | string);
   sensitiveDepths: Array<(number | string)>;
+  staffingMinPct: (number | string);
 }

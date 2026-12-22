@@ -417,17 +417,61 @@ public static class EventReminderRules
     }
 }
 
-/// <summary>Місячний звіт: файл у сховищі платформи; <c>TotalsJson</c> — лише кількості. Виправлення після звіту — нова версія (Q-295).</summary>
+/// <summary>Місячний звіт: файл — <see cref="MonthlyReportFile"/>, <c>TotalsJson</c> — лише кількості. Виправлення даних після звіту — нова версія (Q-295).</summary>
 public sealed class MonthlyReport : Entity
 {
+    /// <summary><c>yyyy-MM</c>.</summary>
     public string Month { get; private set; } = "";
     public int Version { get; private set; }
     public DateTimeOffset GeneratedAt { get; private set; }
     public bool ByJob { get; private set; }
-    public string FileKey { get; private set; } = "";
+
+    /// <summary>Версію сформовано, бо дані місяця змінилися після попередньої.</summary>
+    public bool Corrected { get; private set; }
     public string TotalsJson { get; private set; } = "{}";
 
     private MonthlyReport() { }
+
+    public MonthlyReport(string month, int version, bool corrected, bool byJob, string totalsJson, DateTimeOffset now)
+    {
+        Month = month;
+        Version = version;
+        Corrected = corrected;
+        ByJob = byJob;
+        TotalsJson = totalsJson;
+        GeneratedAt = now;
+    }
+}
+
+/// <summary>Файл звіту (xlsx) окремою таблицею, щоб перелік звітів його не читав.</summary>
+public sealed class MonthlyReportFile
+{
+    public Guid ReportId { get; private set; }
+    public byte[] Content { get; private set; } = [];
+
+    private MonthlyReportFile() { }
+
+    public MonthlyReportFile(Guid reportId, byte[] content)
+    {
+        ReportId = reportId;
+        Content = content;
+    }
+}
+
+/// <summary>Дані закритого місяця змінилися: наступний прохід джоби сформує виправлену версію звіту. Лише місяць і час; рядок зникає разом із новою версією.</summary>
+public sealed class MonthlyReportChange
+{
+    public Guid Id { get; private set; } = Guid.CreateVersion7();
+    public string Month { get; private set; } = "";
+    public DateTimeOffset At { get; private set; }
+
+    private MonthlyReportChange() { }
+
+    public MonthlyReportChange(string month, DateTimeOffset at)
+    {
+        Month = month;
+        At = at;
+    }
 }
 
 /// <summary>Підсумок для однієї особи й виду: <c>Needs</c> — потребує навчання в році; <c>ValidUntil</c> — коли спливає строк останнього факту (null — факту немає або вид одноразовий).</summary>

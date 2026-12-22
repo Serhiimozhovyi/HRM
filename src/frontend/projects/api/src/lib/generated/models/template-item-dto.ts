@@ -6,6 +6,7 @@ export interface TemplateItemDto {
   assigneeRole: (string | null);
   category: string;
   description: (string | null);
+  documentRequired: boolean;
   id: string;
   offsetDays: (number | string | null);
   phase: string;

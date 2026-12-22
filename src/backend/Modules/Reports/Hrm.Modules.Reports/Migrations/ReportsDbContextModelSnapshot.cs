@@ -508,6 +508,13 @@ namespace Hrm.Modules.Reports.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("staffing_unit_id");
 
+                    b.Property<decimal>("ActiveFte")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("active_fte");
+
                     b.Property<Guid>("DepartmentId")
                         .HasColumnType("uuid")
                         .HasColumnName("department_id");
@@ -516,6 +523,13 @@ namespace Hrm.Modules.Reports.Migrations
                         .HasPrecision(8, 2)
                         .HasColumnType("numeric(8,2)")
                         .HasColumnName("filled_fte");
+
+                    b.Property<decimal>("HeldFte")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("held_fte");
 
                     b.Property<Guid>("PositionId")
                         .HasColumnType("uuid")

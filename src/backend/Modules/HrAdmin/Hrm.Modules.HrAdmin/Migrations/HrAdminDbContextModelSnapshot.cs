@@ -1647,6 +1647,56 @@ namespace Hrm.Modules.HrAdmin.Migrations
                     b.ToTable("military_record", "hradmin");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.HrAdmin.Domain.PersonalDataReminder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateOnly>("DueOn")
+                        .HasColumnType("date")
+                        .HasColumnName("due_on");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_personal_data_reminder");
+
+                    b.HasIndex("DueOn")
+                        .HasDatabaseName("ix_personal_data_reminder_due_on");
+
+                    b.HasIndex("PersonId", "DueOn")
+                        .IsUnique()
+                        .HasDatabaseName("ix_personal_data_reminder_person_id_due_on");
+
+                    b.ToTable("personal_data_reminder", "hradmin");
+                });
+
             modelBuilder.Entity("Hrm.Modules.HrAdmin.Domain.RequestType", b =>
                 {
                     b.Property<string>("Code")

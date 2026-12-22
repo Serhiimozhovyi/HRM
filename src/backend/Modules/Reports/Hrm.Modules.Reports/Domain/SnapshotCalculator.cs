@@ -199,11 +199,12 @@ public static class SnapshotCalculator
             });
         }
 
-        var fteByUnit = rows.Where(r => r.ActiveEnd).GroupBy(r => r.StaffingUnitId).ToDictionary(g => g.Key, g => g.Sum(r => r.Fte));
+        var fteByUnit = rows.Where(r => r.ActiveEnd).GroupBy(r => r.StaffingUnitId).ToDictionary(g => g.Key, g => (Active: g.Sum(r => r.Fte), Held: g.Where(r => r.LongAbsenceEnd).Sum(r => r.Fte)));
         var staffing = dictionaries.Staffing.OrderBy(x => x.Key).Select(x => new StaffingMonth
         {
             Month = month, StaffingUnitId = x.Key, DepartmentId = x.Value.DepartmentId, PositionId = x.Value.PositionId, Rate = x.Value.Rate,
-            FilledFte = Math.Min(x.Value.Rate, fteByUnit.GetValueOrDefault(x.Key))
+            FilledFte = Math.Min(x.Value.Rate, fteByUnit.GetValueOrDefault(x.Key).Active), ActiveFte = fteByUnit.GetValueOrDefault(x.Key).Active,
+            HeldFte = fteByUnit.GetValueOrDefault(x.Key).Held
         }).ToList();
 
         var vacancyRows = vacancies.Where(v => v.OpenedOn <= end && (v.ClosedOn is null || v.ClosedOn >= month)).OrderBy(v => v.VacancyId).Select(v =>
@@ -247,7 +248,8 @@ public static class SnapshotCalculator
         }
         foreach (var s in staffing.OrderBy(s => s.StaffingUnitId))
         {
-            sb.Append('S').Append(s.StaffingUnitId).Append('|').Append(s.DepartmentId).Append('|').Append(s.PositionId).Append('|').Append(N(s.Rate)).Append('|').Append(N(s.FilledFte)).Append('\n');
+            sb.Append('S').Append(s.StaffingUnitId).Append('|').Append(s.DepartmentId).Append('|').Append(s.PositionId).Append('|').Append(N(s.Rate)).Append('|').Append(N(s.FilledFte)).Append('|')
+                .Append(N(s.ActiveFte)).Append('|').Append(N(s.HeldFte)).Append('\n');
             Flush();
         }
         foreach (var v in vacancies.OrderBy(v => v.VacancyId))
@@ -262,6 +264,9 @@ public static class SnapshotCalculator
     /// <summary>Глибина підрозділу від кореня підприємства за матеріалізованим шляхом <c>/id/id/</c> (корінь = 0).</summary>
     public static int Depth(string path) => Math.Max(0, path.Count(c => c == '/') - 2);
 }
+
+/// <summary>Ставки одиниць у розрізі: див. <see cref="MetricFormulas.Breakdown"/>.</summary>
+public sealed record StaffingBreakdown(decimal Vacant, decimal OverPlan, decimal Held);
 
 /// <summary>
 /// Формули метрик над рядками знімка (ті самі, що рахує SQL API): для юніт-тестів на таблицях-прикладах і перевірки збігу з кабінетом.
@@ -306,6 +311,27 @@ public static class MetricFormulas
         var list = units.ToList();
         var planned = list.Sum(u => u.Rate);
         return Percent(list.Sum(u => u.FilledFte), planned);
+    }
+
+    /// <summary>
+    /// Розклад ставок (TDD hr-metrics-gaps): незаповнені, понад план і в тривалій відсутності. Рахується за кожною одиницею: надлишок однієї не закриває
+    /// нестачу іншої.
+    /// </summary>
+    public static StaffingBreakdown Breakdown(IEnumerable<StaffingMonth> units)
+    {
+        var list = units as IReadOnlyCollection<StaffingMonth> ?? units.ToList();
+        return new StaffingBreakdown(list.Sum(u => Math.Max(0, u.Rate - u.ActiveFte)), list.Sum(u => Math.Max(0, u.ActiveFte - u.Rate)), list.Sum(u => u.HeldFte));
+    }
+
+    /// <summary>
+    /// Недоукомплектування: скільки місяців укомплектованість нижча за поріг і скільки з них поспіль на кінець. <paramref name="months"/> — від найстаршого
+    /// до останнього; null — знімка або плану немає (не рахується й перериває серію).
+    /// </summary>
+    public static (int Below, int Streak) Deficit(IReadOnlyList<decimal?> months, int thresholdPct)
+    {
+        var streak = 0;
+        for (var i = months.Count - 1; i >= 0 && months[i] < thresholdPct; i--) streak++;
+        return (months.Count(m => m < thresholdPct), streak);
     }
 
     /// <summary>

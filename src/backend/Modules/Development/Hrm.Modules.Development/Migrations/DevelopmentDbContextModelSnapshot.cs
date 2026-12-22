@@ -2026,6 +2026,10 @@ namespace Hrm.Modules.Development.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("by_job");
 
+                    b.Property<bool>("Corrected")
+                        .HasColumnType("boolean")
+                        .HasColumnName("corrected");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -2033,12 +2037,6 @@ namespace Hrm.Modules.Development.Migrations
                     b.Property<Guid?>("CreatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
-
-                    b.Property<string>("FileKey")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("file_key");
 
                     b.Property<DateTimeOffset>("GeneratedAt")
                         .HasColumnType("timestamp with time zone")
@@ -2081,6 +2079,48 @@ namespace Hrm.Modules.Development.Migrations
                         .HasDatabaseName("ix_monthly_report_month_version");
 
                     b.ToTable("monthly_report", "develop");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.MonthlyReportChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Month")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("month");
+
+                    b.HasKey("Id")
+                        .HasName("pk_monthly_report_change");
+
+                    b.HasIndex("Month")
+                        .HasDatabaseName("ix_monthly_report_change_month");
+
+                    b.ToTable("monthly_report_change", "develop");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.MonthlyReportFile", b =>
+                {
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("report_id");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("content");
+
+                    b.HasKey("ReportId")
+                        .HasName("pk_monthly_report_file");
+
+                    b.ToTable("monthly_report_file", "develop");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Development.Domain.NeedCalc", b =>
@@ -3567,6 +3607,16 @@ namespace Hrm.Modules.Development.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_idp_review_idp_idp_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.MonthlyReportFile", b =>
+                {
+                    b.HasOne("Hrm.Modules.Development.Domain.MonthlyReport", null)
+                        .WithOne()
+                        .HasForeignKey("Hrm.Modules.Development.Domain.MonthlyReportFile", "ReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_monthly_report_file_monthly_report_report_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Development.Domain.NeedCalc", b =>

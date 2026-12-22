@@ -65,6 +65,8 @@ internal sealed class RecurringJobsRegistrar(IRecurringJobManager jobs) : IHoste
         jobs.AddOrUpdate<DevelopmentWeeklyJob>("development-weekly", j => j.Run(CancellationToken.None), "0 8 * * 1", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<DevelopmentNeedJob>("development-need", j => j.Run(CancellationToken.None), "* * * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<DevelopmentEventsJob>("development-events", j => j.Run(CancellationToken.None), "*/5 * * * *", new RecurringJobOptions { TimeZone = kyiv });
+        // Щогодини: звіт 1-го числа о 08:00 (година — у Settings), пропущений простоєм — наступної години.
+        jobs.AddOrUpdate<DevelopmentMonthlyReportJob>("development-monthly-report", j => j.Run(CancellationToken.None), "0 * * * *", new RecurringJobOptions { TimeZone = kyiv });
         jobs.AddOrUpdate<DevelopmentRetentionJob>("development-retention", j => j.Run(CancellationToken.None), "30 4 * * *", new RecurringJobOptions { TimeZone = kyiv });
         // Ветеранський напрям (за Києвом): ретенція о 03:45, звірка з Org о 05:30, підказки з військового обліку о 06:30 (після імпорту), нагадування о 08:00.
         jobs.AddOrUpdate<VeteransRetentionJob>("veterans-retention", j => j.Run(CancellationToken.None), "45 3 * * *", new RecurringJobOptions { TimeZone = kyiv });
