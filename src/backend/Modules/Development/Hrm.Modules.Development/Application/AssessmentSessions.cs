@@ -42,6 +42,13 @@ public sealed record AssessmentRaterOptionDto(AssessmentPersonDto Person, string
 
 public sealed record AssessmentRaterOptionsDto(IReadOnlyList<AssessmentRaterOptionDto> Items);
 
+public sealed record AssessmentDepartmentDto(Guid Id, string Name, int Depth);
+
+public sealed record AssessmentDepartmentListDto(IReadOnlyList<AssessmentDepartmentDto> Items);
+
+/// <summary>Кого можна оцінити. <c>Truncated</c> — показано не всіх: уточніть пошук або підрозділ.</summary>
+public sealed record AssessmentPeopleDto(IReadOnlyList<AssessmentPersonDto> Items, bool Truncated);
+
 public sealed record AssessmentGroupScoreDto(string Group, decimal? Score);
 
 public sealed record AssessmentCompetencyResultDto(Guid Id, string? Category, string Title, string? Description, IReadOnlyList<AssessmentGroupScoreDto> Scores, decimal? Overall);
@@ -335,6 +342,29 @@ internal sealed class AssessmentSessions(
     }
 
     // ---- Оцінювані ----
+
+    private const int PeopleMax = 100;
+
+    /// <summary>Підрозділи області для вибору людей.</summary>
+    public async Task<AssessmentDepartmentListDto> Departments(CancellationToken ct)
+    {
+        var scope = await access.AssessmentManage(ct);
+        var tree = await overview.GetDepartmentTree(scope.Unrestricted ? null : scope.DepartmentIds.ToList(), ct);
+        return new AssessmentDepartmentListDto(tree.Select(d => new AssessmentDepartmentDto(d.Id, d.Name, Math.Max(0, d.Path.Split('/', StringSplitOptions.RemoveEmptyEntries).Length - 1))).ToList());
+    }
+
+    /// <summary>Активні працівники області без самого користувача: підрозділ з підлеглими, пошук за ПІБ або обидва.</summary>
+    public async Task<AssessmentPeopleDto> People(Guid? departmentId, string? q, CancellationToken ct)
+    {
+        var v = await CurrentViewer(ct);
+        if (departmentId is null && (q?.Trim().Length ?? 0) < 3) throw new AppException("validation", "Оберіть підрозділ або введіть щонайменше 3 літери прізвища.");
+        if (departmentId is { } d && !v.Scope.Allows(d)) throw LearningAccess.DepartmentNotFound();
+        var ids = departmentId is { } root ? (await org.GetSubtree(root, ct)).Append(root).Distinct().Where(v.Scope.Allows).ToList()
+            : v.Scope.Unrestricted ? (await overview.GetDepartmentTree(null, ct)).Select(n => n.Id).ToList() : v.Scope.DepartmentIds.ToList();
+        var page = await overview.ListEmployees(ids, Kyiv.Today(time), string.IsNullOrWhiteSpace(q) ? null : q.Trim(), null, PeopleMax, ct);
+        return new AssessmentPeopleDto(page.Items.Where(e => !v.Selves.Contains(e.PersonId)).Select(e => new AssessmentPersonDto(e.PersonId, e.FullName, e.PositionName, e.DepartmentName)).ToList(),
+            page.NextCursor is not null);
+    }
 
     /// <summary>Додає працівників області; самооцінка й керівник додаються одразу (за ролями сесії). Уже додані пропускаються.</summary>
     public async Task<AssessmentSessionDto> AddSubjects(Guid id, AssessmentSubjectsBody b, CancellationToken ct)

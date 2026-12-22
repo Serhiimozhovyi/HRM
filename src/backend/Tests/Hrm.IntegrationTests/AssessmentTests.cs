@@ -324,6 +324,15 @@ public class AssessmentTests(HrmFixture fixture) : DevelopmentHarness(fixture)
             await ShouldFail(await hr.Post($"{Root}/subjects/{hidden}/remove", new { version = 1u }), HttpStatusCode.NotFound, "assessment_not_found");
         }
 
+        // Вибір людей: лише область і без себе.
+        var pick = (await hr.GetJson($"{Root}/people?departmentId={w.Dept.Id}"))["items"]!.AsArray().Select(p => p!["personId"]!.GetValue<Guid>()).ToList();
+        pick.ShouldContain(other.Person.Id);
+        pick.ShouldNotContain(hrPerson.Person.Id);
+        await ShouldFail(await hr.Get($"{Root}/people?departmentId={w.Other.Id}"), HttpStatusCode.NotFound, "department_not_found");
+        await ShouldFail(await hr.Get($"{Root}/people?q=На"), HttpStatusCode.UnprocessableEntity, "validation");
+        (await hr.GetJson($"{Root}/people?q={Uri.EscapeDataString(foreign.Person.LastName)}"))["items"]!.AsArray().ShouldBeEmpty();
+        (await hr.GetJson($"{Root}/departments"))["items"]!.AsArray().Select(d => Id(d!)).ShouldBe([w.Dept.Id]);
+
         // Власна сесія HRBP: додати себе чи людину поза областю не можна, оцінювача поза областю — теж.
         var mine = await Session(hr, model, other.Person.Id);
         foreach (var p in new[] { hrPerson.Person.Id, foreign.Person.Id, Guid.NewGuid() })

@@ -6,6 +6,7 @@ import { RealtimeService } from '../../core/realtime/realtime.service';
 import { NotificationsStore } from '../../core/notifications/notifications.store';
 import { Shell } from '../../layout/shell';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
+import { AssessmentFeatures } from '../assessments/assessments-common';
 import { ControlFeatures } from '../hr-control/control-features';
 import { HrRequestsFeatures } from '../hr-requests/hr-requests-features';
 import { ManagerInbox, ManagerScope } from '../manager/manager-common';
@@ -15,7 +16,7 @@ import { PsychFeatures } from '../psych/psych-features';
 import { HrEventsFeatures } from './hr-events-features';
 
 describe('Меню: «Кадрові події»', () => {
-  function setup(perms: string[], on = true) {
+  function setup(perms: string[], on = true, assessments = { on: false, own: false }) {
     TestBed.resetTestingModule();
     const flag = (v: boolean) => ({ moduleOn: () => v, cabinetOn: () => v, hasMentees: () => false, hasMyExit: () => false, load: () => Promise.resolve() });
     TestBed.configureTestingModule({
@@ -23,6 +24,7 @@ describe('Меню: «Кадрові події»', () => {
         provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
         { provide: HrEventsFeatures, useValue: flag(on) }, { provide: OnboardingFeatures, useValue: flag(false) }, { provide: OffboardingFeatures, useValue: flag(false) },
         { provide: HrRequestsFeatures, useValue: flag(false) }, { provide: ControlFeatures, useValue: flag(false) },
+        { provide: AssessmentFeatures, useValue: { moduleOn: () => assessments.on, hasOwn: () => assessments.own, load: () => Promise.resolve() } },
         { provide: PsychFeatures, useValue: { selfBookingOn: () => false, workspaceOn: () => false, statsOn: () => false, load: () => Promise.resolve(), clear: () => undefined } },
         { provide: ManagerScope, useValue: { off: () => true, load: () => Promise.resolve() } },
         { provide: ManagerInbox, useValue: { total: signal(0), off: signal(true), refresh: () => Promise.resolve() } },
@@ -45,5 +47,17 @@ describe('Меню: «Кадрові події»', () => {
     const off = setup(['hradmin.hr-event.read'], false);
     await off.whenStable();
     expect(link(off)).toBeNull();
+  });
+
+  it('оцінка 360: HR і керівник бачать свої пункти за тоглом, «Оцінювання» — кожен, у кого є анкети', async () => {
+    const hrefs = async (perms: string[], state: { on: boolean; own: boolean }) => {
+      const f = setup(perms, true, state);
+      await f.whenStable();
+      return [...(f.nativeElement as HTMLElement).querySelectorAll('a')].map((a) => a.getAttribute('href')).filter((h) => h?.includes('assessments'));
+    };
+    expect(await hrefs(['development.assessment.manage'], { on: true, own: false })).toEqual(['/development/assessments']);
+    expect(await hrefs(['development.assessment.read'], { on: true, own: true })).toEqual(['/me/assessments', '/development/assessments/team']);
+    expect(await hrefs([], { on: true, own: false })).toEqual([]);
+    expect(await hrefs(['development.assessment.manage', 'development.assessment.read'], { on: false, own: false })).toEqual([]);
   });
 });

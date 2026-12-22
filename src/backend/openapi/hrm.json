@@ -14656,6 +14656,65 @@
         }
       }
     },
+    "/api/v1/development/assessments/departments": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Підрозділи області для вибору людей.",
+        "operationId": "listAssessmentDepartments",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentDepartmentListDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/assessments/people": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Працівники області без самого користувача, до 100: підрозділ з підлеглими або пошук від 3 літер. Коди: validation (422), department_not_found (404).",
+        "operationId": "listAssessmentPeople",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentPeopleDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/development/assessments/sessions/{id}/subjects": {
       "post": {
         "tags": [
@@ -21008,6 +21067,45 @@
           }
         }
       },
+      "AssessmentDepartmentDto": {
+        "required": [
+          "id",
+          "name",
+          "depth"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "depth": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "AssessmentDepartmentListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentDepartmentDto"
+            }
+          }
+        }
+      },
       "AssessmentGroupScoreDto": {
         "required": [
           "group",
@@ -21051,6 +21149,24 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "AssessmentPeopleDto": {
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentPersonDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
           }
         }
       },

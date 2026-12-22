@@ -49,6 +49,12 @@ internal static class AssessmentEndpoints
             .WithDescription("Автор або область «все» (інакше 403). Після запуску — лише назва й дата. Коди: assessment_session_not_found (404); title_invalid, assessment_roles_invalid, " +
                              "assessment_dates_invalid, model_not_active (422); assessment_locked, assessment_status_invalid (409)." + Locked)
             .RequirePermission(Manage);
+        g.MapGet("/departments", (AssessmentSessions s, CancellationToken ct) => s.Departments(ct))
+            .WithName("listAssessmentDepartments").WithDescription("Підрозділи області для вибору людей.").RequirePermission(Manage);
+        g.MapGet("/people", (Guid? departmentId, string? q, AssessmentSessions s, CancellationToken ct) => s.People(departmentId, q, ct))
+            .WithName("listAssessmentPeople")
+            .WithDescription("Працівники області без самого користувача, до 100: підрозділ з підлеглими або пошук від 3 літер. Коди: validation (422), department_not_found (404).")
+            .RequirePermission(Manage);
         g.MapPost("/sessions/{id:guid}/subjects", (Guid id, AssessmentSubjectsBody body, AssessmentSessions s, CancellationToken ct) => s.AddSubjects(id, body, ct))
             .WithName("addAssessmentSubjects")
             .WithDescription("Працівники області (не сам користувач); самооцінка й керівник додаються одразу. Коди: assessment_session_not_found, person_not_found (404); validation, " +

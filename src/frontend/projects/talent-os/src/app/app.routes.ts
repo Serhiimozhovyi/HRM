@@ -107,6 +107,16 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/psych/psych.routes').then((m) => m.PSYCH_ROUTES),
       },
       {
+        // Окремо від `development`: керівник має лише результати оцінювань, без черг навчання.
+        path: 'development/assessments',
+        loadChildren: () => import('./modules/assessments/assessments.routes').then((m) => m.ASSESSMENT_ROUTES),
+      },
+      {
+        // Свої анкети й результати — кожному, хто ввійшов.
+        path: 'me/assessments',
+        loadComponent: () => import('./modules/assessments/my-assessments').then((m) => m.MyAssessments),
+      },
+      {
         path: 'development',
         canActivate: [anyPermissionGuard(PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead)],
         loadChildren: () => import('./modules/development/development.routes').then((m) => m.DEVELOPMENT_ROUTES),

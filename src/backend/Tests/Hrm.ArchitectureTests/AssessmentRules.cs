@@ -27,7 +27,7 @@ public class AssessmentRules
         var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText!.StartsWith("/api/v1/development/assessments", StringComparison.Ordinal)
                         || e.RoutePattern.RawText!.StartsWith("/api/v1/development/me/assessments", StringComparison.Ordinal)).ToList();
-        endpoints.Count.ShouldBe(28);
+        endpoints.Count.ShouldBe(30);
         foreach (var e in endpoints)
         {
             var path = e.RoutePattern.RawText!;
