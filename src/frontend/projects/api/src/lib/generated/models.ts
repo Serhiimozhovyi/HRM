@@ -468,6 +468,8 @@ export type { RemindExitAssigneesRequest } from './models/remind-exit-assignees-
 export type { ReportCell } from './models/report-cell';
 export type { ReportColumn } from './models/report-column';
 export type { ReportDto } from './models/report-dto';
+export type { ReportExportRequest } from './models/report-export-request';
+export type { ReportFilters } from './models/report-filters';
 export type { ReportRow } from './models/report-row';
 export type { ReportSection } from './models/report-section';
 export type { RequiredWhen } from './models/required-when';

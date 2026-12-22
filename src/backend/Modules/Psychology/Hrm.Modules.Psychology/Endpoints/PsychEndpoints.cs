@@ -61,7 +61,25 @@ internal static class PsychEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequirePermission(PsychologyPermissions.StatsRead)
             .RequirePsych(PsychologyModule.Stats.Key, PsychologyModule.Reports.Key);
+
+        // Експорт (БВ-20): ті самі права й той самий агрегат, що й перегляд.
+        const string exported = "Файл xlsx або pdf з тими самими таблицями, що й перегляд. Вивантаження з хешем файлу пишеться в журнал до відповіді: збій — 503 access_log_unavailable. " +
+                                "Понад psych.reports.export-per-hour за годину — 429 report_export_limit.";
+        g.MapPost("/reports/{code}/export", async (string code, ReportExportRequest r, ReportsService s, CancellationToken ct) => File(await s.ExportForService(code, r, ct)))
+            .WithName("exportPsychServiceReport").WithDescription("Експорт звіту служби. " + exported)
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .ProducesProblem(StatusCodes.Status429TooManyRequests).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(PsychologyPermissions.Workspace)
+            .RequirePsych(PsychologyModule.Reports.Key);
+        g.MapPost("/stats/reports/{code}/export", async (string code, ReportExportRequest r, ReportsService s, CancellationToken ct) => File(await s.ExportForHr(code, r, ct)))
+            .WithName("exportPsychHrReport").WithDescription("Експорт звіту для HR. " + exported)
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .ProducesProblem(StatusCodes.Status429TooManyRequests).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(PsychologyPermissions.StatsRead)
+            .RequirePsych(PsychologyModule.Stats.Key, PsychologyModule.Reports.Key);
     }
+
+    private static IResult File(ReportFile file) => Results.File(file.Content, file.ContentType, file.Name);
 
     private static void MapSelf(RouteGroupBuilder g)
     {

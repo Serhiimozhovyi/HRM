@@ -28,6 +28,10 @@ public sealed class PsychSettings(ISettings settings, ILogger<PsychSettings> log
     public const string QueueMaxKey = "psych.assessments.queue-max";
     public const string DraftRetentionDaysKey = "psych.assessments.draft-retention-days";
     public const int DefaultQueueMax = 200;
+    public const string ReportExportsPerHourKey = "psych.reports.export-per-hour";
+
+    /// <summary>Скільки звітів користувач може вивантажити за годину: 1…1000, типово 20.</summary>
+    public async Task<int> ReportExportsPerHour(CancellationToken ct) => Math.Clamp(await settings.Get(ReportExportsPerHourKey, 20, ct), 1, 1000);
 
     // Групові заходи (TDD «Психологія, зріз 3»). Решта ключів зрізу (offer-hours, feedback-*, retention) читають PR 2–5.
     public const string GroupsMaxCapacityKey = "psych.groups.max-capacity";

@@ -14,5 +14,12 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <!-- Файли звітів: Excel (MIT) і PDF (Apache-2.0, ADR-0031). -->
+    <PackageReference Include="ClosedXML" />
+    <PackageReference Include="PdfPig" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Liberation Sans, SIL OFL 1.1 (Assets/LiberationSans-LICENSE.txt): кирилиця в PDF. -->
+    <EmbeddedResource Include="Assets/*.ttf" LogicalName="Hrm.Modules.Psychology.Assets.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

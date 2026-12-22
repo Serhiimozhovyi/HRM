@@ -58,6 +58,10 @@ import { DeletePsychAssessment$Params } from '../fn/psychology/delete-psych-asse
 import { deletePsychSlot } from '../fn/psychology/delete-psych-slot';
 import { DeletePsychSlot$Params } from '../fn/psychology/delete-psych-slot';
 import { EmployeeHitDto } from '../models/employee-hit-dto';
+import { exportPsychHrReport } from '../fn/psychology/export-psych-hr-report';
+import { ExportPsychHrReport$Params } from '../fn/psychology/export-psych-hr-report';
+import { exportPsychServiceReport } from '../fn/psychology/export-psych-service-report';
+import { ExportPsychServiceReport$Params } from '../fn/psychology/export-psych-service-report';
 import { finalizePsychAssessment } from '../fn/psychology/finalize-psych-assessment';
 import { FinalizePsychAssessment$Params } from '../fn/psychology/finalize-psych-assessment';
 import { finalizePsychConsultation } from '../fn/psychology/finalize-psych-consultation';
@@ -1446,6 +1450,68 @@ export class PsychologyService extends BaseService {
     const resp = this.getPsychHrReport$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<ReportDto>): ReportDto => r.body)
+    );
+  }
+
+  /** Path part for operation `exportPsychServiceReport()` */
+  static readonly ExportPsychServiceReportPath = '/api/v1/psych/reports/{code}/export';
+
+  /**
+   * Експорт звіту служби. Файл xlsx або pdf з тими самими таблицями, що й перегляд. Вивантаження з хешем файлу пишеться в журнал до відповіді: збій — 503 access_log_unavailable. Понад psych.reports.export-per-hour за годину — 429 report_export_limit.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `exportPsychServiceReport()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  exportPsychServiceReport$Response(params: ExportPsychServiceReport$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = exportPsychServiceReport(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Експорт звіту служби. Файл xlsx або pdf з тими самими таблицями, що й перегляд. Вивантаження з хешем файлу пишеться в журнал до відповіді: збій — 503 access_log_unavailable. Понад psych.reports.export-per-hour за годину — 429 report_export_limit.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `exportPsychServiceReport$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  exportPsychServiceReport(params: ExportPsychServiceReport$Params, context?: HttpContext): Observable<string> {
+    const resp = this.exportPsychServiceReport$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
+    );
+  }
+
+  /** Path part for operation `exportPsychHrReport()` */
+  static readonly ExportPsychHrReportPath = '/api/v1/psych/stats/reports/{code}/export';
+
+  /**
+   * Експорт звіту для HR. Файл xlsx або pdf з тими самими таблицями, що й перегляд. Вивантаження з хешем файлу пишеться в журнал до відповіді: збій — 503 access_log_unavailable. Понад psych.reports.export-per-hour за годину — 429 report_export_limit.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `exportPsychHrReport()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  exportPsychHrReport$Response(params: ExportPsychHrReport$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = exportPsychHrReport(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Експорт звіту для HR. Файл xlsx або pdf з тими самими таблицями, що й перегляд. Вивантаження з хешем файлу пишеться в журнал до відповіді: збій — 503 access_log_unavailable. Понад psych.reports.export-per-hour за годину — 429 report_export_limit.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `exportPsychHrReport$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  exportPsychHrReport(params: ExportPsychHrReport$Params, context?: HttpContext): Observable<string> {
+    const resp = this.exportPsychHrReport$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
     );
   }
 

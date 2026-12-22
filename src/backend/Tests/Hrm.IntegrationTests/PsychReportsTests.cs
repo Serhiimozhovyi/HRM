@@ -286,4 +286,58 @@ public class PsychReportsTests(HrmFixture fx) : IAsyncLifetime
             (await response.Content.ReadAsStringAsync()).ShouldNotContain("sections");
         }
     }
+
+    [Fact]
+    public async Task Export_gives_the_numbers_of_the_screen_and_is_logged_with_its_hash()
+    {
+        object Body(string format, string from = "2019-02-01") => new { filters = new { period = "month", from }, format };
+        var screen = await Get(_hr, $"stats/reports/consultations?{Feb}");
+        var response = await _hr.Post($"{B}/stats/reports/consultations/export", Body("xlsx"));
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        response.Content.Headers.ContentDisposition!.FileName.ShouldBe("psych-consultations-2019-02-01-2019-02-28.xlsx");
+        var xlsx = await response.Content.ReadAsByteArrayAsync();
+        using (var wb = new ClosedXML.Excel.XLWorkbook(new MemoryStream(xlsx)))
+        {
+            var ws = wb.Worksheet(1);
+            ws.Cell(2, 1).GetString().ShouldBe("Конфіденційно. Агрегати без персональних даних.");
+            string[] Line(string label) => ws.RowsUsed().First(r => r.Cell(1).GetString() == label).Cells(2, 9).Select(c => c.GetString()).ToArray();
+            Line("Вигадане А").ShouldBe(Cells(screen, "enterprises", A.ToString()).Select(v => v is { } n ? n.ToString("0") : "< 5"));
+            Line("Вигадане Б").ShouldAllBe(v => v == "< 5");
+            var all = string.Join('\n', ws.CellsUsed().Select(c => c.GetString()));
+            foreach (var hidden in new[] { "Офіс", "Склад", "Відділ Б" }) all.ShouldNotContain(hidden);
+        }
+        var entry = (await Get(_lead, "access-log?entityType=report")).AsArray().First(r => r!["action"]!.GetValue<string>() == "export")!;
+        var reason = JsonNode.Parse(entry["reason"]!.GetValue<string>())!;
+        reason["sha256"]!.GetValue<string>().ShouldBe(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(xlsx)));
+        (reason["format"]!.GetValue<string>(), reason["filters"]!["profile"]!.GetValue<string>()).ShouldBe(("xlsx", "hr"));
+        reason["rowCount"]!.GetValue<int>().ShouldBe(screen["sections"]!.AsArray().Sum(s => s!["rows"]!.AsArray().Count));
+
+        var pdf = await _lead.Post($"{B}/reports/activity/export", Body("pdf"));
+        pdf.StatusCode.ShouldBe(HttpStatusCode.OK, await pdf.Content.ReadAsStringAsync());
+        pdf.Content.Headers.ContentType!.MediaType.ShouldBe("application/pdf");
+    }
+
+    [Fact]
+    public async Task Export_keeps_the_rights_the_hourly_limit_and_the_log()
+    {
+        var body = new { filters = new { period = "month", from = "2019-02-01" }, format = "xlsx" };
+        (await _hr.Post($"{B}/reports/activity/export", body)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await _first.Client.Post($"{B}/stats/reports/activity/export", body)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await _hr.Post($"{B}/stats/reports/activity/export", new { body.filters, format = "csv" })).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await _hr.Post($"{B}/stats/reports/activity/export", new { filters = new { period = "week", from = "2019-02-01" }, format = "pdf" })).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+
+        await fx.Exec("""
+            insert into psych.access_log (id, user_id, staff_kind, action, entity_type, entity_ids, occurred_at)
+              select gen_random_uuid(), user_id, staff_kind, 'export', 'report', array[]::uuid[], now() - interval '30 minutes' from psych.staff s, generate_series(1, 20), (select 'psychologist' as staff_kind) k where s.id = '
+            """.TrimEnd() + $"{_second.StaffId}'");
+        var limited = await _second.Client.Post($"{B}/reports/activity/export", body);
+        limited.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        (await limited.Code()).ShouldBe("report_export_limit");
+        (await _first.Client.Post($"{B}/reports/activity/export", body)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await fx.Exec("revoke insert on psych.access_log from hrm_psych");
+        var failed = await _hr.Post($"{B}/stats/reports/activity/export", body);
+        failed.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        failed.Content.Headers.ContentDisposition.ShouldBeNull();
+    }
 }

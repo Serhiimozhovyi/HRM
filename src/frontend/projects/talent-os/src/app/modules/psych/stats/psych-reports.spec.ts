@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { PsychologyService, ReportDto } from 'api';
-import { of, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../../testing/test-providers';
 import { PsychReports } from './psych-reports';
 
@@ -19,7 +19,8 @@ const report = (o: Partial<ReportDto> = {}): ReportDto => ({
 
 describe('PsychReports', () => {
   async function setup(profile: 'hr' | 'service', perms: string[], result: unknown = of(report())) {
-    const svc = { getPsychServiceReport: vi.fn(() => result), getPsychHrReport: vi.fn(() => result) };
+    const svc = { getPsychServiceReport: vi.fn(() => result), getPsychHrReport: vi.fn(() => result),
+      exportPsychServiceReport: vi.fn((): Observable<unknown> => of(new Blob(['x']))), exportPsychHrReport: vi.fn(() => of(new Blob(['x']))) };
     TestBed.configureTestingModule({ providers: [provideTestI18n(), provideFakeAuth(perms), { provide: PsychologyService, useValue: svc }] });
     const fixture = TestBed.createComponent(PsychReports);
     fixture.componentRef.setInput('profile', profile);
@@ -66,6 +67,22 @@ describe('PsychReports', () => {
     await select('report-period', 'week');
     await select('report-whose', 'service');
     expect(svc.getPsychServiceReport).toHaveBeenLastCalledWith(expect.objectContaining({ period: 'month', mine: false }), expect.anything());
+  });
+
+  it('експорт: фільтри показаного звіту, ім\'я файлу; відмова за лімітом — текст сервера', async () => {
+    const { el, svc, select } = await setup('service', ['psych.workspace', 'psych.staff.manage']);
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    URL.createObjectURL = vi.fn(() => 'blob:x'); URL.revokeObjectURL = vi.fn();
+    await select('report-code', 'consultations');
+    (el.querySelector('[data-test="export-xlsx"]') as HTMLButtonElement).click();
+    expect(svc.exportPsychServiceReport).toHaveBeenLastCalledWith(
+      { code: 'consultations', body: { format: 'xlsx', filters: { period: 'month', from: expect.any(String), to: null, mine: false } } }, expect.anything());
+    expect(save).toHaveBeenCalledTimes(1);
+
+    svc.exportPsychServiceReport.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 429, error: new Blob([JSON.stringify({ title: 'Забагато' })]) })));
+    (el.querySelector('[data-test="export-pdf"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(el.querySelector('[data-test="export-error"]')?.textContent).toBe('Забагато'));
+    save.mockRestore();
   });
 
   it('вимкнений тогл — повідомлення; збій журналу — без даних', async () => {

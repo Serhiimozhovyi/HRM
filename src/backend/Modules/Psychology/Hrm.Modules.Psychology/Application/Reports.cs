@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Hrm.Modules.Org.Contracts;
 using Hrm.Modules.Psychology.Domain;
@@ -5,6 +6,7 @@ using Hrm.Modules.Psychology.Infrastructure;
 using Hrm.Platform.Analytics;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Features;
+using Hrm.Platform.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Psychology.Application;
@@ -52,6 +54,13 @@ public sealed record ReportSection(string Key, string Title, string RowTitle, IR
 public sealed record ReportDto(string Code, string Title, string Profile, string Period, DateOnly From, DateOnly To, int MinGroup, DateTimeOffset GeneratedAt,
     IReadOnlyList<ReportSection> Sections);
 
+public sealed record ReportFilters(string? Period, DateOnly? From, DateOnly? To, bool? Mine);
+
+/// <summary><c>Format</c>: <c>xlsx</c> або <c>pdf</c>.</summary>
+public sealed record ReportExportRequest(ReportFilters Filters, string Format);
+
+public sealed record ReportFile(byte[] Content, string ContentType, string Name);
+
 /// <summary>
 /// Звіти служби (TDD reporting-export §3). Числа підприємств — ті самі, що в <see cref="StatsService"/>. Імен, кодів клієнтів і карток немає в жодному профілі.
 /// <list type="bullet">
@@ -63,7 +72,7 @@ public sealed record ReportDto(string Code, string Title, string Profile, string
 /// </summary>
 public sealed class ReportsService(
     PsychDbContext db, StatsService stats, PsychSettings settings, PsychGate gate, PsychCrypto crypto, PsychAccessLogger log, IEmployeeDirectory org,
-    IFeatureToggles toggles, TimeProvider time)
+    IFeatureToggles toggles, TimeProvider time, ICurrentUser user)
 {
     private const int MaxCustomDays = 366;
     private const string NoEnterprise = "Без підприємства";
@@ -73,19 +82,41 @@ public sealed class ReportsService(
     private const string ParticipantsNote = "Учасник, який був на заходах різних видів, рахується в кожному виді.";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
-    public async Task<ReportDto> ForHr(string code, string? period, DateOnly? from, CancellationToken ct)
+    public const string ExportLimit = "report_export_limit";
+
+    public async Task<ReportDto> ForHr(string code, string? period, DateOnly? from, CancellationToken ct) => await View(await Hr(code, period, from, ct), ct);
+
+    public async Task<ReportDto> ForService(string code, string? period, DateOnly? from, DateOnly? to, bool mine, CancellationToken ct) =>
+        await View(await Service(code, period, from, to, mine, ct), ct);
+
+    public async Task<ReportFile> ExportForHr(string code, ReportExportRequest r, CancellationToken ct)
+    {
+        await CheckExport(r, ct);
+        return await Export(await Hr(code, r.Filters.Period, r.Filters.From, ct), r.Format, ct);
+    }
+
+    public async Task<ReportFile> ExportForService(string code, ReportExportRequest r, CancellationToken ct)
+    {
+        await gate.RequireStaff(ct);
+        await CheckExport(r, ct);
+        return await Export(await Service(code, r.Filters.Period, r.Filters.From, r.Filters.To, r.Filters.Mine == true, ct), r.Format, ct);
+    }
+
+    private sealed record Built(ReportDto Report, string StaffKind);
+
+    private async Task<Built> Hr(string code, string? period, DateOnly? from, CancellationToken ct)
     {
         var scope = await Scope(code, ReportProfiles.Hr, period, from, null, null, ct);
         var enterprises = await stats.VisibleEnterprises(ct);
-        return await Finish(scope, await HrSections(scope, enterprises.OrderBy(e => e.Name).ToList(), ct), PsychAccessLogger.HrKind, ct);
+        return new Built(Dto(scope, await HrSections(scope, enterprises.OrderBy(e => e.Name).ToList(), ct)), PsychAccessLogger.HrKind);
     }
 
-    public async Task<ReportDto> ForService(string code, string? period, DateOnly? from, DateOnly? to, bool mine, CancellationToken ct)
+    private async Task<Built> Service(string code, string? period, DateOnly? from, DateOnly? to, bool mine, CancellationToken ct)
     {
         var me = await gate.RequireStaff(ct);
         var own = mine || !me.IsLead;
         var scope = await Scope(code, own ? ReportProfiles.Own : ReportProfiles.Service, period, from, to, own ? me.Id : null, ct);
-        return await Finish(scope, await ServiceSections(scope, ct), me.Kind, ct);
+        return new Built(Dto(scope, await ServiceSections(scope, ct)), me.Kind);
     }
 
     /// <summary><c>Min</c> — поріг клітинок профілю (для власної діяльності 1: приховувати нічого); <c>MinGroup</c> — поріг служби.</summary>
@@ -121,12 +152,42 @@ public sealed class ReportsService(
     }
 
     /// <summary>Рядок журналу зберігається до відповіді: збій — 503 без даних.</summary>
-    private async Task<ReportDto> Finish(ReportScope s, IReadOnlyList<ReportSection> sections, string staffKind, CancellationToken ct)
+    private async Task<ReportDto> View(Built built, CancellationToken ct)
     {
-        var last = s.End.AddDays(-1);
-        var reason = JsonSerializer.Serialize(new { code = s.Code, profile = s.Profile, period = s.Period, from = s.Start, to = last }, Json);
-        await log.Write(staffKind, AccessActions.List, AccessEntityTypes.Report, [], ct, reason);
-        return new ReportDto(s.Code, ReportCodes.Titles[s.Code], s.Profile, s.Period, s.Start, last, s.MinGroup, time.GetUtcNow(), sections);
+        var r = built.Report;
+        await log.Write(built.StaffKind, AccessActions.List, AccessEntityTypes.Report, [], ct,
+            JsonSerializer.Serialize(new { code = r.Code, profile = r.Profile, period = r.Period, from = r.From, to = r.To }, Json));
+        return r;
+    }
+
+    private ReportDto Dto(ReportScope s, IReadOnlyList<ReportSection> sections) =>
+        new(s.Code, ReportCodes.Titles[s.Code], s.Profile, s.Period, s.Start, s.End.AddDays(-1), s.MinGroup, time.GetUtcNow(), sections);
+
+    /// <summary>
+    /// Формат і годинний ліміт користувача — за журналом експортів, тож він спільний для всіх екземплярів застосунку. Одночасні запити можуть трохи
+    /// його перевищити: ліміт стримує масове вивантаження, а не рахує точно.
+    /// </summary>
+    private async Task CheckExport(ReportExportRequest r, CancellationToken ct)
+    {
+        if (r.Format is not (ReportFiles.Xlsx or ReportFiles.Pdf)) throw PsychErrors.Invalid("Формат файлу: xlsx або pdf.");
+        if (r.Filters is null) throw PsychErrors.Invalid("Вкажіть фільтри звіту.");
+        var limit = await settings.ReportExportsPerHour(ct);
+        var since = time.GetUtcNow().AddHours(-1);
+        var done = await db.AccessLog.AsNoTracking().CountAsync(l => l.UserId == user.UserId && l.Action == AccessActions.Export && l.EntityType == AccessEntityTypes.Report && l.OccurredAt > since, ct);
+        if (done >= limit) throw new AppException(ExportLimit, $"За годину можна вивантажити не більше {limit} звітів. Спробуйте пізніше.", StatusCodes.Status429TooManyRequests);
+    }
+
+    /// <summary>Файл з того самого DTO, що й екран. У журналі — хеш файлу: за ним упізнають вивантаження, звідки стався витік.</summary>
+    private async Task<ReportFile> Export(Built built, string format, CancellationToken ct)
+    {
+        var r = built.Report;
+        var content = ReportFiles.Render(format, r, user.Name);
+        await log.Write(built.StaffKind, AccessActions.Export, AccessEntityTypes.Report, [], ct, JsonSerializer.Serialize(new
+        {
+            code = r.Code, format, filters = new { profile = r.Profile, period = r.Period, from = r.From, to = r.To },
+            rowCount = r.Sections.Sum(s => s.Rows.Count), sha256 = Convert.ToHexStringLower(SHA256.HashData(content))
+        }, Json));
+        return new ReportFile(content, ReportFiles.ContentType(format), $"psych-{r.Code}-{r.From:yyyy-MM-dd}-{r.To:yyyy-MM-dd}.{format}");
     }
 
     // ——— HR ———

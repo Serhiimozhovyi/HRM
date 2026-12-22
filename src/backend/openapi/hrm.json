@@ -5230,6 +5230,130 @@
         }
       }
     },
+    "/api/v1/psych/reports/{code}/export": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Експорт звіту служби. Файл xlsx або pdf з тими самими таблицями, що й перегляд. Вивантаження з хешем файлу пишеться в журнал до відповіді: збій — 503 access_log_unavailable. Понад psych.reports.export-per-hour за годину — 429 report_export_limit.",
+        "operationId": "exportPsychServiceReport",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/stats/reports/{code}/export": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Експорт звіту для HR. Файл xlsx або pdf з тими самими таблицями, що й перегляд. Вивантаження з хешем файлу пишеться в журнал до відповіді: збій — 503 access_log_unavailable. Понад psych.reports.export-per-hour за годину — 429 report_export_limit.",
+        "operationId": "exportPsychHrReport",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/psych/assessments/queue": {
       "get": {
         "tags": [
@@ -40684,6 +40808,58 @@
             "items": {
               "$ref": "#/components/schemas/ReportSection"
             }
+          }
+        }
+      },
+      "ReportExportRequest": {
+        "required": [
+          "filters",
+          "format"
+        ],
+        "type": "object",
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/ReportFilters"
+          },
+          "format": {
+            "type": "string"
+          }
+        }
+      },
+      "ReportFilters": {
+        "required": [
+          "period",
+          "from",
+          "to",
+          "mine"
+        ],
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "mine": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },

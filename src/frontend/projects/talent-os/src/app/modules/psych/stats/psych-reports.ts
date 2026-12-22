@@ -1,12 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
-import { TranslocoPipe } from '@jsverse/transloco';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { PsychologyService, ReportCell, ReportColumn, ReportDto, ReportSection } from 'api';
-import { UiDateInput, UiEmptyState, UiFormField, UiPageHeader } from 'ui';
+import { UiButton, UiDateInput, UiEmptyState, UiFormField, UiPageHeader } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { PERMISSIONS } from '../../../core/permissions';
-import { PSYCH_STYLES, isUnavailable, kyivToday, num, quiet } from '../psych-common';
+import { PSYCH_STYLES, fileProblem, isUnavailable, kyivToday, num, quiet, saveFile } from '../psych-common';
 import { PsychUnavailable } from '../psych-unavailable';
 
 const CODES = ['activity', 'consultations', 'diagnostics', 'interviews', 'bst', 'trainings'] as const;
@@ -19,7 +19,7 @@ const numberFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 });
  */
 @Component({
   selector: 'app-psych-reports',
-  imports: [TranslocoPipe, UiPageHeader, UiFormField, UiDateInput, UiEmptyState, KyivDatePipe, PsychUnavailable],
+  imports: [UiButton, TranslocoPipe, UiPageHeader, UiFormField, UiDateInput, UiEmptyState, KyivDatePipe, PsychUnavailable],
   template: `
     <ui-page-header [title]="'psych.reports.title' | transloco" [subtitle]="'psych.reports.subtitle.' + scope() | transloco" />
     <div class="filters">
@@ -60,7 +60,12 @@ const numberFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 });
       <p class="ui-mute" role="status">{{ 'psych.reports.loading' | transloco }}</p>
     }
     @if (report(); as r) {
-      <h2 class="h2" data-test="report-title">{{ r.title }}: {{ r.from | kyivDate }} – {{ r.to | kyivDate }}</h2>
+      <div class="head">
+        <h2 class="h2" data-test="report-title">{{ r.title }}: {{ r.from | kyivDate }} – {{ r.to | kyivDate }}</h2>
+        <button uiButton type="button" [disabled]="saving()" (click)="save('xlsx')" data-test="export-xlsx">{{ 'psych.reports.export.xlsx' | transloco }}</button>
+        <button uiButton type="button" [disabled]="saving()" (click)="save('pdf')" data-test="export-pdf">{{ 'psych.reports.export.pdf' | transloco }}</button>
+      </div>
+      @if (saveError()) { <p class="notice warn" role="alert" data-test="export-error">{{ saveError() }}</p> }
       @if (r.profile !== 'own') { <p class="notice" data-test="report-note">{{ 'psych.reports.note' | transloco: { min: n(r.minGroup) } }}</p> }
       <div class="stack">
         @for (s of r.sections; track s.key) {
@@ -94,7 +99,8 @@ const numberFmt = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 });
     }
   `,
   styles: PSYCH_STYLES + `
-    .h2 { font-size: 15px; font-weight: 600; margin: 4px 0 12px; }
+    .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
+    .h2 { flex: 1 1 auto; font-size: 15px; font-weight: 600; margin: 0; }
     .notice { margin: 0 0 12px; }
     .card { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; }
@@ -110,6 +116,7 @@ export class PsychReports implements OnInit {
   /** З даних маршруту: `hr` або `service`. */
   readonly profile = input<'hr' | 'service'>('service');
   private readonly api = inject(PsychologyService);
+  private readonly i18n = inject(TranslocoService);
   private readonly isLead = inject(AuthService).hasPermission(PERMISSIONS.psychStaffManage);
 
   protected readonly codes = CODES;
@@ -128,6 +135,8 @@ export class PsychReports implements OnInit {
   protected readonly off = signal(false);
   protected readonly unavailable = signal(false);
   protected readonly error = signal('');
+  protected readonly saving = signal(false);
+  protected readonly saveError = signal('');
   protected readonly n = num;
   private request = 0;
 
@@ -148,17 +157,43 @@ export class PsychReports implements OnInit {
     return column.kind === 'percent' ? `${Math.round(num(c.value) * 100)}%` : numberFmt.format(num(c.value));
   }
 
+  /** Файл із тими самими фільтрами, що й показаний звіт: зміна фільтра прибирає звіт разом з кнопками. */
+  protected save(format: 'xlsx' | 'pdf'): void {
+    const r = this.report();
+    if (!r || this.saving()) return;
+    const { code, ...filters } = this.filters();
+    this.saving.set(true);
+    this.saveError.set('');
+    const params = { code, body: { format, filters } };
+    const call = this.profile() === 'hr' ? this.api.exportPsychHrReport(params, quiet()) : this.api.exportPsychServiceReport(params, quiet());
+    call.subscribe({
+      next: (file) => { this.saving.set(false); saveFile(file, `psych-${code}-${r.from}-${r.to}.${format}`); },
+      error: async (e: HttpErrorResponse) => {
+        const title = await fileProblem(e);
+        this.saving.set(false);
+        // За час запиту могли відкрити інший звіт: помилка стосується попереднього.
+        if (this.report() === r) this.saveError.set(title ?? this.i18n.translate('psych.reports.export.failed'));
+      },
+    });
+  }
+
+  private filters(): { code: string; period: string; from: string; to: string | null; mine: boolean } {
+    const period = this.period();
+    return { code: this.code(), period, from: this.from(), to: period === 'custom' ? this.to() : null, mine: !this.lead() || this.mine() };
+  }
+
   private load(): void {
-    const { code, period, from, to } = { code: this.code(), period: this.period(), from: this.from(), to: this.to() };
+    const { code, period, from, to, mine } = this.filters();
     // Попередній звіт прибираємо одразу: під новими фільтрами його числа читалися б як відповідь на них.
     this.report.set(null);
+    this.saveError.set('');
     const id = ++this.request;
     // Порожня чи недописана дата — чекаємо, поки її введуть.
     if (!from || (period === 'custom' && !to)) return;
     this.loading.set(true);
     const call = this.profile() === 'hr'
       ? this.api.getPsychHrReport({ code, period, from }, quiet())
-      : this.api.getPsychServiceReport({ code, period, from, ...(period === 'custom' ? { to } : {}), mine: !this.lead() || this.mine() }, quiet());
+      : this.api.getPsychServiceReport({ code, period, from, ...(to ? { to } : {}), mine }, quiet());
     call.subscribe({
       next: (r) => { if (id === this.request) this.show(r, null); },
       error: (e: HttpErrorResponse) => { if (id === this.request) this.show(null, e); },
