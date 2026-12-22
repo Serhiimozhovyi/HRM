@@ -4,7 +4,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { DepartmentDto, OrgService, RecruitingService, StaffingUnitDto } from 'api';
-import { UiButton, UiFormField, UiPageHeader, UiToastService } from 'ui';
+import { UiButton, UiFormField, UiPageHeader, UiToastService, UiDateInput } from 'ui';
 import { UahPipe } from '../../../core/format/format.pipes';
 import { TranslocoService } from '@jsverse/transloco';
 
@@ -33,7 +33,7 @@ export function buildFields(v: {
 
 @Component({
   selector: 'app-requisition-create',
-  imports: [ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiFormField, UiButton, UahPipe],
+  imports: [UiDateInput, ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiFormField, UiButton, UahPipe],
   templateUrl: './requisition-create.html',
   styleUrl: './requisition-create.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

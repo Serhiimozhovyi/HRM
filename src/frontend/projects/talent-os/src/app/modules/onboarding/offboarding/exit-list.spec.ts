@@ -52,9 +52,9 @@ describe('ExitList', () => {
     const select = el.querySelector('[data-test="filter-status"]') as HTMLSelectElement;
     select.value = 'separated';
     select.dispatchEvent(new Event('change'));
-    const from = el.querySelector('[data-test="filter-from"]') as HTMLInputElement;
+    const from = el.querySelector('[data-test="filter-from"] input') as HTMLInputElement;
     from.value = '2026-12-01';
-    from.dispatchEvent(new Event('change'));
+    from.dispatchEvent(new Event('input'));
     await fixture.whenStable();
     expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'separated', from: '2026-12-01', cursor: undefined }));
   });
@@ -81,7 +81,7 @@ describe('ExitList', () => {
     await fixture.whenStable();
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-12-07', to: '2026-12-13' }));
     const el: HTMLElement = fixture.nativeElement;
-    expect(el.querySelector<HTMLInputElement>('[data-test="filter-from"]')!.value).toBe('2026-12-07');
-    expect(el.querySelector<HTMLInputElement>('[data-test="filter-to"]')!.value).toBe('2026-12-13');
+    expect(el.querySelector<HTMLInputElement>('[data-test="filter-from"] input')!.value).toBe('07.12.2026');
+    expect(el.querySelector<HTMLInputElement>('[data-test="filter-to"] input')!.value).toBe('13.12.2026');
   });
 });

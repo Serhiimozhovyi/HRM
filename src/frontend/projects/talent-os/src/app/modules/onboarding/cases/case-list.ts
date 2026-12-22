@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { CaseListItemDto, DepartmentDto, OnboardingService, OrgService } from 'api';
-import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge } from 'ui';
+import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiDateInput } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
@@ -19,7 +19,7 @@ export const CASE_STATUSES = ['preboarding', 'probation', 'extended', 'completed
 /** «Прийом і адаптація»: список справ новачків із фільтрами за статусом, підрозділом і датою виходу. */
 @Component({
   selector: 'app-onboarding-case-list',
-  imports: [
+  imports: [UiDateInput, 
     UiPageHeader, UiButton, UiDataTable, UiCell, UiFormField, UiStatusBadge, UiEmptyState, RouterLink, TranslocoPipe,
     HasPermissionDirective, KyivDatePipe,
   ],
@@ -48,10 +48,10 @@ export const CASE_STATUSES = ['preboarding', 'probation', 'extended', 'completed
           </ui-form-field>
         }
         <ui-form-field #sf [label]="'onboarding.list.startFrom' | transloco">
-          <input [id]="sf.controlId" type="date" [value]="ls.v('startFrom')" (change)="setFilter('startFrom', $any($event.target).value)" data-test="filter-from" />
+          <ui-date-input [inputId]="sf.controlId" [value]="ls.v('startFrom')" (valueChange)="setFilter('startFrom', $event)" data-test="filter-from" />
         </ui-form-field>
         <ui-form-field #stt [label]="'onboarding.list.startTo' | transloco">
-          <input [id]="stt.controlId" type="date" [value]="ls.v('startTo')" (change)="setFilter('startTo', $any($event.target).value)" data-test="filter-to" />
+          <ui-date-input [inputId]="stt.controlId" [value]="ls.v('startTo')" (valueChange)="setFilter('startTo', $event)" data-test="filter-to" />
         </ui-form-field>
         <label class="check"><input type="checkbox" [checked]="ls.v('overdue') === 'true'" (change)="setFilter('overdue', $any($event.target).checked ? 'true' : '')" data-test="filter-overdue" />
           {{ 'onboarding.list.overdueOnly' | transloco }}</label>

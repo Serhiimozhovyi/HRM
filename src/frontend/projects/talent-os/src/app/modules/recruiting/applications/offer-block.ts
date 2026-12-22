@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } fro
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { OfferDto, OfferViewDto, RecruitingService } from 'api';
-import { UiButton, UiFormField, UiStatusBadge, UiToastService } from 'ui';
+import { UiButton, UiFormField, UiStatusBadge, UiToastService, UiDateInput } from 'ui';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { quiet } from '../../psych/psych-common';
 
@@ -14,7 +14,7 @@ import { quiet } from '../../psych/psych-common';
  */
 @Component({
   selector: 'app-offer-block',
-  imports: [ReactiveFormsModule, TranslocoPipe, UiButton, UiFormField, UiStatusBadge, KyivDatePipe],
+  imports: [UiDateInput, ReactiveFormsModule, TranslocoPipe, UiButton, UiFormField, UiStatusBadge, KyivDatePipe],
   template: `
     @if (view(); as v) {
       <section class="card wide" aria-labelledby="offer-h" data-test="offer-block">
@@ -33,7 +33,7 @@ import { quiet } from '../../psych/psych-common';
               <input [id]="pn.controlId" formControlName="positionName" [placeholder]="v.defaultPositionName" data-test="offer-position" />
             </ui-form-field>
             <ui-form-field #sd [label]="'hiring.offer.startDate' | transloco">
-              <input [id]="sd.controlId" type="date" formControlName="startDate" data-test="offer-start" />
+              <ui-date-input [inputId]="sd.controlId" formControlName="startDate" data-test="offer-start" />
             </ui-form-field>
             <ui-form-field #sa [label]="'hiring.offer.salary' | transloco">
               @if (v.salaryVisible) {
@@ -49,7 +49,7 @@ import { quiet } from '../../psych/psych-common';
               </select>
             </ui-form-field>
             <ui-form-field #rb [label]="'hiring.offer.respondBy' | transloco">
-              <input [id]="rb.controlId" type="date" formControlName="respondBy" data-test="offer-respond-by" />
+              <ui-date-input [inputId]="rb.controlId" formControlName="respondBy" data-test="offer-respond-by" />
             </ui-form-field>
             <ui-form-field #cd class="wide" [label]="'hiring.offer.conditions' | transloco">
               <textarea [id]="cd.controlId" formControlName="conditions" rows="3" maxlength="2000" data-test="offer-conditions"></textarea>

@@ -47,7 +47,7 @@ describe('Форма запиту: пряме подання, чернетка �
     $(el, '[data-test="subject-option"]')!.click();
     set(el, '[data-test="field-program"]', 'Вигадана програма');
     set(el, '[data-test="field-format"]', 'online', 'change');
-    set(el, '[data-test="field-dateFrom"]', '2026-12-20');
+    set(el, '[data-test="field-dateFrom"] input', '2026-12-20');
     set(el, '[data-test="field-goal"]', 'Вигадана мета');
   }
 
@@ -90,7 +90,7 @@ describe('Форма запиту: пряме подання, чернетка �
   it('F-602/3: звільнення — підтвердження, початковий фокус на «Скасувати»; скасування нічого не надсилає', async () => {
     const { fixture, el } = setup({ type: 'dismissal', personId: 'p1', search: 'Працівник' });
     await fixture.whenStable();
-    set(el, '[data-test="field-lastDay"]', '2026-12-30');
+    set(el, '[data-test="field-lastDay"] input', '2026-12-30');
     set(el, '[data-test="field-initiative"]', 'employee', 'change');
     $(el, '[data-test="form-submit"]')!.click();
     await fixture.whenStable();

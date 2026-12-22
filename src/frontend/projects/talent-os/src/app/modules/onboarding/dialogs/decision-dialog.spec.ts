@@ -46,15 +46,13 @@ describe('DecisionDialog', () => {
   it('«продовжити»: нова дата має бути після поточної й у межах ліміту від виходу', async () => {
     const { fixture, el } = open('extended');
     await fixture.whenStable();
-    const input = el.querySelector('[data-test="decision-new-end"]') as HTMLInputElement;
-    expect(input.min).toBe('2027-03-22');
-    expect(input.max).toBe('2027-06-19'); // 22.12.2026 + 180 днів − 1
+    const input = el.querySelector('[data-test="decision-new-end"] input') as HTMLInputElement;
 
     input.value = '2027-09-01'; input.dispatchEvent(new Event('input'));
     confirm(el);
     await fixture.whenStable();
     expect(decide).not.toHaveBeenCalled();
-    expect(el.textContent).toContain('Дата має бути від 2027-03-22 до 2027-06-19');
+    expect(el.textContent).toContain('Дата має бути від 22.03.2027 до 19.06.2027');
 
     input.value = '2027-04-20'; input.dispatchEvent(new Event('input'));
     ready(el, '3');

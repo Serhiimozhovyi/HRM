@@ -2,7 +2,7 @@ import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { VeteranCaseDto, VeteranCoordinatorDto, VeteranPostDto, VeteranRequestDto, VeteranSuggestionDto, VeteransService } from 'api';
-import { UiButton, UiFormField, UiToastService } from 'ui';
+import { UiButton, UiFormField, UiToastService, UiDateInput } from 'ui';
 import { SILENT_ERRORS } from '../../core/http/error.interceptor';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { num } from '../manager/manager-common';
@@ -32,7 +32,7 @@ const OPEN_REQUESTS = ['new', 'in_progress', 'waiting'];
  */
 @Component({
   selector: 'app-veteran-accept',
-  imports: [TranslocoPipe, UiButton, UiFormField, KyivDatePipe],
+  imports: [UiDateInput, TranslocoPipe, UiButton, UiFormField, KyivDatePipe],
   template: `
     <div class="act" data-test="vet-accept">
       @if (opened(); as c) {
@@ -50,7 +50,7 @@ const OPEN_REQUESTS = ['new', 'in_progress', 'waiting'];
         <p class="ui-mute">{{ 'veterans.work.suggestionHint.' + suggestion().kind | transloco }}</p>
         @if (!existing()) {
           <ui-form-field #cf [label]="'veterans.work.consentOn' | transloco" [required]="true" [hint]="'veterans.work.consentHint' | transloco">
-            <input [id]="cf.controlId" type="date" [value]="consentOn()" (change)="consentOn.set($any($event.target).value)" data-test="vet-consent" />
+            <ui-date-input [inputId]="cf.controlId" [value]="consentOn()" (valueChange)="consentOn.set($event)" data-test="vet-consent" />
           </ui-form-field>
         }
         <ui-form-field #kf [label]="'veterans.work.category' | transloco" [required]="true">
@@ -147,7 +147,7 @@ export class VeteranAcceptAction {
  */
 @Component({
   selector: 'app-veteran-next-action',
-  imports: [TranslocoPipe, UiButton, UiFormField, KyivDatePipe],
+  imports: [UiDateInput, TranslocoPipe, UiButton, UiFormField, KyivDatePipe],
   template: `
     <div class="act" data-test="vet-next">
       @if (state() === 'loading') {
@@ -177,7 +177,7 @@ export class VeteranAcceptAction {
           <input [id]="tf.controlId" type="text" maxlength="500" [value]="text()" (input)="text.set($any($event.target).value)" data-test="vet-next-text" />
         </ui-form-field>
         <ui-form-field #df [label]="'veterans.work.nextActionDue' | transloco" [required]="true">
-          <input [id]="df.controlId" type="date" [value]="dueOn()" (change)="dueOn.set($any($event.target).value)" data-test="vet-next-due" />
+          <ui-date-input [inputId]="df.controlId" [value]="dueOn()" (valueChange)="dueOn.set($event)" data-test="vet-next-due" />
         </ui-form-field>
         @if (!assigneeUserId()) {
           <ui-form-field #af [label]="'veterans.work.assignee' | transloco" [required]="true" [hint]="'veterans.work.assigneeHint' | transloco">
