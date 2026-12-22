@@ -118,7 +118,7 @@ import { RequestFields } from './request-fields';
   `,
   styles: `${HR_STYLES}
     h3 { font-size: 12px; font-weight: 600; color: var(--ui-mute); margin: 0; }
-    .req { color: var(--ui-bad, #b42318); }
+    .req { color: var(--ui-bad); }
     .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
     .tile { text-align: left; background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; font: 13px var(--ui-sans); color: var(--ui-ink); text-decoration: none; align-items: flex-start; }
     .tile:hover { border-color: var(--ui-acc); background: var(--ui-acc-2); }

@@ -73,3 +73,17 @@ GPT: доповнюй цей файл своїми референсами (з п
 - Teamtailor, картка й співпраця: https://teamtailor.com/en/productnews/communicate-your-way-to-better-hiring-decisions
 - Linear, Triage: https://linear.app/changelog/2021-06-29-linear-release-and-issue-triage
 - Linear, Peek: https://linear.app/docs/peek
+
+## Оболонка й навігація (2026-12-22)
+
+Беремо прийоми, а не вигляд. Реалізація — `src/frontend/projects/talent-os/src/app/layout/`.
+
+| Продукт | Що взяли |
+|---|---|
+| [Linear](https://linear.app/changelog/2026-03-12-ui-refresh) | Меню приглушене, вміст головний; переходи «G, потім буква» |
+| [Attio](https://attio.com/help/reference/productivity-collaborating/navigating-your-workspace.md) | Ctrl/⌘+K, «/» для пошуку, «?» для довідки з клавіш, особисте обране в меню |
+| [Stripe Dashboard](https://docs.stripe.com/dashboard/basics) | Обрані й недавні сторінки |
+| [Notion](https://www.notion.com/help/new-tabs-in-the-notion-desktop-app) | Відкриті картки вкладками, прокрутка зберігається |
+| [SaaS UI: командна палітра](https://www.saasui.design/blog/saas-search-command-palette-ux-patterns) | Записи й дії в одному пошуку, групи з підписами, лише за правами, без незворотних дій |
+
+Межа приватності: психологічна служба, «Підтримка», військовий облік і ветерани не потрапляють ні у вкладки, ні в «Недавнє», ні в пошук записів, ні в назву вкладки браузера.

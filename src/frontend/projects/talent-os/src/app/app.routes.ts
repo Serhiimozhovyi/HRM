@@ -5,7 +5,7 @@ import { Shell } from './layout/shell';
 
 /**
  * Один модуль — одна лінива гілка. Щоб додати модуль: створіть <module>.routes.ts, додайте рядок нижче
- * з permissionGuard і пункт у layout/shell.ts (див. src/frontend/CLAUDE.md).
+ * з permissionGuard і пункт у layout/nav-model.ts (див. src/frontend/CLAUDE.md).
  */
 export const routes: Routes = [
   {

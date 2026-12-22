@@ -50,7 +50,7 @@ function fromField(e: KeyboardEvent): boolean {
   `,
   styles: `
     :host { position: fixed; inset: 0; z-index: 40; display: flex; justify-content: flex-end; }
-    .scrim { position: absolute; inset: 0; background: rgba(24, 24, 27, 0.16); }
+    .scrim { position: absolute; inset: 0; background: var(--ui-scrim-soft); }
     .panel { position: relative; max-width: calc(100vw - 48px); height: 100%; background: var(--ui-bg); box-shadow: var(--ui-shadow-pop);
       border-left: 1px solid var(--ui-line); display: flex; flex-direction: column; animation: ui-drawer-in 180ms ease-out; }
     header { display: flex; align-items: flex-start; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--ui-line); }
@@ -60,7 +60,7 @@ function fromField(e: KeyboardEvent): boolean {
     .nav { display: flex; align-items: center; gap: 2px; }
     .pos { font: 11px var(--ui-mono); color: var(--ui-mute); min-width: 52px; text-align: center; }
     .ib { border: 0; background: none; cursor: pointer; color: var(--ui-mute); width: 32px; height: 32px; display: grid; place-items: center; border-radius: 6px; }
-    .ib:hover:not(:disabled) { background: var(--ui-bg-3); color: var(--ui-ink); }
+    .ib:hover:not(:disabled) { background: var(--ui-hover); color: var(--ui-ink); }
     .ib:disabled { opacity: 0.35; cursor: default; }
     .body { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
     footer { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--ui-line); }

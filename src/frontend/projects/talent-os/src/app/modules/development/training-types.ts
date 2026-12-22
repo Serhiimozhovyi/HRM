@@ -121,7 +121,7 @@ interface Draft {
   styles: `
     .filters { display: flex; gap: var(--space-2, 8px); align-items: center; margin-bottom: var(--space-3, 12px); flex-wrap: wrap; }
     .filters input[type='search'] { min-width: 280px; }
-    .hint { color: var(--text-muted, #5b6470); margin: 0 0 var(--space-3, 12px); }
+    .hint { color: var(--ui-mute); margin: 0 0 var(--space-3, 12px); }
     .edit { display: flex; flex-direction: column; gap: var(--space-3, 12px); }
     fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-2, 8px); }
     legend { font-weight: 600; margin-bottom: var(--space-1, 4px); }
