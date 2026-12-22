@@ -148,13 +148,15 @@ public interface IPsychCheckDirectory
 // ---- Висновок психолога в карті найму (ADR-0024, TDD «Психологія, зріз 2», PR 2) ----
 
 /// <summary>
-/// Одна передана картка психодіагностики чи співбесіди заявки: id картки, код висновку (<see cref="PsychConclusionCodes"/>), вид, дати, редакція
-/// й прийняття відповідальності. <see cref="AdaptationNotes"/> — рекомендації для адаптації, лише з тоглом <c>psych.assessments.adaptation-notes</c>;
+/// Передана картка кандидата за заявкою: id картки, код найсуворішого висновку її процедур (<see cref="PsychConclusionCodes"/>), вид і дата
+/// процедури, що його визначила, редакція
+/// й прийняття відповідальності. <see cref="ResponsibilityRequired"/> — перехід потребує прийняття (одна з процедур «умовно»), навіть коли
+/// висновок суворіший. <see cref="AdaptationNotes"/> — рекомендації для адаптації, лише з тоглом <c>psych.assessments.adaptation-notes</c>;
 /// єдиний вільний текст. Коментаря психолога тут немає ніколи.
 /// </summary>
 public sealed record PsychConclusionInfo(
     Guid AssessmentId, string Conclusion, string ActivityType, DateOnly HeldOn, DateTimeOffset FinalizedAt, int Revision, DateTimeOffset? AmendedAt,
-    Guid? ResponsibilityBy, DateTimeOffset? ResponsibilityAt, int? ResponsibilityRevision, bool ResponsibilityCurrent,
+    Guid? ResponsibilityBy, DateTimeOffset? ResponsibilityAt, int? ResponsibilityRevision, bool ResponsibilityCurrent, bool ResponsibilityRequired,
     [property: Hrm.Platform.Domain.Sensitive] string? AdaptationNotes)
 {
     // ToString не друкує висновок і рекомендації (логи, винятки).
@@ -166,8 +168,8 @@ public sealed record PsychConclusionInfo(
 }
 
 /// <summary>
-/// Висновок психолога для карти найму: <see cref="State"/> — <see cref="PsychConclusionStates"/>; <see cref="Items"/> — усі передані картки заявки
-/// (щонайбільше діагностика й співбесіда), від пізнішої; порожній для <c>none</c> і <c>unavailable</c>.
+/// Висновок психолога для карти найму: <see cref="State"/> — <see cref="PsychConclusionStates"/>; <see cref="Items"/> — передана картка заявки
+/// (щонайбільше одна: діагностика й співбесіда — її процедури); порожній для <c>none</c> і <c>unavailable</c>.
 /// </summary>
 public sealed record PsychHiringConclusion(string State, IReadOnlyList<PsychConclusionInfo> Items)
 {

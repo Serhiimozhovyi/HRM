@@ -13,6 +13,8 @@ import { StrictHttpResponse } from '../strict-http-response';
 import { acceptMyPsychGroupOffer } from '../fn/psychology/accept-my-psych-group-offer';
 import { AcceptMyPsychGroupOffer$Params } from '../fn/psychology/accept-my-psych-group-offer';
 import { AccessLogDto } from '../models/access-log-dto';
+import { addPsychAssessmentProcedure } from '../fn/psychology/add-psych-assessment-procedure';
+import { AddPsychAssessmentProcedure$Params } from '../fn/psychology/add-psych-assessment-procedure';
 import { addPsychGroupParticipant } from '../fn/psychology/add-psych-group-participant';
 import { AddPsychGroupParticipant$Params } from '../fn/psychology/add-psych-group-participant';
 import { addPsychStaff } from '../fn/psychology/add-psych-staff';
@@ -1446,7 +1448,7 @@ export class PsychologyService extends BaseService {
   static readonly CreatePsychAssessmentPath = '/api/v1/psych/assessments';
 
   /**
-   * Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — картка цього виду вже є; 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), application_closed, consent_required, held_on_in_future, held_on_too_old (старша за строк psych.retention.years), validation.
+   * Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — процедура цього виду вже є (іншу процедуру буде додано до наявної картки заявки); 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), application_closed, consent_required, held_on_in_future, held_on_too_old (старша за строк psych.retention.years), validation.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `createPsychAssessment()` instead.
@@ -1459,7 +1461,7 @@ export class PsychologyService extends BaseService {
   }
 
   /**
-   * Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — картка цього виду вже є; 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), application_closed, consent_required, held_on_in_future, held_on_too_old (старша за строк psych.retention.years), validation.
+   * Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — процедура цього виду вже є (іншу процедуру буде додано до наявної картки заявки); 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), application_closed, consent_required, held_on_in_future, held_on_too_old (старша за строк psych.retention.years), validation.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `createPsychAssessment$Response()` instead.
@@ -1468,6 +1470,37 @@ export class PsychologyService extends BaseService {
    */
   createPsychAssessment(params: CreatePsychAssessment$Params, context?: HttpContext): Observable<PsychAssessmentDto> {
     const resp = this.createPsychAssessment$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PsychAssessmentDto>): PsychAssessmentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `addPsychAssessmentProcedure()` */
+  static readonly AddPsychAssessmentProcedurePath = '/api/v1/psych/assessments/{id}/procedures';
+
+  /**
+   * Друга процедура картки (автор процедури картки й головний; іншим — 404). 409 assessment_exists — процедура цього виду вже є; 409 concurrency — стара версія; 422 application_closed, consent_required, held_on_in_future, held_on_too_old, validation.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `addPsychAssessmentProcedure()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addPsychAssessmentProcedure$Response(params: AddPsychAssessmentProcedure$Params, context?: HttpContext): Observable<StrictHttpResponse<PsychAssessmentDto>> {
+    const obs = addPsychAssessmentProcedure(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Друга процедура картки (автор процедури картки й головний; іншим — 404). 409 assessment_exists — процедура цього виду вже є; 409 concurrency — стара версія; 422 application_closed, consent_required, held_on_in_future, held_on_too_old, validation.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `addPsychAssessmentProcedure$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  addPsychAssessmentProcedure(params: AddPsychAssessmentProcedure$Params, context?: HttpContext): Observable<PsychAssessmentDto> {
+    const resp = this.addPsychAssessmentProcedure$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<PsychAssessmentDto>): PsychAssessmentDto => r.body)
     );
@@ -1508,7 +1541,7 @@ export class PsychologyService extends BaseService {
   static readonly UpdatePsychAssessmentPath = '/api/v1/psych/assessments/{id}';
 
   /**
-   * Часткова зміна чернетки (автор і головний): null у activityType, heldOn, conclusion лишає збережене значення; clearConclusion = true прибирає висновок. 409 assessment_final — висновок передано; 409 concurrency — стара версія; 422 held_on_in_future, held_on_too_old, validation.
+   * Часткова зміна чернетки процедури (автор і головний; дві процедури в картці — вкажіть procedure, інакше 422 procedure_required): null у activityType, heldOn, conclusion лишає збережене значення; clearConclusion = true прибирає висновок. 409 assessment_final — висновок передано; 409 concurrency — стара версія; 422 held_on_in_future, held_on_too_old, validation.
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `updatePsychAssessment()` instead.
@@ -1521,7 +1554,7 @@ export class PsychologyService extends BaseService {
   }
 
   /**
-   * Часткова зміна чернетки (автор і головний): null у activityType, heldOn, conclusion лишає збережене значення; clearConclusion = true прибирає висновок. 409 assessment_final — висновок передано; 409 concurrency — стара версія; 422 held_on_in_future, held_on_too_old, validation.
+   * Часткова зміна чернетки процедури (автор і головний; дві процедури в картці — вкажіть procedure, інакше 422 procedure_required): null у activityType, heldOn, conclusion лишає збережене значення; clearConclusion = true прибирає висновок. 409 assessment_final — висновок передано; 409 concurrency — стара версія; 422 held_on_in_future, held_on_too_old, validation.
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `updatePsychAssessment$Response()` instead.

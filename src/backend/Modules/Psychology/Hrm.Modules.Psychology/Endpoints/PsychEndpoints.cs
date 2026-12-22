@@ -266,13 +266,18 @@ internal static class PsychEndpoints
             })
             .WithName("createPsychAssessment")
             .WithDescription("Картка із заявки (applicationId) або ручна (manualCandidate). 404 — заявки немає; 409 assessment_exists (з assessmentId) — " +
-                             "картка цього виду вже є; 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), " +
+                             "процедура цього виду вже є (іншу процедуру буде додано до наявної картки заявки); 422 application_not_in_psych_check (заявка не є й не була на етапі «Перевірка психолога»), " +
                              "application_closed, consent_required, held_on_in_future, held_on_too_old (старша за строк psych.retention.years), validation.")
             .RequirePermission(perm).RequirePsych(feature);
         g.MapGet("", (DateOnly? from, DateOnly? to, string? status, string? conclusion, string? activityType, Guid? staffId, string? cursor,
                 AssessmentService s, CancellationToken ct) => s.List(from, to, status, conclusion, activityType, staffId, cursor, ct))
             .WithName("listPsychAssessments")
             .WithDescription("Картки служби, від пізніших, сторінками по 50 (nextCursor). Із тоглом psych.names-on-demand — без ПІБ і знімка.")
+            .RequirePermission(perm).RequirePsych(feature);
+        g.MapPost("/{id:guid}/procedures", (Guid id, AddPsychAssessmentProcedureRequest r, AssessmentService s, CancellationToken ct) => s.AddProcedure(id, r, ct))
+            .WithName("addPsychAssessmentProcedure")
+            .WithDescription("Друга процедура картки (автор процедури картки й головний; іншим — 404). 409 assessment_exists — процедура цього виду вже є; " +
+                             "409 concurrency — стара версія; 422 application_closed, consent_required, held_on_in_future, held_on_too_old, validation.")
             .RequirePermission(perm).RequirePsych(feature);
         g.MapGet("/{id:guid}", (Guid id, AssessmentService s, CancellationToken ct) => s.Get(id, ct))
             .WithName("getPsychAssessment")
@@ -281,13 +286,13 @@ internal static class PsychEndpoints
             .RequirePermission(perm).RequirePsych(feature);
         g.MapPut("/{id:guid}", (Guid id, UpdatePsychAssessmentRequest r, AssessmentService s, CancellationToken ct) => s.Update(id, r, ct))
             .WithName("updatePsychAssessment")
-            .WithDescription("Часткова зміна чернетки (автор і головний): null у activityType, heldOn, conclusion лишає збережене значення; " +
+            .WithDescription("Часткова зміна чернетки процедури (автор і головний; дві процедури в картці — вкажіть procedure, інакше 422 procedure_required): null у activityType, heldOn, conclusion лишає збережене значення; " +
                              "clearConclusion = true прибирає висновок. 409 assessment_final — висновок передано; 409 concurrency — стара версія; " +
                              "422 held_on_in_future, held_on_too_old, validation.")
             .RequirePermission(perm).RequirePsych(feature);
         // POST з тілом: причина перегляду чужого коментаря не потрапляє в URL.
         g.MapPost("/{id:guid}/comment/read", (Guid id, ReadPsychAssessmentCommentRequest? r, AssessmentService s, CancellationToken ct) =>
-                s.ReadComment(id, r?.Reason, ct))
+                s.ReadComment(id, r?.Reason, r?.Procedure, ct))
             .WithName("readPsychAssessmentComment")
             .WithDescription("Коментар і рекомендації для адаптації: автор; головний — з причиною ≥ 10 символів (422 reason_required); іншим — 404. " +
                              "Рядок view_notes зберігається до розшифрування: збій журналу — 503 access_log_unavailable без тексту.")
@@ -296,7 +301,7 @@ internal static class PsychEndpoints
         g.MapPut("/{id:guid}/comment", (Guid id, UpdatePsychAssessmentCommentRequest r, AssessmentService s, CancellationToken ct) => s.UpdateComment(id, r, ct))
             .WithName("updatePsychAssessmentComment")
             .RequirePermission(perm).RequirePsych(feature);
-        g.MapPost("/{id:guid}/finalize", (Guid id, PsychAssessmentVersionRequest r, AssessmentService s, CancellationToken ct) => s.Finalize(id, r.Version, ct))
+        g.MapPost("/{id:guid}/finalize", (Guid id, PsychAssessmentVersionRequest r, AssessmentService s, CancellationToken ct) => s.Finalize(id, r.Version, r.Procedure, ct))
             .WithName("finalizePsychAssessment")
             .WithDescription("Передати висновок: 422 conclusion_required, comment_required (для conditional і not_recommended); після передачі картку не редагують.")
             .RequirePermission(perm).RequirePsych(feature);
@@ -306,9 +311,9 @@ internal static class PsychEndpoints
                              "409 assessment_not_final — висновок ще не передано; 422 nothing_changed — висновок і рекомендації ті самі (редакція не створюється). " +
                              "Прийнята за попередньою редакцією відповідальність втрачає силу.")
             .RequirePermission(perm).RequirePsych(feature);
-        g.MapDelete("/{id:guid}", async (Guid id, uint version, AssessmentService s, CancellationToken ct) =>
+        g.MapDelete("/{id:guid}", async (Guid id, uint version, string? procedure, AssessmentService s, CancellationToken ct) =>
             {
-                await s.Delete(id, version, ct);
+                await s.Delete(id, version, procedure, ct);
                 return TypedResults.NoContent();
             })
             .WithName("deletePsychAssessment")

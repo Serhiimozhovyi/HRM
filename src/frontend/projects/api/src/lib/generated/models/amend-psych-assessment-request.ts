@@ -4,6 +4,7 @@
 export interface AmendPsychAssessmentRequest {
   adaptationNotes: (string | null);
   conclusion: (string | null);
+  procedure?: (string | null);
   reason: (string | null);
   version: (number | string);
 }

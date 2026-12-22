@@ -41,10 +41,6 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("activity_type");
 
-                    b.Property<string>("AdaptationNotesProtected")
-                        .HasColumnType("text")
-                        .HasColumnName("adaptation_notes_protected");
-
                     b.Property<DateTimeOffset?>("AmendedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("amended_at");
@@ -69,10 +65,6 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("code")
                         .HasDefaultValueSql("nextval('psych.assessment_code')");
-
-                    b.Property<string>("CommentProtected")
-                        .HasColumnType("text")
-                        .HasColumnName("comment_protected");
 
                     b.Property<string>("Conclusion")
                         .HasMaxLength(32)
@@ -166,6 +158,11 @@ namespace Hrm.Modules.Psychology.Migrations
                     b.HasKey("Id")
                         .HasName("pk_assessment");
 
+                    b.HasIndex("ApplicationHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_assessment_application")
+                        .HasFilter("application_hash is not null");
+
                     b.HasIndex("CandidateHash")
                         .HasDatabaseName("ix_assessment_candidate_hash");
 
@@ -176,11 +173,6 @@ namespace Hrm.Modules.Psychology.Migrations
                     b.HasIndex("HeldOn")
                         .HasDatabaseName("ix_assessment_held_on");
 
-                    b.HasIndex("ApplicationHash", "ActivityType")
-                        .IsUnique()
-                        .HasDatabaseName("ux_assessment_application_activity")
-                        .HasFilter("application_hash is not null");
-
                     b.HasIndex("EnterpriseId", "HeldOn")
                         .HasDatabaseName("ix_assessment_enterprise_id_held_on");
 
@@ -188,6 +180,113 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasDatabaseName("ix_assessment_staff_id_status");
 
                     b.ToTable("assessment", "psych");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.AssessmentProcedure", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ActivityType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("activity_type");
+
+                    b.Property<string>("AdaptationNotesProtected")
+                        .HasColumnType("text")
+                        .HasColumnName("adaptation_notes_protected");
+
+                    b.Property<DateTimeOffset?>("AmendedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("amended_at");
+
+                    b.Property<Guid>("AssessmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assessment_id");
+
+                    b.Property<string>("CommentProtected")
+                        .HasColumnType("text")
+                        .HasColumnName("comment_protected");
+
+                    b.Property<string>("Conclusion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("conclusion");
+
+                    b.Property<DateTimeOffset>("ConsentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consent_at");
+
+                    b.Property<string>("ConsentSource")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("consent_source");
+
+                    b.Property<int>("ConsentVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("consent_version");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("FinalizedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finalized_at");
+
+                    b.Property<DateOnly>("HeldOn")
+                        .HasColumnType("date")
+                        .HasColumnName("held_on");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<Guid>("StaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_assessment_procedure");
+
+                    b.HasIndex("HeldOn")
+                        .HasDatabaseName("ix_assessment_procedure_held_on");
+
+                    b.HasIndex("AssessmentId", "ActivityType")
+                        .IsUnique()
+                        .HasDatabaseName("ux_assessment_procedure_activity");
+
+                    b.HasIndex("StaffId", "Status")
+                        .HasDatabaseName("ix_assessment_procedure_staff_id_status");
+
+                    b.ToTable("assessment_procedure", "psych");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.Booking", b =>
@@ -1372,6 +1471,23 @@ namespace Hrm.Modules.Psychology.Migrations
                         .HasConstraintName("fk_assessment_staff_staff_id");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.AssessmentProcedure", b =>
+                {
+                    b.HasOne("Hrm.Modules.Psychology.Domain.Assessment", null)
+                        .WithMany("Procedures")
+                        .HasForeignKey("AssessmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_assessment_procedure_assessment_assessment_id");
+
+                    b.HasOne("Hrm.Modules.Psychology.Domain.Staff", null)
+                        .WithMany()
+                        .HasForeignKey("StaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_assessment_procedure_staff_staff_id");
+                });
+
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.Booking", b =>
                 {
                     b.HasOne("Hrm.Modules.Psychology.Domain.Client", null)
@@ -1531,6 +1647,11 @@ namespace Hrm.Modules.Psychology.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_slot_staff_staff_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Psychology.Domain.Assessment", b =>
+                {
+                    b.Navigation("Procedures");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Psychology.Domain.Consultation", b =>

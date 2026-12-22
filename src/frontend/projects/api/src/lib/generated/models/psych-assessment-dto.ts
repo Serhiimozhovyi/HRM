@@ -3,6 +3,7 @@
 
 import { PsychAssessmentCandidateDto } from '../models/psych-assessment-candidate-dto';
 import { PsychAssessmentConsentDto } from '../models/psych-assessment-consent-dto';
+import { PsychAssessmentProcedureDto } from '../models/psych-assessment-procedure-dto';
 export interface PsychAssessmentDto {
   activityType: string;
   adaptationNotesShared?: boolean;
@@ -19,6 +20,7 @@ export interface PsychAssessmentDto {
   heldOn: string;
   id: string;
   isMine: boolean;
+  procedures: Array<PsychAssessmentProcedureDto>;
   responsibilityAt: (string | null);
   responsibilityCurrent: boolean;
   responsibilityRevision: (number | string | null);

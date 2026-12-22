@@ -35,7 +35,8 @@ const TONE: Record<string, UiBadgeTone> = { recommended: 'ok', conditional: 'war
                 <span class="chip">{{ 'hiring.psych.revision' | transloco: { n: +it.revision } }}</span>
                 @if (it.amendedAt) { <span class="chip" data-test="psych-amended">{{ 'hiring.psych.amended' | transloco: { at: (it.amendedAt | kyivDate) } }}</span> }
               </header>
-              @if (it.conclusion === 'conditional') {
+              @if (it.responsibilityRequired) {
+                @if (it.conclusion !== 'conditional') { <p class="warn" data-test="psych-other-conditional">{{ 'hiring.psych.otherConditional' | transloco }}</p> }
                 @if (it.responsibilityCurrent) {
                   <p data-test="psych-responsibility">{{ 'hiring.psych.responsibility' | transloco: { name: it.responsibilityByName ?? '—', at: (it.responsibilityAt | kyivDate: true) } }}</p>
                 } @else {
@@ -55,7 +56,7 @@ const TONE: Record<string, UiBadgeTone> = { recommended: 'ok', conditional: 'war
     </section>
     @if (confirming(); as it) {
       <ui-dialog [title]="'hiring.psych.acceptTitle' | transloco" [closeLabel]="'app.close' | transloco" (closed)="confirming.set(null)">
-        <p id="psych-accept-text">{{ 'hiring.psych.acceptText' | transloco: { n: +it.revision, activity: ('hiring.psych.activity.' + it.activityType | transloco), date: (it.heldOn | kyivDate) } }}</p>
+        <p id="psych-accept-text">{{ (it.conclusion === 'conditional' ? 'hiring.psych.acceptText' : 'hiring.psych.acceptTextOther') | transloco: { n: +it.revision, activity: ('hiring.psych.activity.' + it.activityType | transloco), date: (it.heldOn | kyivDate) } }}</p>
         <ng-container uiDialogActions>
           <button uiButton variant="ghost" type="button" (click)="confirming.set(null)">{{ 'app.cancel' | transloco }}</button>
           <button uiButton variant="primary" type="button" aria-describedby="psych-accept-text" [disabled]="busy()" (click)="accept(it)" data-test="psych-accept-confirm">{{ 'hiring.psych.accept' | transloco }}</button>
