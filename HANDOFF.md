@@ -60,7 +60,7 @@
 | Фронтенд | `src/frontend` (Angular): застосунок `talent-os`, дизайн-система `ui`, клієнт `api` (`npm run generate:api`), `candidate-portal`, `questionnaire` |
 | Локальний стенд розробки | [`deploy/local/`](deploy/local/README.md) |
 | Демо в Docker | [`deploy/demo/`](deploy/demo/README.md) |
-| Тестовий стенд на Mac Сергія | [`deploy/stand/`](deploy/stand/README.md) |
+| Тестовий стенд | [`deploy/stand/`](deploy/stand/README.md) |
 | Генератори HTML-макетів BRD | `tools/mockups/*.py` (редагуй скрипти, не HTML) |
 
 Процес документів — як у `agrichainkyiv/agrichain.specs` (Bitbucket): BRD/PRD/RFC/ADR/SDR/TDD у Markdown з YAML,
@@ -174,7 +174,12 @@ Angular розбита на 8 PR:
 нейтральні сірі, акцент індиго #4F46E5, фіолетовий #7C3AED для AI. Figma: https://www.figma.com/design/3MAgjBv5fy0npwD3cgdOCF
 (команда Agrichain).
 
-## 8. Тестовий стенд на Mac Сергія
+## 8. Тестовий стенд
+
+> **З 2026-12-15 живий стенд працює на Windows-ПК Сергія** (Docker Desktop, клон у `%USERPROFILE%\hrm-stand\HRM`, запуск `start.sh` через
+> Git Bash із планувальника після входу), а стенд на Mac зупинено. Адреса **постійна**: іменований тунель Cloudflare на домені Сергія
+> (`named-tunnel.sh`, ключ у `.secrets/tunnel/`, не комітиться). Адресу дає Сергій. Код постійних адрес тепер у `main`, тож клон
+> на ПК можна перемкнути з гілки `feat/stand-permanent-url` на `main`. Згадки Mac і тимчасових тунелів нижче — історія до цієї дати.
 
 - Код: [`deploy/stand/`](deploy/stand/README.md). Клон репо на Mac: `~/hrm-stand` (запускали через Remote Control у теці
   `~/Documents/Agents`). Запуск: `./deploy/stand/start.sh` (тунелі), `--local`, `--stop`.
@@ -299,8 +304,6 @@ Angular розбита на 8 PR:
 5. Дрібне:
    - кешувати `LearningAccess.Selves()` у межах запиту;
    - анкета PR 3;
-   - «Talent OS» на сторінці входу замінити на назву продукту;
-   - українська сторінка входу Keycloak (зараз англійська);
    - формат дат mm/dd/yyyy → дд.мм.рррр.
 6. Решта P1: HR-метрики (R-MET), адаптація, звільнення — спершу BRD/TDD.
 7. Постійно:
