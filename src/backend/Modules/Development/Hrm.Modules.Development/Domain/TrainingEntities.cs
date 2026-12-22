@@ -210,6 +210,30 @@ public sealed class TrainingEvent : Entity
         return true;
     }
 
+    /// <summary>Факт проведення: захід стає проведеним; повторно — виправлення (строк перевіряє <see cref="FactRules"/>). False — захід скасовано.</summary>
+    public bool SetFact(DateOnly on, decimal durationHours, Guid by, DateTimeOffset now)
+    {
+        if (Status == TrainingEventStatuses.Cancelled) return false;
+        Status = TrainingEventStatuses.Done;
+        ActualDate = on;
+        ActualDurationHours = durationHours;
+        FactByUserId = by;
+        FactAt = now;
+        return true;
+    }
+
+    /// <summary>Факт внесено помилково: захід повертається в «заплановано» або «триває».</summary>
+    public bool WithdrawFact(DateTimeOffset now)
+    {
+        if (Status != TrainingEventStatuses.Done) return false;
+        Status = StartsAt > now ? TrainingEventStatuses.Planned : TrainingEventStatuses.InProgress;
+        ActualDate = null;
+        ActualDurationHours = null;
+        FactByUserId = null;
+        FactAt = null;
+        return true;
+    }
+
     /// <summary>Обліковий запис відповідального з'явився або змінився після створення заходу.</summary>
     public bool SetResponsibleUser(Guid? userId)
     {
@@ -277,6 +301,25 @@ public sealed class TrainingParticipant : Entity
         AddedByUserId = addedBy;
         AddedAt = at;
     }
+
+    /// <summary>Незапланований учасник: прийшов без запису, доданий разом із фактом.</summary>
+    public static TrainingParticipant Unplanned(Guid eventId, Guid personId, Guid departmentId, Guid enterpriseId, Guid? userId, Guid addedBy, DateTimeOffset at) =>
+        new(eventId, personId, departmentId, enterpriseId, userId, addedBy, at) { Planned = false, Attended = true };
+
+    public void Mark(bool? attended) => Attended = attended;
+}
+
+/// <summary>Правила факту й інструктажів (БВ-16, БВ-18, Q-295) без доступу до даних.</summary>
+public static class FactRules
+{
+    /// <summary>Скільки днів до запланованого початку може бути фактична дата: захід провели раніше.</summary>
+    public const int MaxDaysBefore = 31;
+
+    /// <summary>Останній день, коли запис із цією датою ще можна виправити: кінець наступного місяця.</summary>
+    public static DateOnly EditableUntil(DateOnly on) => new DateOnly(on.Year, on.Month, 1).AddMonths(2).AddDays(-1);
+
+    /// <summary><paramref name="recordedOn"/> — день останнього збереження: одрук у факті давнього заходу можна виправити того ж дня.</summary>
+    public static bool Editable(DateOnly on, DateOnly today, DateOnly? recordedOn = null) => today <= EditableUntil(on) || recordedOn == today;
 }
 
 /// <summary>Місцевий інструктаж: поіменно; кількістю — лише люди, яких немає в системі (Q-294).</summary>
@@ -284,13 +327,18 @@ public sealed class Briefing : Entity
 {
     public Guid DepartmentId { get; private set; }
     public Guid? CourseId { get; private set; }
-    public string Topic { get; private set; } = "";
+    /// <summary>Вільний текст: може містити персональні дані, тож у журнал змін не потрапляє.</summary>
+    [Sensitive] public string Topic { get; private set; } = "";
     public DateOnly HeldOn { get; private set; }
     public decimal DurationHours { get; private set; }
     public int ParticipantsCount { get; private set; }
     public Guid ByUserId { get; private set; }
 
     private Briefing() { }
+
+    /// <summary><c>ParticipantsCount</c> — усі учасники: поіменні й ті, кого немає в системі.</summary>
+    public static Briefing Create(Guid departmentId, Guid? courseId, string topic, DateOnly heldOn, decimal durationHours, int participantsCount, Guid by) =>
+        new() { DepartmentId = departmentId, CourseId = courseId, Topic = topic, HeldOn = heldOn, DurationHours = durationHours, ParticipantsCount = participantsCount, ByUserId = by };
 }
 
 public sealed class BriefingParticipant
@@ -299,6 +347,12 @@ public sealed class BriefingParticipant
     public Guid PersonId { get; private set; }
 
     private BriefingParticipant() { }
+
+    public BriefingParticipant(Guid briefingId, Guid personId)
+    {
+        BriefingId = briefingId;
+        PersonId = personId;
+    }
 }
 
 public sealed class EventReminder : Entity

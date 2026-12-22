@@ -68,7 +68,14 @@ public sealed class StatsService(
         var ids = visible.Select(e => e.Id).ToList();
         var rows = await db.Consultations.AsNoTracking()
             .Where(c => c.Status == ConsultationStatuses.Final && c.HeldOn >= start && c.HeldOn < end && c.EnterpriseId != null && ids.Contains(c.EnterpriseId!.Value))
-            .Select(c => new StatRow(c.EnterpriseId!.Value, c.ClientId, c.HeldOn, c.VisitType, c.Format, c.Category, c.TopicCode))
+            .Select(c => new StatRow(c.EnterpriseId!.Value, c.ClientId, c.HeldOn, c.VisitType, c.Format, c.Category, null, c.Id))
+            .ToListAsync(ct);
+        // Теми (БВ-17): рядок на пару «консультація × тема»; кількість у клітинці теми = консультації з цією темою, частка — від усіх
+        // консультацій підприємства (сума часток може бути понад 100 %). Поріг — за унікальними клієнтами клітинки, як і раніше.
+        var topicRows = await db.Consultations.AsNoTracking()
+            .Where(c => c.Status == ConsultationStatuses.Final && c.HeldOn >= start && c.HeldOn < end && c.EnterpriseId != null && ids.Contains(c.EnterpriseId!.Value))
+            .Join(db.ConsultationTopics.AsNoTracking(), c => c.Id, t => t.ConsultationId,
+                (c, t) => new StatRow(c.EnterpriseId!.Value, c.ClientId, c.HeldOn, c.VisitType, c.Format, c.Category, t.TopicCode, c.Id))
             .ToListAsync(ct);
         var topics = await db.Topics.AsNoTracking().ToDictionaryAsync(t => t.Code, t => t.Title, ct);
 
@@ -85,11 +92,19 @@ public sealed class StatsService(
             var repeatCell = repeatClients > 0 && (check.Hidden(repeat) || SmallCellSuppression.Suppressed(clients - repeatClients, min) && clients > repeatClients)
                 ? new StatCell(null, true) : new StatCell(repeatClients, false);
 
-            var topicCells = check.Cells(mine.Where(r => r.TopicCode != null).ToList(), r => r.TopicCode!);
+            var mineTopics = topicRows.Where(r => r.EnterpriseId == e.Id).ToList();
+            var topicCells = check.Cells(mineTopics, r => r.TopicCode!);
+            // Теми не ділять звернення на частини, тож мала група «без теми X» не має власної клітинки, а виводиться як «усі − X»: тема
+            // ховається, якщо її доповнення непорожнє й приховане (поріг і віднімання підперіодів — ті самі).
+            bool RestHidden(string topic)
+            {
+                var with = mineTopics.Where(r => r.TopicCode == topic).Select(r => r.ConsultationId).ToHashSet();
+                return check.Hidden(mine.Where(r => !with.Contains(r.ConsultationId)).ToList());
+            }
             result.Add(new EnterpriseStatsDto(e.Id, e.Name, false, null, mine.Count, clients, repeatCell,
                 Cells(check, mine, r => r.Format), Cells(check, mine, r => r.Category),
                 topicCells.Select(t => new TopicShareDto(t.Key, topics.GetValueOrDefault(t.Key, t.Key),
-                        t.Value.Suppressed ? -1 : Math.Round(t.Value.Value!.Value / (double)mine.Count, 3)))
+                        t.Value.Suppressed || RestHidden(t.Key) ? -1 : Math.Round(t.Value.Value!.Value / (double)mine.Count, 3)))
                     .Where(t => t.Share >= 0).OrderByDescending(t => t.Share).ToList()));
         }
         var groups = await toggles.IsEnabled(PsychologyModule.Groups.Key, ct) ? await GroupStats(visible, ids, period, start, end, min, ct) : null;
@@ -181,4 +196,4 @@ public sealed class StatsService(
 
 public sealed record GroupStatRow(Guid EnterpriseId, Guid ClientId, Guid EventId, string Kind, DateOnly HeldOn);
 
-public sealed record StatRow(Guid EnterpriseId, Guid ClientId, DateOnly HeldOn, string VisitType, string Format, string Category, string? TopicCode);
+public sealed record StatRow(Guid EnterpriseId, Guid ClientId, DateOnly HeldOn, string VisitType, string Format, string Category, string? TopicCode, Guid ConsultationId);

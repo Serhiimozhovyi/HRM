@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { EmployeeHitDto, GroupEventDto, PsychEnterpriseDto, GroupEventRequest, GroupParticipantDto, PsychologyService, TeamMemberDto } from 'api';
 import { Subject, Subscription, catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
-import { UiButton, UiCell, UiColumn, UiDataTable, UiDialog, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput } from 'ui';
+import { UiButton, UiCell, UiColumn, UiDataTable, UiDialog, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput, UiTimeInput } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PSYCH_STYLES, isUnavailable, kyivHm, kyivInstant, kyivToday, kyivYmd, num, trimOrNull } from './psych-common';
 import { GroupFeedbackResults } from './group-feedback-results';
@@ -31,7 +31,7 @@ interface GroupForm {
  */
 @Component({
   selector: 'app-psych-groups',
-  imports: [UiDateInput, TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiDialog, UiDrawer, UiEmptyState, UiFormField, KyivDatePipe, PsychUnavailable, GroupFeedbackResults],
+  imports: [UiDateInput, UiTimeInput, TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiDialog, UiDrawer, UiEmptyState, UiFormField, KyivDatePipe, PsychUnavailable, GroupFeedbackResults],
   template: `
     <ui-page-header [title]="'psych.groups.title' | transloco" [subtitle]="'psych.groups.subtitle' | transloco">
       <button uiButton variant="primary" type="button" (click)="openForm(null)" data-test="group-new">{{ 'psych.groups.new' | transloco }}</button>
@@ -192,10 +192,10 @@ interface GroupForm {
             </ui-form-field>
             <div class="row">
               <ui-form-field #s [label]="'psych.groups.field.start' | transloco" [required]="true">
-                <input [id]="s.controlId" type="time" [value]="f.start" (input)="patch('start', $any($event.target).value)" data-test="form-start" />
+                <ui-time-input [inputId]="s.controlId" [value]="f.start" (valueChange)="patch('start', $event)" data-test="form-start" />
               </ui-form-field>
               <ui-form-field #e [label]="'psych.groups.field.end' | transloco" [required]="true">
-                <input [id]="e.controlId" type="time" [value]="f.end" (input)="patch('end', $any($event.target).value)" data-test="form-end" />
+                <ui-time-input [inputId]="e.controlId" [value]="f.end" (valueChange)="patch('end', $event)" data-test="form-end" />
               </ui-form-field>
             </div>
           </div>
@@ -237,7 +237,7 @@ interface GroupForm {
                 <ui-date-input [inputId]="cd.controlId" [value]="f.closesDate" (valueChange)="patch('closesDate', $event)" data-test="form-closes-date" />
               </ui-form-field>
               <ui-form-field #ct [label]="'psych.groups.field.closesTime' | transloco">
-                <input [id]="ct.controlId" type="time" [value]="f.closesTime" (input)="patch('closesTime', $any($event.target).value)" data-test="form-closes-time" />
+                <ui-time-input [inputId]="ct.controlId" [value]="f.closesTime" (valueChange)="patch('closesTime', $event)" data-test="form-closes-time" />
               </ui-form-field>
             </div>
           }

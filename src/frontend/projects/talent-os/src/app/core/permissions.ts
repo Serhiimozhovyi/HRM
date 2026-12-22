@@ -80,6 +80,7 @@ export const PERMISSIONS = {
   learningEventsReport: 'development.events.report',
   learningEventsRead: 'development.events.read',
   learningEventsFact: 'development.events.fact',
+  learningBriefingRecord: 'development.briefing.record',
   veteransCaseRead: 'veterans.case.read',
   veteransCaseWrite: 'veterans.case.write',
   veteransCaseAssign: 'veterans.case.assign',
