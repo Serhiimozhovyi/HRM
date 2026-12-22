@@ -36,6 +36,9 @@ public interface IPsychJobs
 {
     Task<int> RunReminders(CancellationToken ct);
 
+    /// <summary>Нагадування психологам про консультації дня після часу Settings <c>psych.reminder.staff-time</c>. Повертає кількість повідомлень.</summary>
+    Task<int> RunStaffDay(CancellationToken ct);
+
     /// <summary>Нагадування учасникам заходів за день і за 2 години (PR 4; ті самі зміщення, що й для консультацій).</summary>
     Task<int> RunGroupReminders(CancellationToken ct);
 
@@ -52,7 +55,7 @@ public interface IPsychJobs
 
 public sealed record GroupFeedbackRunResult(int Opened, int Closed);
 
-public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCrypto crypto, TimeProvider time, ILogger<PsychJobs> log, GroupWaitlist waitlist) : IPsychJobs
+public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCrypto crypto, TimeProvider time, ILogger<PsychJobs> log, GroupWaitlist waitlist, PsychNotifier notifier) : IPsychJobs
 {
     /// <summary>Вікно не відкривається заднім числом для заходів, що закінчились давніше (напр. при першому ввімкненні тогла).</summary>
     public const int FeedbackOpenLookbackDays = 30;
@@ -257,6 +260,24 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
             }
         }
         return marked;
+    }
+
+    public async Task<int> RunStaffDay(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var today = BookingRules.KyivDate(now);
+        var from = BookingRules.KyivMoment(today, await settings.StaffDayTime(ct));
+        if (now < from) return 0;
+        var end = BookingRules.KyivMoment(today.AddDays(1), TimeOnly.MinValue);
+        // Записи, зроблені вже після часу нагадування, не рахуються: про них психолог отримав окреме повідомлення.
+        var rows = await db.Bookings.AsNoTracking()
+            .Where(b => b.Status == BookingStatuses.Booked && b.StartsAt > now && b.StartsAt < end && b.CreatedAt < from)
+            .Join(db.Staff.Where(s => s.Active), b => b.StaffId, s => s.Id, (b, s) => new { s.Id, s.UserId, b.StartsAt })
+            .GroupBy(x => new { x.Id, x.UserId }).Select(g => new { g.Key.Id, g.Key.UserId, Count = g.Count(), First = g.Min(x => x.StartsAt) })
+            .ToListAsync(ct);
+        var sent = 0;
+        foreach (var r in rows) sent += await notifier.StaffDay(r.Id, r.UserId, today, r.Count, r.First, ct);
+        return sent;
     }
 
     public async Task<int> CountExpired(CancellationToken ct)

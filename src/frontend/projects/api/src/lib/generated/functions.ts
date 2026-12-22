@@ -363,6 +363,10 @@ export type { DeletePsychSlot$Params as DeletePsychSlot$Params } from './fn/psyc
 export { deletePsychSlot as deletePsychSlot } from './fn/psychology/delete-psych-slot';
 export type { CancelPsychBookingByStaff$Params as CancelPsychBookingByStaff$Params } from './fn/psychology/cancel-psych-booking-by-staff';
 export { cancelPsychBookingByStaff as cancelPsychBookingByStaff } from './fn/psychology/cancel-psych-booking-by-staff';
+export type { ListPsychMoveSlots$Params as ListPsychMoveSlots$Params } from './fn/psychology/list-psych-move-slots';
+export { listPsychMoveSlots as listPsychMoveSlots } from './fn/psychology/list-psych-move-slots';
+export type { MovePsychBookingByStaff$Params as MovePsychBookingByStaff$Params } from './fn/psychology/move-psych-booking-by-staff';
+export { movePsychBookingByStaff as movePsychBookingByStaff } from './fn/psychology/move-psych-booking-by-staff';
 export type { MarkPsychBookingNoShow$Params as MarkPsychBookingNoShow$Params } from './fn/psychology/mark-psych-booking-no-show';
 export { markPsychBookingNoShow as markPsychBookingNoShow } from './fn/psychology/mark-psych-booking-no-show';
 export type { SetPsychMeetingLink$Params as SetPsychMeetingLink$Params } from './fn/psychology/set-psych-meeting-link';

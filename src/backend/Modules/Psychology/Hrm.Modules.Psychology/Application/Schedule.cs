@@ -20,6 +20,11 @@ public sealed record ScheduleItemDto(Guid SlotId, DateTimeOffset StartsAt, DateT
 
 public sealed record MeetingLinkRequest(string? Link);
 
+public sealed record MoveBookingRequest(Guid SlotId);
+
+/// <summary>Вільний слот психолога, на який можна перенести запис (той самий формат).</summary>
+public sealed record MoveSlotDto(Guid Id, DateTimeOffset StartsAt, DateTimeOffset EndsAt);
+
 /// <summary>Розклад психолога: слоти (разові й тижневий шаблон), день/тиждень із записами, дії над записами.</summary>
 public sealed class ScheduleService(
     PsychDbContext db, PsychGate gate, ClientService clients, PsychCrypto crypto, PsychAccessLogger log, PsychSettings settings, TimeProvider time)
@@ -130,6 +135,49 @@ public sealed class ScheduleService(
         log.Add(me.Kind, AccessActions.Cancel, AccessEntityTypes.Booking, [booking.Id]);
         await db.SaveChangesAsync(ct);
     }
+
+    /// <summary>Вільні слоти психолога цього запису з форматом запису, від найближчого. Без даних клієнтів, тож без рядка журналу.</summary>
+    public async Task<IReadOnlyList<MoveSlotDto>> MoveSlots(Guid bookingId, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var booking = await Load(bookingId, me, ct);
+        var now = time.GetUtcNow();
+        var slots = await db.Slots.AsNoTracking()
+            .Where(s => s.StaffId == booking.StaffId && s.Status == SlotStatuses.Open && s.StartsAt > now && s.Formats.Contains(booking.Format))
+            .Where(s => !db.Bookings.Any(b => b.SlotId == s.Id && b.Status == BookingStatuses.Booked))
+            .OrderBy(s => s.StartsAt).Take(200).ToListAsync(ct);
+        return slots.Select(s => new MoveSlotDto(s.Id, s.StartsAt, s.EndsAt)).ToList();
+    }
+
+    /// <summary>
+    /// Перенесення запису психологом на інший власний вільний слот: старий запис знято, новий створено однією транзакцією; формат, опис
+    /// запиту й посилання переходять. Обмежень самозапису (мінімальний час, горизонт) немає: про новий час психолог домовляється сам.
+    /// </summary>
+    public async Task<Guid> Move(Guid bookingId, MoveBookingRequest request, CancellationToken ct)
+    {
+        var me = await gate.RequireStaff(ct);
+        var old = await Load(bookingId, me, ct);
+        var now = time.GetUtcNow();
+        if (request.SlotId == old.SlotId) throw new AppException("same_slot", "Оберіть інший час.");
+        var slot = await db.Slots.AsNoTracking().FirstOrDefaultAsync(s => s.Id == request.SlotId && s.StaffId == old.StaffId && s.Status == SlotStatuses.Open, ct)
+            ?? throw PsychErrors.NotFound();
+        if (slot.StartsAt <= now) throw new AppException("slot_in_past", "Цей час уже минув. Оберіть інший.");
+        if (!slot.Formats.Contains(old.Format)) throw new AppException("format_not_offered", "Цей формат у вибраний час не пропонується.");
+        if (await db.Bookings.AnyAsync(b => b.SlotId == slot.Id && b.Status == BookingStatuses.Booked, ct)) throw SlotTaken();
+
+        old.MoveAway(now);
+        var id = Guid.CreateVersion7();
+        var moved = Booking.Create(slot, old.ClientId, old.Format, old.Id, id, old.StaffId == me.Id ? "staff" : "lead");
+        moved.SetRequest(crypto.ProtectOrNull("booking", id, "request", crypto.UnprotectOrNull("booking", old.Id, "request", old.RequestProtected)));
+        moved.SetMeetingLink(crypto.ProtectOrNull("booking", id, "meeting_link", crypto.UnprotectOrNull("booking", old.Id, "meeting_link", old.MeetingLinkProtected)));
+        db.Bookings.Add(moved);
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Booking, [old.Id, id]);
+        try { await db.SaveChangesAsync(ct); }
+        catch (Exception ex) when (PsychErrors.IsUnique(ex, PsychDbContext.BookingSlotIndex)) { throw SlotTaken(); }
+        return id;
+    }
+
+    private static AppException SlotTaken() => new("slot_taken", "Цей час уже зайнято. Оберіть інший.", StatusCodes.Status409Conflict);
 
     public async Task NoShow(Guid bookingId, CancellationToken ct)
     {

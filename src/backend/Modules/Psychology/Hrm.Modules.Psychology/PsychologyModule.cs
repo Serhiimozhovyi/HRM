@@ -42,6 +42,10 @@ public sealed class PsychologyModule : ModuleBase
         "psych.reminders", "—", "Нагадування про консультації",
         "Вмикає джобу psych-reminders: нагадування за день і за 2 години (лише дата, час і формат). Вимкнено — джоба нічого не робить.");
 
+    public static readonly FeatureDefinition StaffReminder = new(
+        "psych.staff-reminder", "—", "Нагадування психологу про консультації дня",
+        "Щоранку психолог отримує повідомлення з кількістю консультацій на сьогодні й часом першої, без імен і тем (час — psych.reminder.staff-time). Працює разом із psych.reminders. Вимкнено — повідомлення немає.");
+
     public static readonly FeatureDefinition Stats = new(
         "psych.stats", "—", "Агрегована статистика для HR",
         "Показує HR і керівництву агрегати по підприємствах (без імен; групи менше за поріг приховано). Вимкнено — ендпоінт відповідає 404.");
@@ -89,7 +93,12 @@ public sealed class PsychologyModule : ModuleBase
     public override string Name => "Psychology";
     public override string Schema => "psych";
     public override Type DbContextType => typeof(PsychDbContext);
-    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration, GroupsWaitlist, GroupFeedback, GroupFeedbackComments, Reports];
+    public override IReadOnlyList<FeatureDefinition> Features => [Main, SelfBooking, Reminders, StaffReminder, Stats, Retention, NamesOnDemand, Assessments, AdaptationNotes, Groups, GroupsSelfRegistration, GroupsWaitlist, GroupFeedback, GroupFeedbackComments, Reports];
+
+    public override IReadOnlyList<SettingDefinition> Settings =>
+    [
+        new(PsychSettings.StaffDayTimeKey, "Психологічна підтримка: о котрій нагадувати психологу про консультації дня (Київ)", SettingValueType.Time, PsychSettings.DefaultStaffDayTime)
+    ];
 
     public override IReadOnlyList<Permission> Permissions =>
     [

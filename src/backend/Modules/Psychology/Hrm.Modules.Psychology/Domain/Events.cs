@@ -12,8 +12,9 @@ public sealed record BookingCreated(Guid BookingId) : ILocalIntegrationEvent;
 [IntegrationEvent("psych.booking-cancelled")]
 public sealed record BookingCancelled(Guid BookingId, string By) : ILocalIntegrationEvent;
 
+/// <param name="By"><c>client</c> — сам працівник, <c>staff</c> — психолог свого запису, <c>lead</c> — головний за колегу.</param>
 [IntegrationEvent("psych.booking-rescheduled")]
-public sealed record BookingRescheduled(Guid BookingId, Guid FromBookingId) : ILocalIntegrationEvent;
+public sealed record BookingRescheduled(Guid BookingId, Guid FromBookingId, string By = "client") : ILocalIntegrationEvent;
 
 /// <param name="Kind"><c>day</c> або <c>2h</c>.</param>
 [IntegrationEvent("psych.reminder-due")]

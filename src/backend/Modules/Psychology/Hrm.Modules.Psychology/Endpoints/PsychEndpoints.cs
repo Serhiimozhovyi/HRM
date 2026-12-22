@@ -205,6 +205,20 @@ internal static class PsychEndpoints
                 return TypedResults.NoContent();
             })
             .WithName("cancelPsychBookingByStaff").RequirePermission(perm).RequirePsych();
+        g.MapGet("/bookings/{id:guid}/move-slots", (Guid id, ScheduleService s, CancellationToken ct) => s.MoveSlots(id, ct))
+            .WithName("listPsychMoveSlots")
+            .WithDescription("Вільні слоти психолога цього запису з тим самим форматом (власник запису або головний; іншим — 404).")
+            .RequirePermission(perm).RequirePsych();
+        g.MapPost("/bookings/{id:guid}/move", async (Guid id, MoveBookingRequest r, ScheduleService s, CancellationToken ct) =>
+            {
+                await s.Move(id, r, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("movePsychBookingByStaff")
+            .WithDescription("Перенести запис на інший вільний слот того самого психолога; працівник отримує нейтральне повідомлення про новий час. " +
+                             "404 — чужий запис чи слот; 409 booking_not_active, booking_started, slot_taken; 422 same_slot, slot_in_past, format_not_offered.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(perm).RequirePsych();
         g.MapPost("/bookings/{id:guid}/no-show", async (Guid id, ScheduleService s, CancellationToken ct) =>
             {
                 await s.NoShow(id, ct);

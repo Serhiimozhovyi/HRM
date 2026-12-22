@@ -122,6 +122,8 @@ import { listPsychGroupParticipants } from '../fn/psychology/list-psych-group-pa
 import { ListPsychGroupParticipants$Params } from '../fn/psychology/list-psych-group-participants';
 import { listPsychGroups } from '../fn/psychology/list-psych-groups';
 import { ListPsychGroups$Params } from '../fn/psychology/list-psych-groups';
+import { listPsychMoveSlots } from '../fn/psychology/list-psych-move-slots';
+import { ListPsychMoveSlots$Params } from '../fn/psychology/list-psych-move-slots';
 import { listPsychRetentionPending } from '../fn/psychology/list-psych-retention-pending';
 import { ListPsychRetentionPending$Params } from '../fn/psychology/list-psych-retention-pending';
 import { listPsychStaff } from '../fn/psychology/list-psych-staff';
@@ -134,6 +136,9 @@ import { listPsychTopics } from '../fn/psychology/list-psych-topics';
 import { ListPsychTopics$Params } from '../fn/psychology/list-psych-topics';
 import { markPsychBookingNoShow } from '../fn/psychology/mark-psych-booking-no-show';
 import { MarkPsychBookingNoShow$Params } from '../fn/psychology/mark-psych-booking-no-show';
+import { movePsychBookingByStaff } from '../fn/psychology/move-psych-booking-by-staff';
+import { MovePsychBookingByStaff$Params } from '../fn/psychology/move-psych-booking-by-staff';
+import { MoveSlotDto } from '../models/move-slot-dto';
 import { MyBookingDto } from '../models/my-booking-dto';
 import { MyGroupDto } from '../models/my-group-dto';
 import { MyGroupFeedbackDto } from '../models/my-group-feedback-dto';
@@ -796,6 +801,68 @@ export class PsychologyService extends BaseService {
    */
   cancelPsychBookingByStaff(params: CancelPsychBookingByStaff$Params, context?: HttpContext): Observable<void> {
     const resp = this.cancelPsychBookingByStaff$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `listPsychMoveSlots()` */
+  static readonly ListPsychMoveSlotsPath = '/api/v1/psych/bookings/{id}/move-slots';
+
+  /**
+   * Вільні слоти психолога цього запису з тим самим форматом (власник запису або головний; іншим — 404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listPsychMoveSlots()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychMoveSlots$Response(params: ListPsychMoveSlots$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<MoveSlotDto>>> {
+    const obs = listPsychMoveSlots(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Вільні слоти психолога цього запису з тим самим форматом (власник запису або головний; іншим — 404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listPsychMoveSlots$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPsychMoveSlots(params: ListPsychMoveSlots$Params, context?: HttpContext): Observable<Array<MoveSlotDto>> {
+    const resp = this.listPsychMoveSlots$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<MoveSlotDto>>): Array<MoveSlotDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `movePsychBookingByStaff()` */
+  static readonly MovePsychBookingByStaffPath = '/api/v1/psych/bookings/{id}/move';
+
+  /**
+   * Перенести запис на інший вільний слот того самого психолога; працівник отримує нейтральне повідомлення про новий час. 404 — чужий запис чи слот; 409 booking_not_active, booking_started, slot_taken; 422 same_slot, slot_in_past, format_not_offered.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `movePsychBookingByStaff()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  movePsychBookingByStaff$Response(params: MovePsychBookingByStaff$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = movePsychBookingByStaff(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Перенести запис на інший вільний слот того самого психолога; працівник отримує нейтральне повідомлення про новий час. 404 — чужий запис чи слот; 409 booking_not_active, booking_started, slot_taken; 422 same_slot, slot_in_past, format_not_offered.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `movePsychBookingByStaff$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  movePsychBookingByStaff(params: MovePsychBookingByStaff$Params, context?: HttpContext): Observable<void> {
+    const resp = this.movePsychBookingByStaff$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<void>): void => r.body)
     );

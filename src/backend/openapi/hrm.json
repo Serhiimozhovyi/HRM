@@ -5391,6 +5391,86 @@
         }
       }
     },
+    "/api/v1/psych/bookings/{id}/move-slots": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Вільні слоти психолога цього запису з тим самим форматом (власник запису або головний; іншим — 404).",
+        "operationId": "listPsychMoveSlots",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MoveSlotDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/psych/bookings/{id}/move": {
+      "post": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Перенести запис на інший вільний слот того самого психолога; працівник отримує нейтральне повідомлення про новий час. 404 — чужий запис чи слот; 409 booking_not_active, booking_started, slot_taken; 422 same_slot, slot_in_past, format_not_offered.",
+        "operationId": "movePsychBookingByStaff",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveBookingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/psych/bookings/{id}/no-show": {
       "post": {
         "tags": [
@@ -43206,6 +43286,18 @@
           }
         }
       },
+      "MoveBookingRequest": {
+        "required": [
+          "slotId"
+        ],
+        "type": "object",
+        "properties": {
+          "slotId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "MoveRequest": {
         "required": [
           "stage",
@@ -43244,6 +43336,28 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "MoveSlotDto": {
+        "required": [
+          "id",
+          "startsAt",
+          "endsAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
