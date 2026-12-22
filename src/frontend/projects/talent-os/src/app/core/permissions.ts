@@ -132,4 +132,7 @@ export const PERMISSIONS = {
   togglesRead: 'settings.toggle.read',
   togglesWrite: 'settings.toggle.write',
   settingsWrite: 'settings.setting.write',
+  /** Код Telegram працівнику без облікового запису. */
+  telegramManage: 'notifications.telegram.manage',
+  telegramTest: 'notifications.telegram.test',
 } as const;

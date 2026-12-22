@@ -16,6 +16,7 @@ import { OnboardingFeatures } from '../modules/onboarding/onboarding-features';
 import { PayrollFeatures } from '../modules/payroll/payroll-features';
 import { PsychFeatures } from '../modules/psych/psych-features';
 import { RewardFeatures } from '../modules/rewards/reward-features';
+import { TelegramFeatures } from '../modules/telegram/telegram-features';
 
 /** Дія «Створити»: меню «+» і пошук. */
 export interface CreateAction { key: string; label: string; icon: UiIconName; link: string }
@@ -50,12 +51,13 @@ export class NavModel {
   private readonly psych = inject(PsychFeatures);
   private readonly rewards = inject(RewardFeatures);
   private readonly interviews = inject(InterviewsFeatures);
+  private readonly telegram = inject(TelegramFeatures);
   private readonly manager = inject(ManagerScope);
   private readonly inbox = inject(ManagerInbox);
 
   /** Стан функцій (тогли) й доступності AI — один раз після входу. */
   load(): void {
-    for (const f of [this.ai, this.onboarding, this.offboarding, this.hrRequests, this.hrEvents, this.control, this.assessments, this.psych, this.payroll, this.interviews, this.rewards]) void f.load();
+    for (const f of [this.ai, this.onboarding, this.offboarding, this.hrRequests, this.hrEvents, this.control, this.assessments, this.psych, this.payroll, this.interviews, this.rewards, this.telegram]) void f.load();
     if (this.auth.hasPermission(PERMISSIONS.managerCabinetRead)) void this.manager.load();
   }
 
@@ -118,6 +120,7 @@ export class NavModel {
         it(asm && has(P.assessmentRead), 'teamAssessments', 'star', '/development/assessments/team'),
         it(this.psych.workspaceOn() && has(P.psychWorkspace), 'psychology', 'heart', '/psych'),
         it(has(P.veteransCaseRead, P.veteransCaseWrite, P.veteransCaseAssign, P.veteransSuggestionHandle, P.veteransPostReview, P.veteransMonitoringManage), 'veterans', 'medal', '/veterans'),
+        it(this.telegram.on() && has(P.telegramManage), 'telegramPeople', 'bell', '/telegram/people'),
       ),
       g('analytics',
         it(has(P.candidateRead), 'recruitingAnalytics', 'chart', '/recruiting/analytics'),
@@ -138,6 +141,8 @@ export class NavModel {
         it(has(P.togglesRead), 'toggles', 'toggle', '/admin/toggles'),
         it(has(P.togglesRead), 'settingsValues', 'settings', '/admin/settings'),
         it(has(P.aiAgentClientManage), 'aiAgents', 'bot', '/admin/ai'),
+        // Лише коли замість бота працює заглушка (Local, CI).
+        it(this.telegram.test(), 'telegramTest', 'bot', '/admin/telegram-test'),
       ),
     ].filter((grp) => grp.items.length > 0);
   });

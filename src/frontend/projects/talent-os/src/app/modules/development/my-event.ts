@@ -8,7 +8,7 @@ import { kyivDate, kyivDay, kyivTime } from './kyiv-time';
 
 /**
  * Захід, за який відповідає користувач (`/development/my-events/:id`): дата, місце, учасники. Людей без облікового запису HRM не сповіщає —
- * їх попереджає відповідальний (Q-296), тож вони показані першими. Перегляд списку сервер пише в журнал доступу.
+ * їх попереджає відповідальний (Q-296), тож вони показані першими; хто підключив Telegram, отримає нагадування за день і за годину (ADR-0040). Перегляд списку сервер пише в журнал доступу.
  */
 @Component({
   selector: 'app-my-training-event',
@@ -46,7 +46,7 @@ import { kyivDate, kyivDay, kyivTime } from './kyiv-time';
             @for (p of people(); track p.personId) {
               <tr data-test="my-person">
                 <td>{{ p.fullName }}</td><td>{{ p.departmentName ?? '—' }}</td><td>{{ p.positionName ?? '—' }}</td>
-                <td>{{ ('development.myEvent.' + (!p.working ? 'dismissed' : p.hasAccount ? 'byHrm' : 'byYou')) | transloco }}</td>
+                <td>{{ ('development.myEvent.' + (!p.working ? 'dismissed' : p.hasAccount ? 'byHrm' : p.hasTelegram ? (d.event.status === 'cancelled' ? 'byYou' : 'byTelegram') : 'byYou')) | transloco }}</td>
               </tr>
             }
           </tbody>
@@ -93,7 +93,7 @@ export class MyTrainingEvent {
   /** Спершу ті, кого треба попередити особисто; далі — за ПІБ, як віддав сервер. */
   protected people() {
     const list = this.data()?.participants ?? [];
-    const mine = (p: LearningMyEventPersonDto) => p.working && !p.hasAccount;
+    const mine = (p: LearningMyEventPersonDto) => p.working && !p.hasAccount && (!p.hasTelegram || this.data()?.event.status === 'cancelled');
     return [...list.filter(mine), ...list.filter((p) => !mine(p))];
   }
 }

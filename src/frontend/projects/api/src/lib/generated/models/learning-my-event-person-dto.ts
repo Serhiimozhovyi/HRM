@@ -5,6 +5,7 @@ export interface LearningMyEventPersonDto {
   departmentName: (string | null);
   fullName: string;
   hasAccount: boolean;
+  hasTelegram: boolean;
   personId: string;
   positionName: (string | null);
   working: boolean;
