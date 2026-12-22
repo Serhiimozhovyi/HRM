@@ -41,6 +41,20 @@ public class PsychReportFilesTests
         ReportFiles.Render("xlsx", Report(2, label), label).Length.ShouldBeGreaterThan(1000);
     }
 
+    [Theory]
+    [InlineData("pdf")]
+    [InlineData("xlsx")]
+    public void A_very_long_name_is_cut_and_stays_on_the_page(string format)
+    {
+        foreach (var label in new[] { new string('Ж', 40_000), string.Concat(Enumerable.Repeat("слово ", 7_000)) })
+        {
+            var file = ReportFiles.Render(format, Report(3, label), label);
+            if (format == "xlsx") continue;
+            using var pdf = PdfDocument.Open(file);
+            pdf.GetPages().SelectMany(p => p.Letters).ShouldAllBe(l => l.StartBaseLine.Y > 20 && l.EndBaseLine.X < 842);
+        }
+    }
+
     [Fact]
     public void Excel_keeps_numbers_hides_small_groups_and_does_not_run_formulas()
     {

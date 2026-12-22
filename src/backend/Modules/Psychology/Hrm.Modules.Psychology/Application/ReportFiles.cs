@@ -22,7 +22,16 @@ public static class ReportFiles
         [ReportProfiles.Hr] = "Підприємства в межах доступу", [ReportProfiles.Service] = "Уся служба", [ReportProfiles.Own] = "Власна діяльність"
     };
 
-    public static byte[] Render(string format, ReportDto report, string author) => format == Pdf ? ToPdf(report, author) : ToXlsx(report, author);
+    /// <summary>Найдовша назва рядка у файлі: довша не вміститься на сторінку, а в клітинку Excel — не довше 32 767 символів.</summary>
+    private const int MaxLabel = 300;
+
+    public static byte[] Render(string format, ReportDto report, string author)
+    {
+        var fitted = report with { Sections = report.Sections.Select(s => s with { Rows = s.Rows.Select(r => r with { Label = Fit(r.Label), Group = r.Group is null ? null : Fit(r.Group) }).ToList() }).ToList() };
+        return format == Pdf ? ToPdf(fitted, Fit(author)) : ToXlsx(fitted, Fit(author));
+    }
+
+    private static string Fit(string text) => text.Length <= MaxLabel ? text : text[..(MaxLabel - 1)] + "…";
 
     public static string ContentType(string format) => format == Pdf ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -82,7 +91,7 @@ public static class ReportFiles
                     {
                         var cell = ws.Cell(row, first + i);
                         if (line.Cells[i] is { Suppressed: false, Value: { } v })
-                            cell.SetValue(v).Style.NumberFormat.SetFormat(s.Columns[i].Kind switch { "percent" => "0%", "hours" => "#,##0.0", "score" => "0.00", _ => "#,##0" });
+                            cell.SetValue(s.Columns[i].Kind == "percent" ? Math.Round(v, 2, MidpointRounding.AwayFromZero) : v).Style.NumberFormat.SetFormat(s.Columns[i].Kind switch { "percent" => "0%", "hours" => "#,##0.0", "score" => "0.00", _ => "#,##0" });
                         else cell.SetValue(HiddenText(r, s.Columns[i])).Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Right);
                     }
                     row++;
@@ -212,7 +221,11 @@ public static class ReportFiles
         }
 
         private double Width(string text, bool strong, double size) =>
-            text.Length == 0 ? 0 : (_page ?? Page(0)).MeasureText(text, size, new PdfPoint(0, 0), strong ? bold : regular).Max(l => l.EndBaseLine.X);
+            text.Length == 0 ? 0 : Letters(text, strong, size).Max();
+
+        /// <summary>Права межа кожного символу рядка, зліва направо.</summary>
+        private IEnumerable<double> Letters(string text, bool strong, double size) =>
+            (_page ?? Page(0)).MeasureText(text, size, new PdfPoint(0, 0), strong ? bold : regular).Select(l => l.EndBaseLine.X);
 
         private List<string> Wrap(string text, double width, bool strong, double size)
         {
@@ -227,8 +240,7 @@ public static class ReportFiles
                 // Слово, довше за колонку, ділиться посимвольно.
                 while (rest.Length > 1 && Width(rest, strong, size) > width)
                 {
-                    var n = rest.Length - 1;
-                    while (n > 1 && Width(rest[..n], strong, size) > width) n--;
+                    var n = Math.Max(1, Letters(rest, strong, size).TakeWhile(x => x <= width).Count());
                     lines.Add(rest[..n]);
                     rest = rest[n..];
                 }

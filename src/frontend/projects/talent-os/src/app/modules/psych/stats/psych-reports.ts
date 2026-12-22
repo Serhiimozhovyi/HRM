@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { PsychologyService, ReportCell, ReportColumn, ReportDto, ReportSection } from 'api';
 import { UiButton, UiDateInput, UiEmptyState, UiFormField, UiPageHeader } from 'ui';
@@ -117,6 +118,7 @@ export class PsychReports implements OnInit {
   readonly profile = input<'hr' | 'service'>('service');
   private readonly api = inject(PsychologyService);
   private readonly i18n = inject(TranslocoService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly isLead = inject(AuthService).hasPermission(PERMISSIONS.psychStaffManage);
 
   protected readonly codes = CODES;
@@ -166,7 +168,8 @@ export class PsychReports implements OnInit {
     this.saveError.set('');
     const params = { code, body: { format, filters } };
     const call = this.profile() === 'hr' ? this.api.exportPsychHrReport(params, quiet()) : this.api.exportPsychServiceReport(params, quiet());
-    call.subscribe({
+    // Після виходу зі сторінки конфіденційний файл не зберігається.
+    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (file) => { this.saving.set(false); saveFile(file, `psych-${code}-${r.from}-${r.to}.${format}`); },
       error: async (e: HttpErrorResponse) => {
         const title = await fileProblem(e);
