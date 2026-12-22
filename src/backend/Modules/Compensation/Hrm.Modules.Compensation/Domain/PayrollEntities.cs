@@ -138,12 +138,12 @@ public sealed class PayrollReport : Entity
     public Guid? AiTaskId { get; private set; }
 
     /// <summary>jsonb: результат AI (<c>PayrollAnalysisResult</c>) — тексти без чисел.</summary>
-    public string? Analysis { get; private set; }
+    [Sensitive] public string? Analysis { get; private set; }
 
     public string? Model { get; private set; }
 
     /// <summary>Висновок звіту: спершу текст AI, далі — редакція C&amp;B.</summary>
-    public string Summary { get; private set; } = "";
+    [Sensitive] public string Summary { get; private set; } = "";
 
     /// <summary>Висновок змінила людина: повторний аналіз його не перезаписує.</summary>
     public bool SummaryEdited { get; private set; }

@@ -85,7 +85,9 @@ public class CompensationRules
                      && t.GetProperties().Any(p => p.PropertyType == typeof(decimal) || p.PropertyType == typeof(decimal?))))
             type.GetMethod("PrintMembers", BindingFlags.NonPublic | BindingFlags.Instance)!.GetCustomAttribute<System.Runtime.CompilerServices.CompilerGeneratedAttribute>()
                 .ShouldBeNull($"{type.Name}: ToString друкує суми");
-        typeof(PayrollReport).GetProperty(nameof(PayrollReport.Figures))!.GetCustomAttribute<SensitiveAttribute>().ShouldNotBeNull();
+        // Висновок і аналіз пишуть про суми словами: у загальний журнал змін — лише замасковані.
+        foreach (var name in new[] { nameof(PayrollReport.Figures), nameof(PayrollReport.Analysis), nameof(PayrollReport.Summary) })
+            typeof(PayrollReport).GetProperty(name)!.GetCustomAttribute<SensitiveAttribute>().ShouldNotBeNull(name);
 
         // Внутрішній рядок статистики (SQL → клітинка): суми не друкуються.
         var statsRow = Compensation.GetType("Hrm.Modules.Compensation.Application.CompensationQueries+StatsRow", throwOnError: true)!;

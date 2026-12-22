@@ -100,7 +100,143 @@ public class PayrollControlTests
         drivers.Where(d => d.Suppressed).ShouldAllBe(d => d.Amount == null);
     }
 
-    /// <summary>Випадкові дерева: у жодній таблиці й жодному рядку не лишається рівно однієї прихованої клітинки з людьми, а мала видима клітинка неможлива.</summary>
+    [Fact]
+    public void Lines_of_a_moved_department_stay_in_their_enterprise()
+    {
+        // D1 нині в E2, а рядок завантажено, коли був в E1.
+        var root2 = Guid.NewGuid();
+        var tree = PayrollCalculator.Build(
+            [Accrual(D1, P1, "salary", 100_000, 8), Accrual(D2, P1, "salary", 70_000, 7), Accrual(root2, P1, "salary", 5_000_000, 50, E2)], [],
+            [new PayrollDepartment(D2, E1, null), new PayrollDepartment(root2, E2, null), new PayrollDepartment(D1, E2, root2)],
+            new Dictionary<Guid, string?> { [E1] = null, [E2] = null }, false, false, 5);
+        tree.Cell(PayrollNodes.Enterprise(E1))!.Fact.ShouldBe(170_000);
+        tree.Rows(PayrollNodes.Enterprise(E1)).Select(r => r.Key).ShouldBe([PayrollNodes.Department(D2), PayrollNodes.Moved(E1)], ignoreOrder: true);
+        tree.Cell(PayrollNodes.Moved(E1))!.Fact.ShouldBe(100_000);
+        tree.Cell(PayrollNodes.Enterprise(E2))!.Fact.ShouldBe(5_000_000);
+        tree.Rows(PayrollNodes.Enterprise(E2)).Select(r => r.Key).ShouldBe([PayrollNodes.Department(root2)]);
+    }
+
+    [Fact]
+    public void Two_hidden_singles_do_not_leave_their_common_sum()
+    {
+        var tree = Tree([Accrual(D1, P1, "salary", 60_000, 1), Accrual(D2, P1, "salary", 70_000, 1), Accrual(D3, P1, "salary", 200_000, 10)]);
+        tree.Rows(PayrollNodes.Department(Root)).ShouldAllBe(r => r.Suppressed);
+        tree.Cell(PayrollNodes.Company)!.Fact.ShouldBe(330_000);
+        // Те саме серед чинників: одна премія й одне «інше».
+        var drivers = Tree([Accrual(D1, P1, "salary", 200_000, 10), Accrual(D1, P1, "bonus", 50_000, 1), Accrual(D1, P1, "other", 7_000, 1)], snapshot: false)
+            .Cell(PayrollNodes.Department(D1))!.Drivers;
+        drivers.Where(d => d.Suppressed).Select(d => d.Code).ShouldContain(PayrollDrivers.SalaryLevel);
+    }
+
+    [Fact]
+    public void A_budget_without_recipients_has_the_size_of_its_planned_rates()
+    {
+        var tree = Tree([Budget(D1, P1, "salary", 90_000, 1), Budget(D2, P2, "salary", 200_000, 10), Budget(D3, P2, "salary", 300_000, 12), Budget(D3, P2, "bonus", 1_000)]);
+        tree.Cell(PayrollNodes.Department(D1))!.Suppressed.ShouldBeTrue();
+        tree.Cell(PayrollNodes.Position(E1, P1))!.Suppressed.ShouldBeTrue();
+        tree.Cell(PayrollNodes.Department(D3))!.Budget.ShouldBe(301_000);
+        // Без ставок розмір групи невідомий: ховається.
+        Tree([Budget(D1, null, "bonus", 90_000)]).Cell(PayrollNodes.Department(D1))!.Suppressed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_position_of_one_department_does_not_reveal_the_rest_of_that_department()
+    {
+        var tree = Tree([Accrual(D1, P1, "salary", 100_000, 8), Accrual(D1, P2, "salary", 30_000, 1), Accrual(D2, Guid.NewGuid(), "salary", 400_000, 20)]);
+        var department = tree.Cell(PayrollNodes.Department(D1))!;
+        var position = tree.Cell(PayrollNodes.Position(E1, P1))!;
+        (department.Suppressed || position.Suppressed).ShouldBeTrue();
+        tree.Cells.Keys.ShouldNotContain(k => k.StartsWith("cross:"));
+    }
+
+    [Fact]
+    public void People_of_a_line_without_a_position_are_not_counted_twice()
+    {
+        var tree = Tree([Accrual(D1, P1, "salary", 90_000, 3), Accrual(D1, null, "bonus", 10_000, 3), Accrual(D2, P1, "salary", 90_000, 9)]);
+        tree.Cell(PayrollNodes.Department(D1))!.Suppressed.ShouldBeTrue();
+        tree.Cell(PayrollNodes.Department(Root))!.People.ShouldBe(12);
+    }
+
+    [Fact]
+    public void A_hidden_long_absence_hides_the_rates_that_show_it()
+    {
+        var cell = Tree([Budget(D1, P1, "salary", 160_000, 8), Accrual(D1, P1, "salary", 140_000, 7)], [.. Staff(D1, P1, 8, 20_000, longAbsent: 1)]).Cell(PayrollNodes.Department(D1))!;
+        cell.Suppressed.ShouldBeFalse();
+        cell.LongAbsent.ShouldBeNull();
+        cell.FactFte.ShouldBeNull();
+        cell.VacantRate.ShouldBeNull();
+    }
+
+    /// <summary>
+    /// Уся видима картина (підрозділи, посади, підсумки) — лінійні рівняння над перетинами «підрозділ × посада». Сума малої групи (вузла чи перетину) не
+    /// повинна бути їхньою лінійною комбінацією.
+    /// </summary>
+    [Fact]
+    public void No_small_group_is_a_linear_combination_of_what_is_shown()
+    {
+        var random = new Random(20170616);
+        var leaks = new List<string>();
+        for (var round = 0; round < 400; round++)
+        {
+            var departments = Enumerable.Range(0, random.Next(2, 7)).Select(_ => Guid.NewGuid()).ToList();
+            var tree = departments.Select((d, i) => new PayrollDepartment(d, E1, i == 0 || random.Next(3) == 0 ? null : departments[random.Next(i)])).ToList();
+            var positions = Enumerable.Range(0, random.Next(1, 6)).Select(_ => Guid.NewGuid()).ToList();
+            var facts = (from d in departments from p in positions where random.Next(5) < 2 select Accrual(d, p, "salary", random.Next(1, 90) * 1000, random.Next(1, 14))).ToList();
+            if (facts.Count == 0) continue;
+            var result = PayrollCalculator.Build(facts, [], tree, new Dictionary<Guid, string?> { [E1] = null }, false, false, 5);
+            var parent = tree.ToDictionary(d => d.Id, d => d.ParentId);
+            bool Within(Guid d, Guid top) { for (Guid? x = d; x is { } id; x = parent[id]) if (id == top) return true; return false; }
+            double[] Vector(string key) => [.. facts.Select(f => key.Split(':') switch
+            {
+                ["department", var id] => Within(f.DepartmentId, Guid.Parse(id)),
+                ["own", var id] => f.DepartmentId == Guid.Parse(id),
+                ["position", _, var id] => f.PositionId == Guid.Parse(id),
+                _ => true
+            } ? 1d : 0d)];
+            var basis = new List<(int Pivot, double[] Row)>();
+            double[] Reduce(double[] v)
+            {
+                v = [.. v];
+                foreach (var (pivot, row) in basis)
+                    if (Math.Abs(v[pivot]) > 1e-9) { var k = v[pivot] / row[pivot]; for (var i = 0; i < v.Length; i++) v[i] -= k * row[i]; }
+                return v;
+            }
+            foreach (var cell in result.Cells.Values.Where(c => !c.Suppressed))
+            {
+                var v = Reduce(Vector(cell.Key));
+                var pivot = Array.FindIndex(v, x => Math.Abs(x) > 1e-9);
+                if (pivot >= 0) basis.Add((pivot, v));
+            }
+            foreach (var key in result.Cells.Keys)
+            {
+                var v = Vector(key);
+                if (facts.Where((_, i) => v[i] > 0).Sum(f => f.People) < 5 && Reduce(v).All(x => Math.Abs(x) < 1e-9)) leaks.Add($"{round}: {key}");
+            }
+            for (var i = 0; i < facts.Count; i++)
+                if (facts[i].People < 5 && Reduce([.. facts.Select((_, n) => n == i ? 1d : 0d)]).All(x => Math.Abs(x) < 1e-9)) leaks.Add($"{round}: cross {i}");
+        }
+        leaks.ShouldBeEmpty();
+    }
+
+    /// <summary>Велике підприємство рахується за частку секунди, а приховане не з'їдає всю картину.</summary>
+    [Fact]
+    public void A_large_enterprise_is_counted_fast_and_stays_readable()
+    {
+        var random = new Random(7);
+        var departments = Enumerable.Range(0, 400).Select(_ => Guid.NewGuid()).ToList();
+        var tree = departments.Select((d, i) => new PayrollDepartment(d, E1, i == 0 ? null : departments[(i - 1) / 8])).ToList();
+        var positions = Enumerable.Range(0, 200).Select(_ => Guid.NewGuid()).ToList();
+        var facts = departments.SelectMany(d => Enumerable.Range(0, 6).Select(_ => positions[random.Next(200)]).Distinct()
+            .SelectMany(p => { var n = random.Next(1, 16); return new[] { Accrual(d, p, "salary", 20_000 * n, n), Accrual(d, p, "bonus", 1_000 * n, Math.Max(1, n / 2)) }; })).ToList();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var result = PayrollCalculator.Build(facts, [], tree, new Dictionary<Guid, string?> { [E1] = null }, false, false, 5);
+        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        var share = (double)result.Cells.Values.Count(c => c.Suppressed) / result.Cells.Count;
+        TestContext.Current.TestOutputHelper?.WriteLine($"{watch.ElapsedMilliseconds} мс, приховано {share:P0}");
+        share.ShouldBeLessThan(0.3);
+    }
+
+    /// <summary>Випадкові дерева: у жодній таблиці й жодному рядку приховане разом не менше порога (або прихований і підсумок), а мала видима клітинка неможлива.</summary>
     [Fact]
     public void No_table_or_row_lets_a_single_hidden_cell_be_computed()
     {
@@ -128,7 +264,11 @@ public class PayrollControlTests
                     if (counts[c] is > 0 and < 5) hidden[key][c].ShouldBeTrue();
             foreach (var t in tables)
                 for (var c = 0; c < 5; c++)
-                    t.Rows.Append(t.Total).Where(k => people[k][c] > 0).Count(k => hidden[k][c]).ShouldNotBe(1);
+                {
+                    var unknown = t.Rows.Append(t.Total).Where(k => people[k][c] > 0 && hidden[k][c]).ToList();
+                    unknown.Count.ShouldNotBe(1);
+                    if (unknown.Count > 0 && !hidden[t.Total][c]) unknown.Sum(k => people[k][c]).ShouldBeGreaterThanOrEqualTo(5);
+                }
             foreach (var (key, counts) in people)
             {
                 if (hidden[key][3]) hidden[key].ShouldAllBe(x => x);

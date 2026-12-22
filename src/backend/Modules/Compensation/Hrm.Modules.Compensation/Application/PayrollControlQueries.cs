@@ -61,9 +61,10 @@ internal sealed record PayrollView(
             "enterprise" => Enterprises.GetValueOrDefault(id!.Value)?.Name ?? "—",
             "department" => Departments.GetValueOrDefault(id!.Value)?.Name ?? "—",
             "own" => "Без дочірніх підрозділів",
+            "moved" => "Підрозділи, що перейшли в інше підприємство",
             _ => id is { } position ? Positions.GetValueOrDefault(position) ?? "—" : "Без посади"
         };
-        return new PayrollRowDto(c.Key, kind, id, label, kind != "own" && kind != "position" && Tree.Children.ContainsKey(c.Key), c.Suppressed, c.Budget, c.Fact, c.Deviation,
+        return new PayrollRowDto(c.Key, kind, id, label, kind is not ("own" or "position" or "moved") && Tree.Children.ContainsKey(c.Key), c.Suppressed, c.Budget, c.Fact, c.Deviation,
             c.DeviationPercent, c.PlannedRate, c.FactFte, c.VacantRate, c.People, c.Raises, c.RaisesAmount, c.RateChanges, c.LongAbsent,
             c.Drivers.Select(d => new PayrollDriverDto(d.Code, d.Amount, d.Suppressed)).ToList());
     }
@@ -102,12 +103,23 @@ internal sealed class PayrollReader(CompensationDbContext db, IMetricFacts org, 
         IReadOnlySet<Guid> Having(string kind) => facts.Where(f => f.Kind == kind).Select(f => f.EnterpriseId).ToHashSet();
     }
 
-    /// <summary>Відбиток даних місяця підприємства: набір завантажень, з яких лишилися рядки.</summary>
+    /// <summary>
+    /// Відбиток даних місяця підприємства: набір завантажень, зведення знімків окладів місяця й попереднього та поріг малих груп. Час побудови знімка не
+    /// береться: він щоночі новий і без змін. Викликати до <see cref="Load"/>: тоді паралельне завантаження робить звіт застарілим, а не «свіжим зі старими цифрами».
+    /// </summary>
     public async Task<IReadOnlyDictionary<(DateOnly Month, Guid EnterpriseId), string>> Stamps(IReadOnlyCollection<DateOnly> months, CancellationToken ct)
     {
         var rows = await db.PayrollLines.AsNoTracking().Where(l => months.Contains(l.Month)).Select(l => new { l.Month, l.EnterpriseId, l.Kind, l.ImportId }).Distinct().ToListAsync(ct);
+        var span = months.SelectMany(m => new[] { m, m.AddMonths(-1) }).Distinct().ToList();
+        var staff = (await db.SalaryMonths.AsNoTracking().Where(s => span.Contains(s.Month)).GroupBy(s => new { s.Month, s.EnterpriseId })
+            .Select(g => new
+            {
+                g.Key.Month, g.Key.EnterpriseId, Count = g.Count(), Fte = g.Sum(s => s.Fte), Pay = g.Sum(s => (s.SalaryFullRate ?? 0) * s.Fte), Absent = g.Count(s => s.LongAbsent)
+            }).ToListAsync(ct)).ToDictionary(s => (s.Month, s.EnterpriseId), s => FormattableString.Invariant($"{s.Count}:{s.Fte:F4}:{s.Pay:F2}:{s.Absent}"));
+        var min = (await settings.Read(ct)).MinGroup;
         return rows.GroupBy(r => (r.Month, r.EnterpriseId)).ToDictionary(g => g.Key, g => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-            string.Join(',', g.Select(r => $"{r.Kind}:{r.ImportId:N}").Order(StringComparer.Ordinal))))));
+            string.Join(',', g.Select(r => $"{r.Kind}:{r.ImportId:N}").Order(StringComparer.Ordinal))
+            + $"|{staff.GetValueOrDefault(g.Key)}|{staff.GetValueOrDefault((g.Key.Month.AddMonths(-1), g.Key.EnterpriseId))}|{min}"))));
     }
 
     /// <summary>Останній завершений місяць, за який підприємство має і бюджет, і нарахування.</summary>

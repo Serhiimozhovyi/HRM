@@ -63,19 +63,39 @@ internal sealed class PayrollReportBuilder(
                 try
                 {
                     var report = await Build(view, enterprise, stamps[(month.Key, enterprise)], ct);
-                    if (report is null) continue;
-                    built++;
-                    await Analyze(report, null, ct);
+                    if (report is not null) built++;
                 }
-                catch (Exception ex) when (ex is DbUpdateException or AppException)
+                catch (DbUpdateException ex)
                 {
-                    // Чернетку саме змінює C&B, або черга AI відмовила: решта підприємств будується далі, це — наступної ночі або кнопкою.
+                    // Чернетку саме змінює C&B: решта підприємств будується далі, це — наступної ночі або кнопкою.
                     db.ChangeTracker.Clear();
                     log.LogWarning("Звіт ФОП: підприємство {EnterpriseId}, місяць {Month} пропущено ({Error})", enterprise, PayrollMonths.Format(month.Key), ex.GetType().Name);
                 }
             }
         }
+        await AnalyzePending(latest, ct);
         return built;
+    }
+
+    /// <summary>Чернетки останніх місяців без аналізу й без висновку людини, зокрема ті, для яких черга AI минулої ночі відмовила.</summary>
+    private async Task AnalyzePending(IReadOnlyDictionary<Guid, DateOnly> latest, CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        var months = latest.Values.Distinct().ToList();
+        var drafts = await db.PayrollReports.AsNoTracking().Where(r => months.Contains(r.Month) && r.Status == PayrollReportStatuses.Draft
+            && r.AnalysisStatus == PayrollAnalysisStatuses.None && !r.SummaryEdited).Select(r => new { r.Id, r.EnterpriseId, r.Month }).ToListAsync(ct);
+        foreach (var draft in drafts.Where(d => latest.GetValueOrDefault(d.EnterpriseId) == d.Month))
+        {
+            try
+            {
+                if (await db.PayrollReports.FirstOrDefaultAsync(r => r.Id == draft.Id && r.Status == PayrollReportStatuses.Draft, ct) is { } report) await Analyze(report, null, ct);
+            }
+            catch (Exception ex) when (ex is DbUpdateException or AppException)
+            {
+                log.LogWarning("Звіт ФОП {ReportId}: AI-аналіз не поставлено в чергу ({Error})", draft.Id, ex.GetType().Name);
+            }
+            db.ChangeTracker.Clear();
+        }
     }
 
     /// <summary>Нова чернетка або нові цифри наявної. null — даних підприємства немає.</summary>
@@ -152,13 +172,14 @@ internal sealed class PayrollReportService(
         var rights = await GetRights(ct);
         var month = Month(body.Month);
         if (!rights.Review.Allows(body.EnterpriseId)) throw new NotFoundException(CompErrors.EnterpriseNotFound, "Підприємство не знайдено.");
+        var stamps = await reader.Stamps([month], ct);
         var view = await reader.Load(month, ct);
         if (!view.Enterprises.ContainsKey(body.EnterpriseId)) throw new NotFoundException(CompErrors.EnterpriseNotFound, "Підприємство не знайдено.");
         if (!view.Budgeted.Contains(body.EnterpriseId) || !view.Accrued.Contains(body.EnterpriseId))
             throw new AppException(PayrollErrors.ReportNoData, "Для звіту потрібні і бюджет, і нарахування підприємства за цей місяць.", StatusCodes.Status409Conflict);
-        var stamps = await reader.Stamps([month], ct);
         PayrollReport? report;
-        try { report = await builder.Build(view, body.EnterpriseId, stamps[(month, body.EnterpriseId)], ct); }
+        // Перше завантаження саме між відбитком і читанням: порожній відбиток, тобто звіт одразу застарілий.
+        try { report = await builder.Build(view, body.EnterpriseId, stamps.GetValueOrDefault((month, body.EnterpriseId)) ?? "", ct); }
         catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }) { throw Conflict(); }
         return await Dto(report!, rights, ct);
     }
