@@ -5,6 +5,7 @@ export interface LearningEventDto {
   actualDate: (string | null);
   actualDurationHours: (number | string | null);
   attendedCount: (number | string);
+  canRecordFact: boolean;
   cancelReason: (string | null);
   capacity: (number | string);
   courseId: string;

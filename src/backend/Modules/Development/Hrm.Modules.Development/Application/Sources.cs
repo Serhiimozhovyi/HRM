@@ -148,11 +148,13 @@ internal sealed class DevelopmentActionSource(
         var rows = await q.Where(e => e.ResponsibleUserId == userId || (person != null && e.ResponsiblePersonId == person)).ToListAsync(ct);
         if (user.Has(DevelopmentPermissionCodes.EventsManage))
         {
-            var scope = await access.EventsManage(ct);
-            var enterprises = await events.VisibleEnterprises(scope, ct);
-            var ids = enterprises?.ToList() ?? [];
+            var rights = await events.FactRights(ct);
             var mine = rows.Select(r => r.Id).ToHashSet();
-            var others = (await q.Where(e => enterprises == null || (e.EnterpriseId != null && ids.Contains(e.EnterpriseId.Value))).ToListAsync(ct)).Where(e => !mine.Contains(e.Id)).ToList();
+            var others = (await q.ToListAsync(ct)).Where(e => !mine.Contains(e.Id)).ToList();
+            var ids = others.Select(e => e.Id).ToList();
+            var departments = (await db.TrainingParticipants.AsNoTracking().Where(p => ids.Contains(p.EventId)).Select(p => new { p.EventId, p.DepartmentId }).Distinct().ToListAsync(ct))
+                .ToLookup(p => p.EventId, p => p.DepartmentId);
+            others = others.Where(e => rights.AsAdmin(e, departments[e.Id].ToList())).ToList();
             var (users, _) = others.Count == 0 ? ([], []) : await people.Reach(others.Select(e => e.ResponsiblePersonId).Distinct().ToList(), ct);
             rows.AddRange(others.Where(e => !users.ContainsKey(e.ResponsiblePersonId)));
         }

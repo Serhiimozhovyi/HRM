@@ -150,6 +150,9 @@ internal static class DevelopmentEndpoints
         types.MapPut("/events/{id:guid}/fact", (Guid id, LearningEventFactBody body, TrainingFacts f, CancellationToken ct) => f.Record(id, body, ct))
             .WithName("recordTrainingEventFact").RequirePermission(SignedIn)
             .WithDescription("Внести або виправити факт (повна заміна): захід стає проведеним, присутнім записується проходження й закриваються призначення. Виправлення — до кінця місяця, наступного за фактичною датою. Коди: event_not_found, person_not_found (404); forbidden (403); event_closed, fact_locked, concurrency (409); date_in_future, date_too_early, duration_invalid, attended_required, not_participant, person_inactive, too_many_people (422).");
+        types.MapDelete("/events/{id:guid}/fact", (Guid id, uint version, TrainingFacts f, CancellationToken ct) => f.Withdraw(id, version, ct))
+            .WithName("withdrawTrainingEventFact").RequirePermission(SignedIn)
+            .WithDescription("Вилучити помилково внесений факт: захід знову запланований або триває, його проходження вилучаються, закриті ними призначення відкриваються. Коди: event_not_found (404); forbidden (403); no_fact, fact_locked, concurrency (409).");
         types.MapGet("/events/{id:guid}/fact/people", (Guid id, string? q, TrainingFacts f, CancellationToken ct) => f.SearchPeople(id, q, ct))
             .WithName("searchTrainingFactPeople").RequirePermission(SignedIn)
             .WithDescription("Пошук незапланованого учасника за ПІБ (від 3 символів, до 20): відповідальному — підприємство заходу, керівнику й адміністратору — їхня область. Коди — як у GET /fact.");

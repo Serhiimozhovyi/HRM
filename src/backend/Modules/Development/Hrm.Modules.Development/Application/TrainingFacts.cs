@@ -16,7 +16,7 @@ namespace Hrm.Modules.Development.Application;
 /// виправлення тим самим запитом відкочує зайве. Строк виправлення — кінець місяця, наступного за фактичною датою (Q-295).
 /// </summary>
 internal sealed class TrainingFacts(
-    DevelopmentDbContext db, LearningAccess access, LearningPeople people, TrainingEvents events, IEmployeeDirectory directory, IMetricFacts org, IAccessLog accessLog,
+    DevelopmentDbContext db, LearningAccess access, LearningPeople people, TrainingEvents events, ProgramProgress progress, IMetricFacts org, IAccessLog accessLog,
     ISettings settings, TimeProvider time)
 {
     public const string FactDueHours = "development.events.fact-due-hours";
@@ -40,12 +40,11 @@ internal sealed class TrainingFacts(
         var allowed = await Authorize(e, participants, ct);
         if (e.Status == TrainingEventStatuses.Cancelled) throw new AppException("event_closed", "Захід скасовано: факт внести не можна.", 409);
         var today = Kyiv.Today(time);
-        if (e.ActualDate is { } was && !FactRules.Editable(was, today))
-            throw new AppException("fact_locked", $"Факт можна було виправити до {FactRules.EditableUntil(was):dd.MM.yyyy}.", 409);
+        if (!Editable(e)) throw Locked(e);
         Validate(e, b, today);
         db.Entry(e).Property<uint>("xmin").OriginalValue = b.Version;
 
-        var attended = b.Attended.ToHashSet();
+        var attended = (b.Attended ?? []).ToHashSet();
         var known = participants.ToDictionary(p => p.PersonId);
         if (attended.Any(p => !known.ContainsKey(p))) throw new AppException("not_participant", "Серед присутніх є людина, якої немає в заході: додайте її як незаплановану.");
         var extra = (b.Extra ?? []).ToHashSet();
@@ -54,7 +53,7 @@ internal sealed class TrainingFacts(
         var added = await Unplanned(e, extra.Where(p => !known.ContainsKey(p)).ToList(), allowed, now, ct);
         db.TrainingParticipants.AddRange(added);
         attended.UnionWith(added.Select(p => p.PersonId));
-        if (attended.Count == 0) throw new AppException("attended_required", "Позначте хоча б одного присутнього. Якщо захід не відбувся — скасуйте його.");
+        if (attended.Count == 0) throw new AppException("attended_required", "Позначте хоча б одного присутнього. Якщо захід не відбувся — вилучіть факт, якщо його внесено, і скасуйте захід.");
         foreach (var p in participants)
         {
             // Незапланований, якого виправленням прибрали з присутніх, у заході не лишається.
@@ -65,10 +64,30 @@ internal sealed class TrainingFacts(
         var hours = Math.Round(b.ActualDurationHours, 2);
         e.SetFact(b.ActualDate, hours, access.Me, now);
         db.Touch(e);
-        await Completions(e, attended, hours, now, ct);
-        await db.SaveChangesAsync(ct);
+        await Apply(e, e.ActualDate, attended, hours, now, ct);
         await tx.CommitAsync(ct);
         return await Dto(e, db.Entry(e).Property<uint>("xmin").CurrentValue, [.. participants.Where(p => p.Planned || attended.Contains(p.PersonId)), .. added], ct);
+    }
+
+    /// <summary>Факт внесено помилково: захід знову чекає проведення, його проходження вилучаються, закриті ними призначення відкриваються.</summary>
+    public async Task<LearningEventFactDto> Withdraw(Guid id, uint version, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await db.Database.SqlQuery<Guid>($"select id as \"Value\" from develop.training_event where id = {id} for update").AnyAsync(ct) is false) throw NotFound();
+        var e = await db.TrainingEvents.FirstAsync(x => x.Id == id, ct);
+        var participants = await db.TrainingParticipants.Where(p => p.EventId == id).ToListAsync(ct);
+        await Authorize(e, participants, ct);
+        if (e.Status != TrainingEventStatuses.Done) throw new AppException("no_fact", "Факт цього заходу ще не внесено.", 409);
+        if (!Editable(e)) throw Locked(e);
+        db.Entry(e).Property<uint>("xmin").OriginalValue = version;
+        var now = time.GetUtcNow();
+        e.WithdrawFact(now);
+        db.Touch(e);
+        db.TrainingParticipants.RemoveRange(participants.Where(p => !p.Planned));
+        foreach (var p in participants.Where(p => p.Planned)) p.Mark(null);
+        await Apply(e, null, [], 0, now, ct);
+        await tx.CommitAsync(ct);
+        return await Dto(e, db.Entry(e).Property<uint>("xmin").CurrentValue, participants.Where(p => p.Planned).ToList(), ct);
     }
 
     /// <summary>Пошук незапланованого учасника: лише тому, хто може внести факт, і в межах тієї ж області, що й запис.</summary>
@@ -77,9 +96,7 @@ internal sealed class TrainingFacts(
         var e = await db.TrainingEvents.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw NotFound();
         var participants = await db.TrainingParticipants.AsNoTracking().Where(p => p.EventId == id).ToListAsync(ct);
         var allowed = await Authorize(e, participants, ct);
-        if (q is null || q.Trim().Length < 3 || !Editable(e)) return [];
-        var hits = await directory.SearchInDepartments(q.Trim(), allowed?.ToList(), Kyiv.Today(time), 20, ct);
-        return hits.Where(h => h.DepartmentId is not null).Select(h => new LearningEventPersonHitDto(h.PersonId, h.FullName, h.DepartmentName, h.PositionName)).ToList();
+        return Editable(e) ? await people.Search(q, allowed, ct) : [];
     }
 
     /// <summary>
@@ -87,24 +104,15 @@ internal sealed class TrainingFacts(
     /// </summary>
     private async Task<IReadOnlySet<Guid>?> Authorize(TrainingEvent e, IReadOnlyCollection<TrainingParticipant> participants, CancellationToken ct)
     {
-        if (e.ResponsibleUserId == access.Me || (access.Employee is { } person && e.ResponsiblePersonId == person))
+        var rights = await events.FactRights(ct);
+        if (rights.Responsible(e))
             return e.EnterpriseId is { } enterprise ? (await org.ListDepartments(ct)).Where(d => d.EnterpriseId == enterprise).Select(d => d.Id).ToHashSet() : null;
         if (!access.Has(DevelopmentPermissionCodes.EventsRead) && !access.Has(DevelopmentPermissionCodes.EventsManage)) throw NotFound();
         if (!await events.InScope(e, await events.ReadScope(ct), ct)) throw NotFound();
-        if (access.Has(DevelopmentPermissionCodes.EventsManage))
-        {
-            var manage = await access.EventsManage(ct);
-            if (manage.Unrestricted) return null;
-            if (e.EnterpriseId is not null && await events.InScope(e, manage, ct) && participants.All(p => manage.Allows(p.DepartmentId))) return manage.DepartmentIds.ToHashSet();
-        }
-        if (access.Has(DevelopmentPermissionCodes.EventsFact))
-        {
-            var fact = await access.EventsFact(ct);
-            if (fact.Unrestricted) return null;
-            // Захід без людей керівник не «проводить»: інакше він закрив би чужий захід, вписавши лише своїх.
-            if (participants.Any(p => p.Planned) && participants.All(p => fact.Allows(p.DepartmentId))) return fact.DepartmentIds.ToHashSet();
-        }
-        throw new ForbiddenException("Факт цього заходу вносить відповідальний або адміністратор навчання: у ньому є люди поза вашою областю.");
+        var departments = participants.Select(p => p.DepartmentId).Distinct().ToList();
+        if (rights.AsAdmin(e, departments)) return rights.Manage!.Unrestricted ? null : rights.Manage.DepartmentIds.ToHashSet();
+        if (rights.AsManager(e, departments, participants.Count(p => p.Planned))) return rights.Fact!.Unrestricted ? null : rights.Fact.DepartmentIds.ToHashSet();
+        throw new ForbiddenException("Факт цього заходу вносить відповідальний або адміністратор навчання: захід ще не почався або в ньому є люди поза вашою областю.");
     }
 
     private static void Validate(TrainingEvent e, LearningEventFactBody b, DateOnly today)
@@ -115,7 +123,7 @@ internal sealed class TrainingFacts(
         // Виправлення не переносить факт у місяць, який уже закрито; перший факт за давній захід внести можна.
         if (e.ActualDate is { } was && was != b.ActualDate && !FactRules.Editable(b.ActualDate, today))
             throw new AppException("fact_locked", $"Місяць {b.ActualDate:MM.yyyy} уже закрито для виправлень.", 409);
-        if (b.ActualDurationHours <= 0 || b.ActualDurationHours > MaxDurationHours) throw new AppException("duration_invalid", "Тривалість — більше 0 і не більше 999 годин.");
+        if (Math.Round(b.ActualDurationHours, 2) <= 0 || b.ActualDurationHours > MaxDurationHours) throw new AppException("duration_invalid", "Тривалість — більше 0 і не більше 999 годин.");
     }
 
     private async Task<List<TrainingParticipant>> Unplanned(TrainingEvent e, List<Guid> persons, IReadOnlySet<Guid>? allowed, DateTimeOffset now, CancellationToken ct)
@@ -136,61 +144,105 @@ internal sealed class TrainingFacts(
     }
 
     /// <summary>
-    /// Проходження за фактом: зайві власні (людина не була або змінилася дата) вилучаються, їхні призначення знову активні; присутнім без проходження на цю дату
-    /// додається нове. Проходження з іншого джерела на ту саму дату не дублюється. Підтверджене LMS лишається: це окремий доказ.
+    /// Проходження за фактом: зайві власні (людина не була, змінилася дата або факт вилучено) прибираються, їхні призначення знову активні; присутнім без проходження
+    /// на цю дату додається нове. Проходження з іншого джерела на ту саму дату не дублюється. Лишаються підтверджене LMS і те, яке доводить інший захід того
+    /// самого курсу й дня. <paramref name="on"/> null — факту немає.
     /// </summary>
-    private async Task Completions(TrainingEvent e, HashSet<Guid> attended, decimal hours, DateTimeOffset now, CancellationToken ct)
+    private async Task Apply(TrainingEvent e, DateOnly? on, HashSet<Guid> attended, decimal hours, DateTimeOffset now, CancellationToken ct)
     {
-        var on = e.ActualDate!.Value;
         var extRef = e.Id.ToString();
         var course = await db.Courses.AsNoTracking().FirstAsync(c => c.Id == e.CourseId, ct);
         var own = await db.Completions.Where(c => c.CourseId == e.CourseId && c.Source == CompletionSources.Event && c.ExtRef == extRef).ToListAsync(ct);
-        var removed = own.Where(c => c.LmsConfirmedAt is null && (c.CompletedOn != on || !attended.Contains(c.PersonId))).ToList();
+        foreach (var c in own.Where(c => c.Hours != hours && c.CompletedOn == on && attended.Contains(c.PersonId))) c.SetHours(hours);
+        var wrong = own.Where(c => c.LmsConfirmedAt is null && (c.CompletedOn != on || !attended.Contains(c.PersonId))).ToList();
+        var removed = new List<Completion>();
+        if (wrong.Count > 0)
+        {
+            var dates = wrong.Select(c => c.CompletedOn).Distinct().ToList();
+            var wrongPeople = wrong.Select(c => c.PersonId).ToList();
+            var elsewhere = await db.TrainingEvents.AsNoTracking()
+                .Where(x => x.CourseId == e.CourseId && x.Id != e.Id && x.Status == TrainingEventStatuses.Done && x.ActualDate != null && dates.Contains(x.ActualDate.Value))
+                .Join(db.TrainingParticipants.Where(p => p.Attended == true && wrongPeople.Contains(p.PersonId)), x => x.Id, p => p.EventId, (x, p) => new { x.Id, x.ActualDate, x.ActualDurationHours, p.PersonId })
+                .ToListAsync(ct);
+            foreach (var c in wrong)
+            {
+                if (elsewhere.FirstOrDefault(x => x.PersonId == c.PersonId && x.ActualDate == c.CompletedOn) is { } other) c.MoveToEvent(other.Id, other.ActualDurationHours);
+                else removed.Add(c);
+            }
+        }
         db.Completions.RemoveRange(removed);
-        foreach (var c in own.Except(removed).Where(c => c.Hours != hours && c.CompletedOn == on)) c.SetHours(hours);
 
         var touched = attended.Union(removed.Select(c => c.PersonId)).ToList();
         var removedIds = removed.Select(c => c.Id).ToHashSet();
         var valid = (await db.Completions.Where(c => c.CourseId == e.CourseId && touched.Contains(c.PersonId)).ToListAsync(ct)).Where(c => !removedIds.Contains(c.Id)).ToList();
         var have = valid.Where(c => c.CompletedOn == on).Select(c => c.PersonId).ToHashSet();
-        foreach (var person in attended.Where(p => !have.Contains(p)))
-        {
-            var c = Completion.FromEvent(e.Id, e.CourseId, person, on, hours, access.Me, "");
-            db.Completions.Add(c);
-            valid.Add(c);
-        }
+        if (on is { } day)
+            foreach (var person in attended.Where(p => !have.Contains(p)))
+            {
+                var c = Completion.FromEvent(e.Id, e.CourseId, person, day, hours, access.Me, "");
+                db.Completions.Add(c);
+                valid.Add(c);
+            }
 
         var assignments = await db.Assignments.Where(a => a.CourseId == e.CourseId && touched.Contains(a.PersonId)
                                                           && (a.Status == AssignmentStatuses.Assigned || a.Status == AssignmentStatuses.InProgress || a.CompletionId != null)).ToListAsync(ct);
-        var active = assignments.Where(a => a.IsActive).Select(a => a.PersonId).ToHashSet();
-        foreach (var a in assignments.Where(a => a.CompletionId is { } cid && removedIds.Contains(cid)))
-        {
-            a.Reopen(active.Contains(a.PersonId), course.IsLms, now);
-            db.Touch(a);
-        }
         var byPerson = valid.ToLookup(c => c.PersonId);
+        var active = assignments.Where(a => a.IsActive).Select(a => a.PersonId).ToHashSet();
+        foreach (var a in assignments.Where(a => a.CompletionId is { } cid && removedIds.Contains(cid)).OrderByDescending(a => a.AssignedAt))
+        {
+            db.Touch(a);
+            a.Reopen(active.Contains(a.PersonId), course.IsLms, now);
+            if (!a.IsActive) continue;
+            // Чинне проходження з іншого дня чи джерела закриває його знову.
+            if (Closing(a, byPerson[a.PersonId]) is { } c) a.Complete(c.CompletedOn, c.Source, c.Id);
+            else active.Add(a.PersonId);
+        }
         foreach (var a in assignments.Where(a => a.IsActive))
         {
-            var assignedOn = Kyiv.DateOf(a.AssignedAt);
-            // Для знову відкритого призначення годиться будь-яке чинне проходження, для інших — лише цей факт.
-            var closes = byPerson[a.PersonId].Where(c => AssignmentRules.CompletionCloses(assignedOn, c.CompletedOn) && (c.CompletedOn == on || removed.Any(r => r.PersonId == a.PersonId)))
-                .OrderBy(c => c.CompletedOn).FirstOrDefault();
-            if (closes is null) continue;
-            a.Complete(closes.CompletedOn, closes.Source, closes.Id);
+            if (Closing(a, byPerson[a.PersonId].Where(c => c.CompletedOn == on)) is not { } c) continue;
+            a.Complete(c.CompletedOn, c.Source, c.Id);
             db.Touch(a);
         }
+        await db.SaveChangesAsync(ct);
+        await ReopenPrograms(e.CourseId, removed.Select(c => c.PersonId).ToList(), ct);
     }
 
-    private bool Editable(TrainingEvent e) => e.Status != TrainingEventStatuses.Cancelled && (e.ActualDate is not { } on || FactRules.Editable(on, Kyiv.Today(time)));
+    private static Completion? Closing(Assignment a, IEnumerable<Completion> completions) =>
+        completions.Where(c => AssignmentRules.CompletionCloses(Kyiv.DateOf(a.AssignedAt), c.CompletedOn)).MinBy(c => c.CompletedOn);
+
+    /// <summary>Програму міг завершити саме вилучений факт: якщо обов'язкові курси вже не всі пройдено, запис знову активний (крім випадку, коли людину записано ще раз).</summary>
+    private async Task ReopenPrograms(Guid courseId, List<Guid> persons, CancellationToken ct)
+    {
+        if (persons.Count == 0) return;
+        var enrolments = await db.Enrolments.Where(x => persons.Contains(x.PersonId) && x.CourseIds.Contains(courseId) && x.Status != EnrolmentStatuses.Cancelled).ToListAsync(ct);
+        var finished = enrolments.Where(x => x.Status == EnrolmentStatuses.Completed).OrderByDescending(x => x.StartedOn).ToList();
+        if (finished.Count == 0) return;
+        var done = await progress.Done(finished, ct);
+        var active = enrolments.Where(x => x.IsActive).Select(x => (x.ProgramId, x.PersonId)).ToHashSet();
+        foreach (var x in finished.Where(x => !x.AllDone(done[x.Id])))
+        {
+            if (!active.Add((x.ProgramId, x.PersonId))) continue;
+            x.Reopen();
+            db.Touch(x);
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    private bool Editable(TrainingEvent e) =>
+        e.Status != TrainingEventStatuses.Cancelled && (e.ActualDate is not { } on || FactRules.Editable(on, Kyiv.Today(time), e.FactAt is { } at ? Kyiv.DateOf(at) : null));
+
+    private static AppException Locked(TrainingEvent e) => new("fact_locked", $"Факт можна було виправити до {FactRules.EditableUntil(e.ActualDate!.Value):dd.MM.yyyy}.", 409);
 
     private async Task<LearningEventFactDto> Dto(TrainingEvent e, uint version, IReadOnlyList<TrainingParticipant> participants, CancellationToken ct)
     {
         var ids = participants.Select(p => p.PersonId).ToList();
         var cards = await people.Cards(ids, ct);
+        // Підрозділ — знімок на час запису, той самий, за яким перевіряється область: куди людину перевели потім, форма не показує.
+        var departments = (await org.ListDepartments(ct)).ToDictionary(d => d.Id, d => d.Name);
         var items = participants.Select(p =>
             {
                 cards.TryGetValue(p.PersonId, out var card);
-                return new LearningEventFactPersonDto(p.PersonId, card?.FullName ?? "—", card?.DepartmentName, card?.PositionName, p.Planned, p.Attended);
+                return new LearningEventFactPersonDto(p.PersonId, card?.FullName ?? "—", departments.GetValueOrDefault(p.DepartmentId), card?.PositionName, p.Planned, p.Attended);
             })
             .OrderBy(p => p.FullName, StringComparer.CurrentCulture).ThenBy(p => p.PersonId).ToList();
         if (ids.Count > 0) await accessLog.RecordMany("training_participant", ids, AccessActions.View, $"event={e.Id};count={ids.Count};fact", ct);
@@ -201,7 +253,7 @@ internal sealed class TrainingFacts(
 }
 
 /// <summary><c>Attended</c> — присутні з наявних учасників; <c>Extra</c> — незаплановані, яких додають зараз. Повна заміна: кого немає в списках, той не був. <c>Version</c> — з GET.</summary>
-public sealed record LearningEventFactBody(DateOnly ActualDate, decimal ActualDurationHours, IReadOnlyList<Guid> Attended, IReadOnlyList<Guid>? Extra, uint Version);
+public sealed record LearningEventFactBody(DateOnly ActualDate, decimal ActualDurationHours, IReadOnlyList<Guid>? Attended, IReadOnlyList<Guid>? Extra, uint Version);
 
 public sealed record LearningEventFactPersonDto(Guid PersonId, string FullName, string? DepartmentName, string? PositionName, bool Planned, bool? Attended);
 

@@ -641,6 +641,8 @@ export type { GetTrainingEventFact$Params as GetTrainingEventFact$Params } from 
 export { getTrainingEventFact as getTrainingEventFact } from './fn/development/get-training-event-fact';
 export type { RecordTrainingEventFact$Params as RecordTrainingEventFact$Params } from './fn/development/record-training-event-fact';
 export { recordTrainingEventFact as recordTrainingEventFact } from './fn/development/record-training-event-fact';
+export type { WithdrawTrainingEventFact$Params as WithdrawTrainingEventFact$Params } from './fn/development/withdraw-training-event-fact';
+export { withdrawTrainingEventFact as withdrawTrainingEventFact } from './fn/development/withdraw-training-event-fact';
 export type { SearchTrainingFactPeople$Params as SearchTrainingFactPeople$Params } from './fn/development/search-training-fact-people';
 export { searchTrainingFactPeople as searchTrainingFactPeople } from './fn/development/search-training-fact-people';
 export type { ListBriefings$Params as ListBriefings$Params } from './fn/development/list-briefings';

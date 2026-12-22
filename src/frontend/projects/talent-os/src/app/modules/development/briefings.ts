@@ -18,6 +18,8 @@ import { kyivDay } from './kyiv-time';
     </ui-page-header>
     @if (off()) {
       <ui-empty-state icon="graduation" [title]="'development.briefings.title' | transloco" [description]="'development.events.off' | transloco" data-test="br-off" />
+    } @else if (failed()) {
+      <ui-empty-state icon="graduation" [title]="'development.fact.failedTitle' | transloco" [description]="'development.fact.failedText' | transloco" data-test="br-failed" />
     } @else if (loaded() && items().length === 0) {
       <ui-empty-state icon="graduation" [title]="'development.briefings.emptyTitle' | transloco" [description]="'development.briefings.emptyText' | transloco" data-test="br-empty" />
     } @else if (items().length) {
@@ -90,6 +92,7 @@ import { kyivDay } from './kyiv-time';
             @for (p of candidates(); track p.personId) {
               <label><input type="checkbox" [checked]="picked().has(p.personId)" (change)="toggle(p)" data-test="br-f-person" /> {{ p.fullName }} · {{ p.positionName ?? '—' }}</label>
             } @empty { <span class="muted">{{ (f.departmentId ? 'development.briefings.noPeople' : 'development.briefings.chooseDepartment') | transloco }}</span> }
+            @if (candidates().length >= 200) { <span class="muted">{{ 'development.briefings.tooMany' | transloco }}</span> }
           </fieldset>
           <ui-form-field [label]="'development.briefings.addOther' | transloco" [hint]="'development.events.searchHint' | transloco" #fs>
             <input [id]="fs.controlId" type="search" [value]="query()" (input)="search($any($event.target).value)" data-test="br-f-search" />
@@ -125,6 +128,7 @@ export class BriefingsPage {
   protected readonly cursor = signal<string | null>(null);
   protected readonly loaded = signal(false);
   protected readonly off = signal(false);
+  protected readonly failed = signal(false);
   protected readonly people = signal<{ topic: string; list: LearningBriefingPeopleDto } | null>(null);
   protected readonly options = signal<LearningBriefingOptionsDto | null>(null);
   protected readonly form = signal<{ departmentId: string; courseId: string; topic: string; heldOn: string; hours: number; outside: number } | null>(null);
@@ -148,8 +152,8 @@ export class BriefingsPage {
 
   protected load(more = false): void {
     this.api.listBriefings({ cursor: more ? (this.cursor() ?? undefined) : undefined }).subscribe({
-      next: (p) => { this.items.set(more ? [...this.items(), ...p.items] : p.items); this.cursor.set(p.nextCursor); this.loaded.set(true); },
-      error: (e: unknown) => { this.loaded.set(true); if (e instanceof HttpErrorResponse && e.status === 404) this.off.set(true); },
+      next: (p) => { this.items.set(more ? [...this.items(), ...p.items] : p.items); this.cursor.set(p.nextCursor); this.loaded.set(true); this.failed.set(false); },
+      error: (e: unknown) => { this.loaded.set(true); if (e instanceof HttpErrorResponse && e.status === 404) this.off.set(true); else if (!more) this.failed.set(true); },
     });
   }
 

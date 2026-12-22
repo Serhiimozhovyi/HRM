@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { HttpErrorResponse } from '@angular/common/http';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningEventFactDto, LearningEventPersonHitDto } from 'api';
-import { UiButton, UiDateInput, UiEmptyState, UiFormField, UiPageHeader, UiToastService } from 'ui';
+import { UiButton, UiDateInput, UiDialog, UiEmptyState, UiFormField, UiPageHeader, UiToastService } from 'ui';
 import { kyivDate, kyivDay, kyivTime } from './kyiv-time';
 
 /**
@@ -11,7 +11,7 @@ import { kyivDate, kyivDay, kyivTime } from './kyiv-time';
  */
 @Component({
   selector: 'app-event-fact',
-  imports: [TranslocoPipe, UiPageHeader, UiEmptyState, UiButton, UiFormField, UiDateInput],
+  imports: [TranslocoPipe, UiPageHeader, UiEmptyState, UiButton, UiFormField, UiDateInput, UiDialog],
   template: `
     @if (problem(); as p) {
       <ui-empty-state icon="graduation" [title]="('development.fact.' + p + 'Title') | transloco" [description]="('development.fact.' + p + 'Text') | transloco" data-test="fact-problem" />
@@ -68,11 +68,20 @@ import { kyivDate, kyivDay, kyivTime } from './kyiv-time';
             <ul class="hits">@for (h of hits(); track h.personId) { <li><button type="button" (click)="pick(h)" data-test="fact-hit">{{ h.fullName }} · {{ h.departmentName }}</button></li> }</ul>
           }
           <p class="muted">{{ 'development.fact.effect' | transloco }}</p>
+          <div class="row">
           <button uiButton variant="primary" type="submit" [disabled]="busy() || !valid()" data-test="fact-save">
             {{ (d.event.status === 'done' ? 'development.fact.correct' : 'development.fact.save') | transloco }}
           </button>
+          @if (d.event.status === 'done') { <button uiButton variant="ghost" type="button" (click)="withdrawing.set(true)" data-test="fact-withdraw">{{ 'development.fact.withdraw' | transloco }}</button> }
+          </div>
         }
       </form>
+      @if (withdrawing()) {
+        <ui-dialog [title]="'development.fact.withdrawTitle' | transloco" (closed)="withdrawing.set(false)">
+          <p>{{ 'development.fact.withdrawText' | transloco }}</p>
+          <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="withdraw()" data-test="fact-withdraw-confirm">{{ 'development.fact.withdraw' | transloco }}</button>
+        </ui-dialog>
+      }
     }
   `,
   styles: `
@@ -96,13 +105,14 @@ export class EventFact {
   private readonly t = inject(TranslocoService);
 
   protected readonly data = signal<LearningEventFactDto | null>(null);
-  protected readonly problem = signal<'missing' | 'forbidden' | null>(null);
+  protected readonly problem = signal<'missing' | 'forbidden' | 'failed' | null>(null);
   protected readonly on = signal('');
   protected readonly hours = signal(0);
   protected readonly present = signal<ReadonlySet<string>>(new Set());
   protected readonly extra = signal<LearningEventPersonHitDto[]>([]);
   protected readonly query = signal('');
   protected readonly hits = signal<LearningEventPersonHitDto[]>([]);
+  protected readonly withdrawing = signal(false);
   protected readonly busy = signal(false);
   protected readonly valid = computed(() => !!this.on() && this.hours() > 0 && this.present().size + this.extra().length > 0);
   protected readonly today = kyivDay(new Date().toISOString());
@@ -115,9 +125,10 @@ export class EventFact {
       const id = this.id();
       this.data.set(null);
       this.problem.set(null);
+      this.withdrawing.set(false);
       const sub = this.api.getTrainingEventFact({ id }).subscribe({
         next: (d) => this.show(d),
-        error: (e: unknown) => this.problem.set(!(e instanceof HttpErrorResponse) ? null : e.status === 404 ? 'missing' : e.status === 403 ? 'forbidden' : null),
+        error: (e: unknown) => this.problem.set(e instanceof HttpErrorResponse && e.status === 404 ? 'missing' : e instanceof HttpErrorResponse && e.status === 403 ? 'forbidden' : 'failed'),
       });
       cleanup(() => sub.unsubscribe());
     });
@@ -125,13 +136,13 @@ export class EventFact {
 
   protected iso(day: string): string { return `${day.slice(8)}.${day.slice(5, 7)}.${day.slice(0, 4)}`; }
 
-  /** До першого факту — дата й тривалість за планом, присутні всі заплановані: зазвичай лишається зняти відсутніх. */
+  /** До першого факту — дата й тривалість за планом, присутні всі заплановані: зазвичай лишається зняти відсутніх. Захід ще не почався — не позначено нікого. */
   private show(d: LearningEventFactDto): void {
     const planned = kyivDay(d.event.startsAt);
     this.data.set(d);
     this.on.set(d.event.actualDate ?? (planned > this.today ? this.today : planned));
     this.hours.set(Number(d.event.actualDurationHours ?? d.event.durationHours));
-    this.present.set(new Set(d.participants.filter((p) => p.attended ?? d.event.status !== 'done').map((p) => p.personId)));
+    this.present.set(new Set(d.participants.filter((p) => p.attended ?? (d.event.status !== 'done' && new Date(d.event.startsAt) <= new Date())).map((p) => p.personId)));
     this.extra.set([]);
   }
 
@@ -171,7 +182,28 @@ export class EventFact {
         this.show(saved);
         this.toast.success(this.t.translate('development.fact.saved'));
       },
-      error: () => this.busy.set(false),
+      error: (e: unknown) => this.failed(e),
     });
+  }
+
+  protected withdraw(): void {
+    const d = this.data();
+    if (!d || this.busy()) return;
+    this.busy.set(true);
+    this.api.withdrawTrainingEventFact({ id: d.event.id, version: Number(d.event.version) }).subscribe({
+      next: (saved) => {
+        this.busy.set(false);
+        this.withdrawing.set(false);
+        this.show(saved);
+        this.toast.success(this.t.translate('development.fact.withdrawn'));
+      },
+      error: (e: unknown) => { this.withdrawing.set(false); this.failed(e); },
+    });
+  }
+
+  /** 409 — факт тим часом змінив хтось інший: показуємо чинний стан, інакше кожна наступна спроба теж була б застарілою. */
+  private failed(e: unknown): void {
+    this.busy.set(false);
+    if (e instanceof HttpErrorResponse && e.status === 409) this.api.getTrainingEventFact({ id: this.id() }).subscribe({ next: (d) => this.show(d) });
   }
 }

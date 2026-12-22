@@ -12,13 +12,13 @@ const person = (personId: string, attended: boolean | null = null, planned = tru
 const fact = (over: Partial<LearningEventFactDto> = {}, status = 'in_progress'): LearningEventFactDto => ({
   event: { id: 'e1', courseId: 'c1', courseTitle: 'Вигаданий курс', title: null, startsAt: '2026-12-01T07:00:00Z', endsAt: '2026-12-01T11:00:00Z', durationHours: 4, location: null,
     onlineLinkText: null, responsiblePersonId: 'p0', responsibleName: 'Вигаданий Тренер', capacity: 5, participantsCount: 2, freeSeats: 3, status, cancelReason: null, datesLocked: true,
-    manageable: false, actualDate: null, actualDurationHours: null, attendedCount: 0, rescheduleCount: 0, enterpriseId: 'x', enterpriseName: 'Вигадане', version: 7 },
+    manageable: false, actualDate: null, actualDurationHours: null, attendedCount: 0, canRecordFact: true, rescheduleCount: 0, enterpriseId: 'x', enterpriseName: 'Вигадане', version: 7 },
   editable: true, editableUntil: null, participants: [person('p1'), person('p2')], ...over,
 });
 
 describe('ТЗ 8: факт заходу й інструктажі', () => {
   const api = {
-    getTrainingEventFact: vi.fn(), recordTrainingEventFact: vi.fn(), searchTrainingFactPeople: vi.fn(),
+    getTrainingEventFact: vi.fn(), recordTrainingEventFact: vi.fn(), withdrawTrainingEventFact: vi.fn(), searchTrainingFactPeople: vi.fn(),
     listBriefings: vi.fn(), getBriefingOptions: vi.fn(), listBriefingCandidates: vi.fn(), recordBriefing: vi.fn(), deleteBriefing: vi.fn(), listBriefingPeople: vi.fn(),
   };
   beforeEach(async () => {
@@ -52,6 +52,22 @@ describe('ТЗ 8: факт заходу й інструктажі', () => {
     expect(api.recordTrainingEventFact).toHaveBeenCalledWith({ id: 'e1', body: { actualDate: '2026-12-01', actualDurationHours: 4, attended: ['p2'], extra: ['p9'], version: 7 } });
     await stable();
     expect($(el, 'fact-until').textContent).toContain('31.01.2027');
+  });
+
+  it('захід ще не почався — нікого не позначено; вилучення факту — після підтвердження', async () => {
+    const future = fact();
+    future.event = { ...future.event, startsAt: '2099-01-10T07:00:00Z', endsAt: '2099-01-10T11:00:00Z' };
+    api.getTrainingEventFact.mockReturnValue(of(future));
+    const early = await page();
+    expect([...early.el.querySelectorAll<HTMLInputElement>('[data-test="fact-person"]')].some((b) => b.checked)).toBe(false);
+    api.getTrainingEventFact.mockReturnValue(of(fact({ editableUntil: '2027-01-31' }, 'done')));
+    api.withdrawTrainingEventFact.mockReturnValue(of(fact()));
+    const { el, stable } = await page();
+    $(el, 'fact-withdraw').click();
+    await stable();
+    expect(api.withdrawTrainingEventFact).not.toHaveBeenCalled();
+    $(el, 'fact-withdraw-confirm').click();
+    expect(api.withdrawTrainingEventFact).toHaveBeenCalledWith({ id: 'e1', version: 7 });
   });
 
   it('після строку — лише перегляд; без права — пояснення', async () => {

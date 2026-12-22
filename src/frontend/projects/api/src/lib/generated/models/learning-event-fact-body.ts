@@ -4,7 +4,7 @@
 export interface LearningEventFactBody {
   actualDate: string;
   actualDurationHours: (number | string);
-  attended: Array<string>;
+  attended: (Array<string> | null);
   extra: (Array<string> | null);
   version: (number | string);
 }

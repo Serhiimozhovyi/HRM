@@ -13,7 +13,7 @@ const at = (time: string) => kyivIso(today, time);
 const ev = (over: Partial<LearningEventDto> = {}): LearningEventDto => ({
   id: 'e1', courseId: 'c1', courseTitle: 'Вигадана охорона праці', title: 'Група 1', startsAt: at('09:00'), endsAt: at('13:00'), durationHours: 4, location: 'Клас',
   onlineLinkText: null, responsiblePersonId: 'p0', responsibleName: 'Вигаданий Тренер', capacity: 3, participantsCount: 1, freeSeats: 2, status: 'planned',
-  cancelReason: null, datesLocked: true, manageable: true, actualDate: null, actualDurationHours: null, attendedCount: 0,
+  cancelReason: null, datesLocked: true, manageable: true, actualDate: null, actualDurationHours: null, attendedCount: 0, canRecordFact: true,
   rescheduleCount: 0, enterpriseId: 'ent1', enterpriseName: 'Вигадане підприємство', version: 7, ...over,
 });
 

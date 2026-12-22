@@ -222,6 +222,18 @@ public sealed class TrainingEvent : Entity
         return true;
     }
 
+    /// <summary>Факт внесено помилково: захід повертається в «заплановано» або «триває».</summary>
+    public bool WithdrawFact(DateTimeOffset now)
+    {
+        if (Status != TrainingEventStatuses.Done) return false;
+        Status = StartsAt > now ? TrainingEventStatuses.Planned : TrainingEventStatuses.InProgress;
+        ActualDate = null;
+        ActualDurationHours = null;
+        FactByUserId = null;
+        FactAt = null;
+        return true;
+    }
+
     /// <summary>Обліковий запис відповідального з'явився або змінився після створення заходу.</summary>
     public bool SetResponsibleUser(Guid? userId)
     {
@@ -294,7 +306,7 @@ public sealed class TrainingParticipant : Entity
     public static TrainingParticipant Unplanned(Guid eventId, Guid personId, Guid departmentId, Guid enterpriseId, Guid? userId, Guid addedBy, DateTimeOffset at) =>
         new(eventId, personId, departmentId, enterpriseId, userId, addedBy, at) { Planned = false, Attended = true };
 
-    public void Mark(bool attended) => Attended = attended;
+    public void Mark(bool? attended) => Attended = attended;
 }
 
 /// <summary>Правила факту й інструктажів (БВ-16, БВ-18, Q-295) без доступу до даних.</summary>
@@ -306,7 +318,8 @@ public static class FactRules
     /// <summary>Останній день, коли запис із цією датою ще можна виправити: кінець наступного місяця.</summary>
     public static DateOnly EditableUntil(DateOnly on) => new DateOnly(on.Year, on.Month, 1).AddMonths(2).AddDays(-1);
 
-    public static bool Editable(DateOnly on, DateOnly today) => today <= EditableUntil(on);
+    /// <summary><paramref name="recordedOn"/> — день останнього збереження: одрук у факті давнього заходу можна виправити того ж дня.</summary>
+    public static bool Editable(DateOnly on, DateOnly today, DateOnly? recordedOn = null) => today <= EditableUntil(on) || recordedOn == today;
 }
 
 /// <summary>Місцевий інструктаж: поіменно; кількістю — лише люди, яких немає в системі (Q-294).</summary>
@@ -314,7 +327,8 @@ public sealed class Briefing : Entity
 {
     public Guid DepartmentId { get; private set; }
     public Guid? CourseId { get; private set; }
-    public string Topic { get; private set; } = "";
+    /// <summary>Вільний текст: може містити персональні дані, тож у журнал змін не потрапляє.</summary>
+    [Sensitive] public string Topic { get; private set; } = "";
     public DateOnly HeldOn { get; private set; }
     public decimal DurationHours { get; private set; }
     public int ParticipantsCount { get; private set; }

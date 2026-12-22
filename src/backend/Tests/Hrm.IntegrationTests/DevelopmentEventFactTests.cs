@@ -17,13 +17,15 @@ public class DevelopmentEventFactTests(HrmFixture fixture) : DevelopmentHarness(
     private sealed record Setup(Guid Course, Guid Event, ApiClient Trainer, Employee A, Employee B);
 
     /// <summary>Захід сьогодні (час уже минув або ще ні — факт дозволено за датою) з двома учасниками.</summary>
-    private async Task<Setup> Prepare(World w, params Employee[] participants)
+    private Task<Setup> Prepare(World w, params Employee[] participants) => Prepare(w, null, -1, participants);
+
+    private async Task<Setup> Prepare(World w, Guid? known, int inDays, params Employee[] participants)
     {
-        var course = await NewCourse(w.Admin, "Вигаданий факт " + Guid.NewGuid().ToString("N")[..6]);
+        var course = known ?? await NewCourse(w.Admin, "Вигаданий факт " + Guid.NewGuid().ToString("N")[..6]);
         var trainer = await NewEmployee(w);
         var (_, client) = await Account(trainer);
         var people = participants.Length > 0 ? participants : [await NewEmployee(w), await NewEmployee(w)];
-        var day = Today().AddDays(-1);
+        var day = Today().AddDays(inDays);
         var r = await w.Admin.Post(Events, new
         {
             courseId = course, title = (string?)null, startsAt = KyivAt(day, 9, 0), endsAt = KyivAt(day, 13, 0), location = "Клас", onlineLinkText = (string?)null,
@@ -107,6 +109,129 @@ public class DevelopmentEventFactTests(HrmFixture fixture) : DevelopmentHarness(
         });
     }
 
+    private async Task Assign(Setup s, World w, Employee e)
+    {
+        (await w.Admin.Post($"{Api}/assignments", new { courseId = s.Course, personId = e.Person.Id, kind = "mandatory" })).EnsureSuccessStatusCode();
+        await fx.Exec($"update develop.assignment set assigned_at = now() - interval '20 days' where course_id = '{s.Course}' and person_id = '{e.Person.Id}'");
+    }
+
+    [Fact]
+    public async Task Completion_proved_by_another_event_or_taken_by_a_manual_closure_survives_a_correction()
+    {
+        await using var w = await NewWorld();
+        await WithEvents(true, async () =>
+        {
+            var day = Today().AddDays(-1);
+            var a = await NewEmployee(w);
+            var b = await NewEmployee(w);
+            var first = await Prepare(w, a, b);
+            var second = await Prepare(w, first.Course, -1, a, b);
+            await Assign(first, w, a);
+            foreach (var s in new[] { first, second }) (await Send(s.Trainer, s.Event, day, [a.Person.Id, b.Person.Id])).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await Send(first.Trainer, first.Event, day, [b.Person.Id])).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await Completions(first, a, $"ext_ref = '{second.Event}'")).ShouldBe(1, "людина була на другому заході того самого дня");
+            (await Assignment(first, a)).ShouldBe("completed");
+            (await Send(second.Trainer, second.Event, day, [b.Person.Id])).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await Completions(first, a)).ShouldBe(0);
+            (await Assignment(first, a)).ShouldBe("assigned");
+
+            // Адміністратор закрив призначення вручну тією ж датою: далі це ручне проходження.
+            (await Send(first.Trainer, first.Event, day, [a.Person.Id, b.Person.Id])).StatusCode.ShouldBe(HttpStatusCode.OK);
+            await fx.Exec($"update develop.assignment set status = 'assigned', completed_on = null, completion_id = null, completion_source = null where course_id = '{first.Course}' and person_id = '{a.Person.Id}'");
+            var id = await fx.Sql<Guid>($"select id from develop.assignment where course_id = '{first.Course}' and person_id = '{a.Person.Id}'");
+            (await w.Admin.Post($"{Api}/assignments/{id}/complete", new { completedOn = day })).EnsureSuccessStatusCode();
+            (await Send(first.Trainer, first.Event, day, [b.Person.Id])).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await Completions(first, a, "source = 'manual'")).ShouldBe(1);
+            (await Assignment(first, a)).ShouldBe("completed");
+        });
+    }
+
+    [Fact]
+    public async Task Repeated_assignment_replaces_the_one_reopened_by_a_correction()
+    {
+        await using var w = await NewWorld();
+        await WithEvents(true, async () =>
+        {
+            var s = await Prepare(w);
+            var day = Today().AddDays(-1);
+            await Assign(s, w, s.A);
+            (await Send(s.Trainer, s.Event, day, [s.A.Person.Id, s.B.Person.Id])).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await w.Admin.Post($"{Api}/assignments", new { courseId = s.Course, personId = s.A.Person.Id, kind = "mandatory" })).EnsureSuccessStatusCode();
+            var r = await Send(s.Trainer, s.Event, day, [s.B.Person.Id]);
+            r.StatusCode.ShouldBe(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+            (await Assignment(s, s.A)).ShouldBe("assigned");
+            (await Count($"develop.assignment where course_id = '{s.Course}' and person_id = '{s.A.Person.Id}' and status = 'cancelled' and cancel_reason = 'replaced'")).ShouldBe(1);
+        });
+    }
+
+    [Fact]
+    public async Task Lms_confirmation_outlives_the_fact()
+    {
+        await using var w = await NewWorld();
+        await WithEvents(true, async () =>
+        {
+            var source = $"it{Guid.NewGuid():N}"[..10];
+            var lms = ClientOn(WithLms(w, source, adapter: "manual"), w.AdminUser);
+            var ext = $"X{Guid.NewGuid():N}"[..8];
+            var rows = new[] { new LmsWorkbook.CourseRow(ext, "Вигаданий курс LMS") };
+            (await lms.PostFile($"{Api}/lms/import", LmsWorkbook.Build(rows, null), "c.xlsx")).EnsureSuccessStatusCode();
+            var course = await fx.Sql<Guid>($"select id from develop.course where source = 'lms:{source}' and ext_ref = '{ext}'");
+            var a = await NewEmployee(w);
+            var b = await NewEmployee(w);
+            var s = await Prepare(w, course, -1, a, b);
+            var day = Today().AddDays(-1);
+            (await Send(s.Trainer, s.Event, day, [a.Person.Id, b.Person.Id])).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await lms.PostFile($"{Api}/lms/import", LmsWorkbook.Build(rows, [new LmsWorkbook.CompletionRow(ext, a.Person.ExtRef, day.ToString("yyyy-MM-dd"), "90")]), "d.xlsx")).EnsureSuccessStatusCode();
+            (await Send(s.Trainer, s.Event, day, [b.Person.Id])).StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await Completions(s, a, "lms_confirmed_at is not null and score = 90")).ShouldBe(1);
+        });
+    }
+
+    [Fact]
+    public async Task Wrong_fact_can_be_withdrawn_and_a_manager_cannot_close_a_future_event()
+    {
+        await using var w = await NewWorld();
+        await WithEvents(true, async () =>
+        {
+            var s = await Prepare(w, null, 20);
+            await Assign(s, w, s.A);
+            (await w.Manager.Get($"{Events}/{s.Event}/fact")).StatusCode.ShouldBe(HttpStatusCode.Forbidden, "захід ще не почався");
+            (await w.Manager.GetJson($"{Events}/{s.Event}"))["canRecordFact"]!.GetValue<bool>().ShouldBeFalse();
+            var walkIn = await NewEmployee(w);
+            (await Send(s.Trainer, s.Event, Today(), [s.A.Person.Id], [walkIn.Person.Id])).StatusCode.ShouldBe(HttpStatusCode.OK, "відповідальний провів раніше");
+            (await w.Admin.Post($"{Events}/{s.Event}/cancel", new { reason = "x" })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+
+            var version = (await Form(s.Trainer, s.Event))["event"]!["version"]!.GetValue<uint>();
+            (await w.Manager.Delete($"{Events}/{s.Event}/fact?version={version}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await s.Trainer.Delete($"{Events}/{s.Event}/fact?version=1")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            var r = await s.Trainer.Delete($"{Events}/{s.Event}/fact?version={version}");
+            r.StatusCode.ShouldBe(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+            var dto = await s.Trainer.Read<JsonNode>(r);
+            dto["event"]!["status"]!.GetValue<string>().ShouldBe("planned");
+            dto["participants"]!.AsArray().Select(p => p!["attended"]).ShouldAllBe(x => x == null);
+            dto["participants"]!.AsArray().Count.ShouldBe(2);
+            (await Count($"develop.completion where course_id = '{s.Course}'")).ShouldBe(0);
+            (await Assignment(s, s.A)).ShouldBe("assigned");
+            (await w.Admin.Post($"{Events}/{s.Event}/cancel", new { reason = "x" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        });
+    }
+
+    [Fact]
+    public async Task Parallel_facts_leave_one_completion_per_person()
+    {
+        await using var w = await NewWorld();
+        await WithEvents(true, async () =>
+        {
+            var s = await Prepare(w);
+            await s.Trainer.EnsureAntiforgery();
+            var version = (await Form(s.Trainer, s.Event))["event"]!["version"]!.GetValue<uint>();
+            var all = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Send(s.Trainer, s.Event, Today().AddDays(-1), [s.A.Person.Id, s.B.Person.Id], version: version)));
+            all.Count(r => r.StatusCode == HttpStatusCode.OK).ShouldBe(1);
+            all.Count(r => r.StatusCode == HttpStatusCode.Conflict).ShouldBe(3);
+            (await Count($"develop.completion where course_id = '{s.Course}'")).ShouldBe(2);
+        });
+    }
+
     [Fact]
     public async Task Wrong_facts_are_refused()
     {
@@ -135,9 +260,11 @@ public class DevelopmentEventFactTests(HrmFixture fixture) : DevelopmentHarness(
             await Refused(Send(s.Trainer, s.Event, day, [s.A.Person.Id], [foreigner.Id]), HttpStatusCode.NotFound, "person_not_found");
             (await s.Trainer.GetJson($"{Events}/{s.Event}/fact/people?q=Чужинець")).AsArray().ShouldBeEmpty();
 
-            // Закритий місяць: виправити вже не можна.
+            // Закритий місяць: виправити вже не можна (крім дня, коли факт збережено).
             (await Send(s.Trainer, s.Event, day, [s.A.Person.Id])).StatusCode.ShouldBe(HttpStatusCode.OK);
             await fx.Exec($"update develop.training_event set actual_date = '{Today().AddMonths(-3):yyyy-MM-dd}' where id = '{s.Event}'");
+            (await Form(s.Trainer, s.Event))["editable"]!.GetValue<bool>().ShouldBeTrue();
+            await fx.Exec($"update develop.training_event set fact_at = now() - interval '2 days' where id = '{s.Event}'");
             (await Form(s.Trainer, s.Event))["editable"]!.GetValue<bool>().ShouldBeFalse();
             await Refused(Send(s.Trainer, s.Event, day, [s.B.Person.Id]), HttpStatusCode.Conflict, "fact_locked");
         });
@@ -228,6 +355,8 @@ public class DevelopmentEventFactTests(HrmFixture fixture) : DevelopmentHarness(
 
             (await w.Manager.Delete($"{Briefings}/{id}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
             (await Count($"develop.briefing_participant where briefing_id = '{id}'")).ShouldBe(0);
+            (await Count("audit.change_log where changes::text like '%Вигаданий інструктаж%'")).ShouldBe(0, "тема — вільний текст");
+            (await w.Manager.Post(Briefings, new { departmentId = w.Dept.Id, topic = "Т", heldOn = Today(), durationHours = 0.001m, outsideCount = 1 })).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         });
     }
 }

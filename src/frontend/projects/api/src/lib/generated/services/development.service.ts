@@ -290,6 +290,8 @@ import { updateTrainingEvent } from '../fn/development/update-training-event';
 import { UpdateTrainingEvent$Params } from '../fn/development/update-training-event';
 import { updateTrainingType } from '../fn/development/update-training-type';
 import { UpdateTrainingType$Params } from '../fn/development/update-training-type';
+import { withdrawTrainingEventFact } from '../fn/development/withdraw-training-event-fact';
+import { WithdrawTrainingEventFact$Params } from '../fn/development/withdraw-training-event-fact';
 
 @Injectable({ providedIn: 'root' })
 export class DevelopmentService extends BaseService {
@@ -1502,6 +1504,37 @@ export class DevelopmentService extends BaseService {
    */
   recordTrainingEventFact(params: RecordTrainingEventFact$Params, context?: HttpContext): Observable<LearningEventFactDto> {
     const resp = this.recordTrainingEventFact$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningEventFactDto>): LearningEventFactDto => r.body)
+    );
+  }
+
+  /** Path part for operation `withdrawTrainingEventFact()` */
+  static readonly WithdrawTrainingEventFactPath = '/api/v1/development/events/{id}/fact';
+
+  /**
+   * Вилучити помилково внесений факт: захід знову запланований або триває, його проходження вилучаються, закриті ними призначення відкриваються. Коди: event_not_found (404); forbidden (403); no_fact, fact_locked, concurrency (409).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `withdrawTrainingEventFact()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  withdrawTrainingEventFact$Response(params: WithdrawTrainingEventFact$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningEventFactDto>> {
+    const obs = withdrawTrainingEventFact(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Вилучити помилково внесений факт: захід знову запланований або триває, його проходження вилучаються, закриті ними призначення відкриваються. Коди: event_not_found (404); forbidden (403); no_fact, fact_locked, concurrency (409).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `withdrawTrainingEventFact$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  withdrawTrainingEventFact(params: WithdrawTrainingEventFact$Params, context?: HttpContext): Observable<LearningEventFactDto> {
+    const resp = this.withdrawTrainingEventFact$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<LearningEventFactDto>): LearningEventFactDto => r.body)
     );

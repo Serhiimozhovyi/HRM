@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { DevelopmentService, LearningMyEventDto, LearningMyEventPersonDto } from 'api';
 import { UiEmptyState, UiPageHeader, UiStatusBadge } from 'ui';
-import { kyivDate, kyivTime } from './kyiv-time';
+import { kyivDate, kyivDay, kyivTime } from './kyiv-time';
 
 /**
  * Захід, за який відповідає користувач (`/development/my-events/:id`): дата, місце, учасники. Людей без облікового запису HRM не сповіщає —
@@ -19,7 +19,7 @@ import { kyivDate, kyivTime } from './kyiv-time';
     }
     @if (data(); as d) {
       <ui-page-header [title]="d.event.title || d.event.courseTitle" [subtitle]="'development.myEvent.subtitle' | transloco">
-        @if (d.event.status !== 'cancelled') { <a [routerLink]="['/development/events', d.event.id, 'fact']" data-test="my-fact">{{ ('development.fact.' + (d.event.status === 'done' ? 'view' : 'title')) | transloco }}</a> }
+        @if (d.event.canRecordFact && day(d.event.startsAt) <= today) { <a [routerLink]="['/development/events', d.event.id, 'fact']" data-test="my-fact">{{ ('development.fact.' + (d.event.status === 'done' ? 'view' : 'title')) | transloco }}</a> }
       </ui-page-header>
       <dl class="facts">
         <dt>{{ 'development.events.f.course' | transloco }}</dt><dd>{{ d.event.courseTitle }}</dd>
@@ -73,6 +73,8 @@ export class MyTrainingEvent {
   protected readonly missing = signal(false);
   protected readonly date = kyivDate;
   protected readonly time = kyivTime;
+  protected readonly day = kyivDay;
+  protected readonly today = kyivDay(new Date().toISOString());
 
   constructor() {
     // Перехід між заходами (наприклад, зі сповіщення) не створює сторінку заново: дані читаються за адресою.

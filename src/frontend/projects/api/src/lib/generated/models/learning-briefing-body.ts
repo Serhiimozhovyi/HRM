@@ -7,6 +7,6 @@ export interface LearningBriefingBody {
   durationHours: (number | string);
   heldOn: string;
   outsideCount: (number | string);
-  personIds: Array<string>;
+  personIds: (Array<string> | null);
   topic: (string | null);
 }

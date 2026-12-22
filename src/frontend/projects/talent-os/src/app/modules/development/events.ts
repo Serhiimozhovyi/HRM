@@ -291,12 +291,8 @@ export class TrainingEvents {
   protected readonly needCalc = signal<LearningNeedCalcDto | null>(null);
   protected readonly change = signal<EventChange | null>(null);
   protected readonly history = signal<LearningEventRescheduleDto[]>([]);
-  /** «Внести факт» — коли захід уже міг відбутися й усі учасники в області (сервер вимагає того самого). */
-  protected readonly factOpen = computed(() => {
-    const e = this.selected(), f = this.fill();
-    return !!e && !!f && this.canEnroll && e.status !== 'cancelled' && kyivDay(e.startsAt) <= kyivDay(new Date().toISOString()) && Number(f.otherCount) === 0
-      && (e.manageable || (Number(f.participantsCount) > 0 && this.auth.hasPermission(PERMISSIONS.learningEventsFact)));
-  });
+  /** «Внести факт» — тому, кому дозволить сервер, з дня заходу. */
+  protected readonly factOpen = computed(() => { const e = this.selected(); return !!e?.canRecordFact && kyivDay(e.startsAt) <= kyivDay(new Date().toISOString()); });
   private searchId = 0;
 
   constructor() {

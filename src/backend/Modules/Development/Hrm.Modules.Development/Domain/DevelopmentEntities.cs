@@ -573,6 +573,22 @@ public sealed class Completion : Entity
 
     public void SetHours(decimal hours) => Hours = hours;
 
+    /// <summary>Доказ проходження — інший захід того самого курсу й дня, де людина теж була присутня.</summary>
+    public void MoveToEvent(Guid eventId, decimal? hours)
+    {
+        ExtRef = eventId.ToString();
+        Hours = hours ?? Hours;
+    }
+
+    /// <summary>На проходження з факту спирається ручне закриття призначення: далі воно ручне, і виправлення факту його не чіпає.</summary>
+    public void KeepAsManual(Guid by)
+    {
+        if (Source != CompletionSources.Event) return;
+        Source = CompletionSources.Manual;
+        ExtRef = null;
+        RecordedByUserId = by;
+    }
+
     public void ConfirmByLms(DateTimeOffset now, decimal? score, decimal? hours)
     {
         LmsConfirmedAt = now;

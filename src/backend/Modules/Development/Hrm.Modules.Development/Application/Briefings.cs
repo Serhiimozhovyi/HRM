@@ -15,7 +15,7 @@ namespace Hrm.Modules.Development.Application;
 /// люди, яких немає в системі (Q-294). Інструктаж — окремий запис: проходження (<c>completion</c>) він не створює, тож у статистиці рахується один раз.
 /// </summary>
 internal sealed class Briefings(
-    DevelopmentDbContext db, LearningAccess access, LearningPeople people, IEmployeeDirectory directory, IEmploymentFacts facts, IMetricFacts org, IDataScope dataScope,
+    DevelopmentDbContext db, LearningAccess access, LearningPeople people, IEmploymentFacts facts, IMetricFacts org, IDataScope dataScope,
     IAccessLog accessLog, ISettings settings, CursorProtector cursors, TimeProvider time)
 {
     private const int MaxRangeDays = 400;
@@ -63,9 +63,10 @@ internal sealed class Briefings(
         var today = Kyiv.Today(time);
         if (b.HeldOn > today) throw new AppException("date_in_future", "Дата інструктажу не може бути в майбутньому.");
         if (!FactRules.Editable(b.HeldOn, today)) throw new AppException("date_too_early", $"Місяць {b.HeldOn:MM.yyyy} уже закрито: записати можна поточний або попередній місяць.");
-        if (b.DurationHours <= 0 || b.DurationHours > 24) throw new AppException("duration_invalid", "Тривалість — більше 0 і не більше 24 годин.");
+        var hours = Math.Round(b.DurationHours, 2);
+        if (hours <= 0 || hours > 24) throw new AppException("duration_invalid", "Тривалість — більше 0 і не більше 24 годин.");
         if (b.OutsideCount is < 0 or > MaxOutside) throw new AppException("outside_count_invalid", $"Людей, яких немає в системі, — від 0 до {MaxOutside}.");
-        var persons = b.PersonIds.Distinct().ToList();
+        var persons = (b.PersonIds ?? []).Distinct().ToList();
         if (persons.Count + b.OutsideCount == 0) throw new AppException("participants_required", "Позначте учасників інструктажу.");
         var max = await settings.Get(TrainingEvents.ParticipantsMax, TrainingEvents.DefaultParticipantsMax, ct);
         if (persons.Count > max) throw new AppException("too_many_people", $"За раз — не більше {max} учасників: поділіть вибір.");
@@ -76,7 +77,6 @@ internal sealed class Briefings(
         // Подвійне натискання: той самий інструктаж (підрозділ, день, тема, люди) не записується двічі, навіть паралельно.
         var key = $"development.briefing:{b.DepartmentId}:{b.HeldOn:yyyy-MM-dd}";
         await db.Database.ExecuteSqlAsync($"select pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
-        var hours = Math.Round(b.DurationHours, 2);
         var total = persons.Count + b.OutsideCount;
         var same = await db.Briefings.AsNoTracking().Where(x => x.DepartmentId == b.DepartmentId && x.HeldOn == b.HeldOn && x.Topic == topic && x.DurationHours == hours && x.ParticipantsCount == total)
             .Select(x => x.Id).ToListAsync(ct);
@@ -97,6 +97,9 @@ internal sealed class Briefings(
     {
         var b = await Find(id, ct);
         if (!FactRules.Editable(b.HeldOn, Kyiv.Today(time))) throw new AppException("briefing_locked", $"Запис можна було вилучити до {FactRules.EditableUntil(b.HeldOn):dd.MM.yyyy}.", 409);
+        // Рядки учасників зникають каскадом і в журнал змін не пишуться: хто був у вилученому записі, лишається в журналі доступу.
+        var persons = await db.BriefingParticipants.AsNoTracking().Where(p => p.BriefingId == id).Select(p => p.PersonId).ToListAsync(ct);
+        if (persons.Count > 0) await accessLog.RecordMany("training_participant", persons, AccessActions.View, $"briefing={id};count={persons.Count};deleted", ct);
         db.Briefings.Remove(b);
         await db.SaveChangesAsync(ct);
     }
@@ -136,9 +139,7 @@ internal sealed class Briefings(
             var placements = await people.Placements(rows.Select(r => r.PersonId), ct);
             return await Hits(placements.Values.Where(p => p.Active && p.DepartmentId == dep).Select(p => p.PersonId).ToList(), ct);
         }
-        if (q is null || q.Trim().Length < 3) return [];
-        var hits = await directory.SearchInDepartments(q.Trim(), scope.Unrestricted ? null : scope.DepartmentIds.ToList(), Kyiv.Today(time), 20, ct);
-        return hits.Where(h => h.DepartmentId is not null).Select(h => new LearningEventPersonHitDto(h.PersonId, h.FullName, h.DepartmentName, h.PositionName)).ToList();
+        return await people.Search(q, scope.Unrestricted ? null : scope.DepartmentIds.ToHashSet(), ct);
     }
 
     private async Task<List<LearningEventPersonHitDto>> Hits(IReadOnlyCollection<Guid> persons, CancellationToken ct) =>
@@ -168,7 +169,7 @@ internal sealed class Briefings(
 }
 
 /// <summary><c>Topic</c> порожня — назва обраного виду. <c>PersonIds</c> — працівники поіменно; <c>OutsideCount</c> — лише люди, яких немає в системі (Q-294).</summary>
-public sealed record LearningBriefingBody(Guid DepartmentId, Guid? CourseId, string? Topic, DateOnly HeldOn, decimal DurationHours, IReadOnlyList<Guid> PersonIds, int OutsideCount);
+public sealed record LearningBriefingBody(Guid DepartmentId, Guid? CourseId, string? Topic, DateOnly HeldOn, decimal DurationHours, IReadOnlyList<Guid>? PersonIds, int OutsideCount);
 
 /// <summary><c>ParticipantsCount</c> = <c>NamedCount</c> + <c>OutsideCount</c>; <c>Deletable</c> — строк виправлення ще не минув.</summary>
 public sealed record LearningBriefingDto(

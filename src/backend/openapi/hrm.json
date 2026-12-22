@@ -12363,6 +12363,49 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Вилучити помилково внесений факт: захід знову запланований або триває, його проходження вилучаються, закриті ними призначення відкриваються. Коди: event_not_found (404); forbidden (403); no_fact, fact_locked, concurrency (409).",
+        "operationId": "withdrawTrainingEventFact",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "uint32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventFactDto"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/development/events/{id}/fact/people": {
@@ -30829,7 +30872,10 @@
             "format": "double"
           },
           "personIds": {
-            "type": "array",
+            "type": [
+              "null",
+              "array"
+            ],
             "items": {
               "type": "string",
               "format": "uuid"
@@ -31791,7 +31837,8 @@
           "manageable",
           "actualDate",
           "actualDurationHours",
-          "attendedCount"
+          "attendedCount",
+          "canRecordFact"
         ],
         "type": "object",
         "properties": {
@@ -31938,6 +31985,9 @@
               "string"
             ],
             "format": "int32"
+          },
+          "canRecordFact": {
+            "type": "boolean"
           }
         }
       },
@@ -31964,7 +32014,10 @@
             "format": "double"
           },
           "attended": {
-            "type": "array",
+            "type": [
+              "null",
+              "array"
+            ],
             "items": {
               "type": "string",
               "format": "uuid"

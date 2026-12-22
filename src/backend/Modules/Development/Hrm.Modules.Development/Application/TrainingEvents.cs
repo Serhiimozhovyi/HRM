@@ -17,7 +17,7 @@ namespace Hrm.Modules.Development.Application;
 /// вільних місць (Q-293). PR 4: перенесення й скасування з повідомленнями. Поіменні списки — лише в області читача й з записом у журнал доступу. ПІБ у <c>develop</c> не зберігаються.
 /// </summary>
 internal sealed class TrainingEvents(
-    DevelopmentDbContext db, LearningAccess access, LearningPeople people, IEmployeeDirectory directory, IOrgDirectory orgDir, IMetricFacts org, IEmploymentFacts facts, IAccessLog accessLog,
+    DevelopmentDbContext db, LearningAccess access, LearningPeople people, IOrgDirectory orgDir, IMetricFacts org, IEmploymentFacts facts, IAccessLog accessLog,
     ISettings settings, CursorProtector cursors, TrainingEventWorker worker, TimeProvider time, ILogger<TrainingEvents> logger)
 {
     public const string ParticipantsMax = "development.events.participants-max";
@@ -394,9 +394,7 @@ internal sealed class TrainingEvents(
     public async Task<IReadOnlyList<LearningEventPersonHitDto>> SearchPeople(string? q, CancellationToken ct)
     {
         var scope = await EnrollScope(ct) ?? throw new ForbiddenException();
-        if (q is null || q.Trim().Length < 3) return [];
-        var hits = await directory.SearchInDepartments(q.Trim(), scope.Unrestricted ? null : scope.DepartmentIds.ToList(), Kyiv.Today(time), 20, ct);
-        return hits.Where(h => h.DepartmentId is not null).Select(h => new LearningEventPersonHitDto(h.PersonId, h.FullName, h.DepartmentName, h.PositionName)).ToList();
+        return await people.Search(q, scope.Unrestricted ? null : scope.DepartmentIds.ToHashSet(), ct);
     }
 
     // ---- Допоміжне ----
@@ -433,13 +431,22 @@ internal sealed class TrainingEvents(
         return (row.Event, row.Version);
     }
 
+    /// <summary>Права поточного користувача на факт — одні для картки, вхідних дій і самого запису.</summary>
+    internal async Task<TrainingFactRights> FactRights(CancellationToken ct)
+    {
+        var manage = access.Has(DevelopmentPermissionCodes.EventsManage) ? await access.EventsManage(ct) : null;
+        return new TrainingFactRights(access.Me, access.Employee, manage, manage is null ? null : await VisibleEnterprises(manage, ct),
+            access.Has(DevelopmentPermissionCodes.EventsFact) ? await access.EventsFact(ct) : null, time.GetUtcNow());
+    }
+
     internal async Task<List<LearningEventDto>> Dtos(IReadOnlyList<(TrainingEvent Event, uint Version)> events, CancellationToken ct)
     {
         if (events.Count == 0) return [];
         var ids = events.Select(x => x.Event.Id).ToList();
         // Заплановані й фактичні рахуються окремо (БВ-17): незаплановані учасники місць не займають.
-        var counts = await db.TrainingParticipants.AsNoTracking().Where(p => ids.Contains(p.EventId)).GroupBy(p => p.EventId)
-            .Select(g => new { g.Key, Planned = g.Count(p => p.Planned), Attended = g.Count(p => p.Attended == true) }).ToDictionaryAsync(x => x.Key, x => (x.Planned, x.Attended), ct);
+        var groups = (await db.TrainingParticipants.AsNoTracking().Where(p => ids.Contains(p.EventId)).GroupBy(p => new { p.EventId, p.DepartmentId })
+            .Select(g => new { g.Key.EventId, g.Key.DepartmentId, Planned = g.Count(p => p.Planned), Attended = g.Count(p => p.Attended == true) }).ToListAsync(ct)).ToLookup(g => g.EventId);
+        var rights = await FactRights(ct);
         var courseIds = events.Select(x => x.Event.CourseId).Distinct().ToList();
         var titles = await db.Courses.AsNoTracking().Where(c => courseIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Title, ct);
         var cards = await people.Cards(events.Select(x => x.Event.ResponsiblePersonId), ct);
@@ -450,12 +457,13 @@ internal sealed class TrainingEvents(
         return events.Select(x =>
         {
             var e = x.Event;
-            var (n, attended) = counts.GetValueOrDefault(e.Id);
+            var n = groups[e.Id].Sum(g => g.Planned);
             return new LearningEventDto(e.Id, e.CourseId, titles.GetValueOrDefault(e.CourseId, "—"), e.Title, e.StartsAt, e.EndsAt, e.DurationHours, e.Location, e.OnlineLinkText,
                 e.ResponsiblePersonId, cards.TryGetValue(e.ResponsiblePersonId, out var c) ? c.FullName : "—", e.Capacity, n, Math.Max(0, e.Capacity - n), e.Status,
                 e.RescheduleCount, e.EnterpriseId, e.EnterpriseId is { } ent ? enterprises.GetValueOrDefault(ent) : null, x.Version, e.CancelReason,
                 n > 0 || reminded.Contains(e.Id), canManage && (managed is null || (e.EnterpriseId is { } own && managed.Contains(own))),
-                e.ActualDate, e.ActualDurationHours, attended);
+                e.ActualDate, e.ActualDurationHours, groups[e.Id].Sum(g => g.Attended),
+                e.Status != TrainingEventStatuses.Cancelled && rights.Allows(e, groups[e.Id].Select(g => g.DepartmentId).ToList(), n));
         }).ToList();
     }
 
@@ -471,6 +479,23 @@ internal sealed class TrainingEvents(
     }, 409);
 }
 
+/// <summary>
+/// Хто вносить факт (БВ-16): відповідальний; адміністратор навчання й керівник — якщо підрозділи <b>всіх</b> учасників (знімок на час запису) в їхній області.
+/// Керівник — лише коли захід уже почався й у ньому є заплановані: інакше він міг би закрити чужий майбутній захід, вписавши туди свою людину.
+/// </summary>
+internal sealed record TrainingFactRights(Guid Me, Guid? Person, DepartmentScope? Manage, HashSet<Guid>? ManageEnterprises, DepartmentScope? Fact, DateTimeOffset Now)
+{
+    public bool Responsible(TrainingEvent e) => e.ResponsibleUserId == Me || (Person is { } p && e.ResponsiblePersonId == p);
+
+    public bool AsAdmin(TrainingEvent e, IReadOnlyCollection<Guid> departments) =>
+        Manage is { } m && (m.Unrestricted || (e.EnterpriseId is { } own && ManageEnterprises?.Contains(own) == true && departments.All(m.Allows)));
+
+    public bool AsManager(TrainingEvent e, IReadOnlyCollection<Guid> departments, int planned) =>
+        Fact is { } f && e.StartsAt <= Now && planned > 0 && departments.All(f.Allows);
+
+    public bool Allows(TrainingEvent e, IReadOnlyCollection<Guid> departments, int planned) => Responsible(e) || AsAdmin(e, departments) || AsManager(e, departments, planned);
+}
+
 /// <summary>Захід. <c>DurationHours</c> пропущено — з виду навчання, інакше з дат. <c>EnterpriseId</c> обов'язкове, якщо область — не вся компанія. <c>Version</c> — xmin з GET.</summary>
 public sealed record LearningEventBody(
     Guid CourseId, string? Title, DateTimeOffset StartsAt, DateTimeOffset EndsAt, decimal? DurationHours, string? Location, string? OnlineLinkText,
@@ -478,12 +503,13 @@ public sealed record LearningEventBody(
 
 /// <summary><c>Status</c>: planned, in_progress, done, cancelled. <c>FreeSeats</c> = місця − учасники (усі, не лише в області).
 /// <c>ParticipantsCount</c> — заплановані; <c>AttendedCount</c> — присутні за фактом, разом із незапланованими.
+/// <c>CanRecordFact</c> — користувач може внести чи виправити факт (строк перевіряє форма факту).
 /// <c>DatesLocked</c> — дати змінює лише перенесення; <c>Manageable</c> — користувач може змінити, перенести чи скасувати захід.</summary>
 public sealed record LearningEventDto(
     Guid Id, Guid CourseId, string CourseTitle, string? Title, DateTimeOffset StartsAt, DateTimeOffset EndsAt, decimal DurationHours, string? Location,
     string? OnlineLinkText, Guid ResponsiblePersonId, string ResponsibleName, int Capacity, int ParticipantsCount, int FreeSeats, string Status, int RescheduleCount,
     Guid? EnterpriseId, string? EnterpriseName, uint Version, string? CancelReason, bool DatesLocked, bool Manageable,
-    DateOnly? ActualDate, decimal? ActualDurationHours, int AttendedCount);
+    DateOnly? ActualDate, decimal? ActualDurationHours, int AttendedCount, bool CanRecordFact);
 
 /// <summary><c>DurationHours</c> пропущено — як було, а якщо захід став довшим чи коротшим — з нових дат. <c>Version</c> — xmin з GET.</summary>
 public sealed record LearningEventRescheduleBody(DateTimeOffset StartsAt, DateTimeOffset EndsAt, decimal? DurationHours, string? Reason, uint? Version);
