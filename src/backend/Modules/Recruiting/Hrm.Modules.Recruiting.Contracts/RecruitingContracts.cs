@@ -87,6 +87,22 @@ public sealed record InterviewCalendarRequested(Guid InterviewId, string Change,
 [IntegrationEvent("recruiting.interview-reminder")]
 public sealed record InterviewReminder(Guid InterviewId, Guid ApplicationId, int Sequence) : IIntegrationEvent;
 
+/// <summary>Вміст запису співбесіди треба стерти (відкликана згода, строк, рішення рекрутера); доступ уже закрито.</summary>
+[IntegrationEvent("recruiting.interview-recording-erase")]
+public sealed record InterviewRecordingEraseRequested(Guid InterviewId) : IIntegrationEvent;
+
+// ---- Оголошення на сайтах вакансій (БВ-6, ADR-0038) ----
+
+/// <summary>Оголошення чекає на дію сайту: опублікувати або зняти.</summary>
+[IntegrationEvent("recruiting.publication-requested")]
+public sealed record VacancyPublicationRequested(Guid PublicationId) : IIntegrationEvent;
+
+/// <summary>Сайт остаточно не прийняв або зняв оголошення: рекрутеру потрібно втрутитися. <see cref="RequestedBy"/> порожнє — публікувала система;
+/// <see cref="NoticeId"/> — свій на кожен випадок: повторна доставка не дублює повідомлення, а нова невдача дає нове.</summary>
+[IntegrationEvent("recruiting.publication-failed")]
+public sealed record VacancyPublicationFailed(Guid NoticeId, Guid PublicationId, Guid VacancyId, Guid DepartmentId, string VacancyTitle, string Site, Guid? RequestedBy)
+    : IIntegrationEvent;
+
 /// <summary>Дані сповіщень про співбесіду. <see cref="When"/> — дата й час за Києвом текстом; <see cref="UserIds"/> — учасники й організатор.</summary>
 public sealed record InterviewNotice(
     Guid InterviewId, Guid ApplicationId, string CandidateName, string? CandidateEmail, string VacancyTitle, string DepartmentName,
@@ -157,6 +173,23 @@ public interface IRecruitingJobs
 
     /// <summary>Надіслані офери без відповіді після строку → «Строк минув». Повертає кількість.</summary>
     Task<int> ExpireOffers(CancellationToken ct = default);
+}
+
+/// <summary>Джоба <c>recruiting-recordings</c>.</summary>
+public interface IRecordingJobs
+{
+    /// <summary>Стирає записи після строку зберігання й повторює невдалі стирання. Працює незалежно від тоглу. Повертає кількість.</summary>
+    Task<int> EraseExpired(CancellationToken ct = default);
+
+    /// <summary>Забирає записи онлайн-зустрічей, що завершилися за останні три дні, де є згода кандидата. Повертає кількість.</summary>
+    Task<int> FetchFromMeetings(CancellationToken ct = default);
+}
+
+/// <summary>Джоба <c>recruiting-job-boards</c>.</summary>
+public interface IJobBoardJobs
+{
+    /// <summary>Повторює невдалі дії, знімає оголошення закритих вакансій, оновлює статуси. Повертає кількість змінених оголошень.</summary>
+    Task<int> Sync(CancellationToken ct = default);
 }
 
 /// <summary>Коди етапів воронки, на які реагують інші модулі (довідник сідиться міграцією Recruiting).</summary>
@@ -356,6 +389,12 @@ public static class RecruitingFeatureKeys
 
     /// <summary>Календар Outlook для співбесід (ADR-0036): зайнятість учасників, зустріч і посилання.</summary>
     public const string Outlook = "recruiting.outlook";
+
+    /// <summary>Згода кандидата й запис співбесіди (ADR-0037).</summary>
+    public const string InterviewRecording = "recruiting.interview-recording";
+
+    /// <summary>Автоматична публікація вакансій на сайтах (ADR-0038).</summary>
+    public const string JobBoards = "recruiting.job-boards";
 
     /// <summary>Офер кандидату (TDD offer-approval); вимкнено за замовчуванням, Local вмикає LocalSeeder.</summary>
     public const string Offer = "recruiting.offer";

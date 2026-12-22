@@ -18,9 +18,12 @@ public static class RecruitingAiTypes
     public const string Shortlist = "recruiting.shortlist";
     public const string InterviewQuestions = "recruiting.interview-questions";
 
+    public const string InterviewReview = "recruiting.interview-review";
+
     public const string SubjectCandidate = "candidate";
     public const string SubjectVacancy = "vacancy";
     public const string SubjectApplication = "application";
+    public const string SubjectInterview = "interview";
 }
 
 internal static class AiJson

@@ -4592,6 +4592,517 @@
         }
       }
     },
+    "/api/v1/recruiting/interviews/{id}/recording": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Згода кандидата й стан запису без вмісту. Бачать ті, хто керує співбесідою, її учасники й організатор; решта — 404.",
+        "operationId": "getInterviewRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewRecordingDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Файл запису: mp3, m4a, ogg, wav, webm, mp4 до 60 МБ. 409 recording_consent_required — немає згоди кандидата.",
+        "operationId": "uploadInterviewRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewRecordingDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "deleteInterviewRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewRecordingDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/interviews/{id}/recording/content": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Розшифровка й огляд AI; перегляд іде в журнал доступу. Сам файл — GET /files/{id}.",
+        "operationId": "getInterviewRecordingContent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewRecordingContentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/interviews/{id}/recording/consent": {
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Відповідь кандидата: given, refused, withdrawn. Відмова чи відкликання одразу закриває доступ до запису й стирає його.",
+        "operationId": "setRecordingConsent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewRecordingDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/interviews/{id}/recording/fetch": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "fetchInterviewRecording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewRecordingDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/interviews/{id}/recording/transcript": {
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "setInterviewTranscript",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TranscriptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewRecordingDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/interviews/{id}/recording/ai/review": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "startInterviewReview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskStartedDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/job-boards": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "listJobBoards",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobBoardDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/vacancies/{id}/publications/publish": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Поставити оголошення в чергу на підключені сайти. 409 publication_exists — на сайті вже є чинне оголошення цієї вакансії.",
+        "operationId": "publishVacancy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishVacancyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicationDto"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/vacancies/{id}/publications/{publicationId}/retry": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "retryPublication",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "publicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/vacancies/{id}/publications/{publicationId}/close": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "closePublication",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "publicationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/portal/applications/{applicationId}/questionnaire/send": {
       "post": {
         "tags": [
@@ -38556,6 +39067,12 @@
               "null",
               "string"
             ]
+          },
+          "recording": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -38695,6 +39212,151 @@
           }
         }
       },
+      "InterviewRecordingContentDto": {
+        "required": [
+          "transcript",
+          "review"
+        ],
+        "type": "object",
+        "properties": {
+          "transcript": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "review": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterviewReviewResult"
+              }
+            ]
+          }
+        }
+      },
+      "InterviewRecordingDto": {
+        "required": [
+          "interviewId",
+          "consent",
+          "consentOn",
+          "consentMethod",
+          "consentByName",
+          "fileId",
+          "fileName",
+          "fileSize",
+          "fileSource",
+          "hasTranscript",
+          "deleteOn",
+          "erasePending",
+          "eraseReason",
+          "erasedAt",
+          "canManage",
+          "canAdd",
+          "canFetch",
+          "review"
+        ],
+        "type": "object",
+        "properties": {
+          "interviewId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "consent": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "consentOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "consentMethod": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "consentByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fileId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "fileName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fileSize": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "fileSource": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasTranscript": {
+            "type": "boolean"
+          },
+          "deleteOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "erasePending": {
+            "type": "boolean"
+          },
+          "eraseReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "erasedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "canAdd": {
+            "type": "boolean"
+          },
+          "canFetch": {
+            "type": "boolean"
+          },
+          "review": {
+            "$ref": "#/components/schemas/AiTaskStateDto"
+          }
+        }
+      },
       "InterviewRequest": {
         "required": [
           "kind",
@@ -38753,6 +39415,48 @@
           }
         }
       },
+      "InterviewReviewResult": {
+        "required": [
+          "summary",
+          "points"
+        ],
+        "type": "object",
+        "properties": {
+          "summary": {
+            "maxLength": 3000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "points": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewPoint"
+            }
+          },
+          "strengths": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "concerns": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "followUpQuestions": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "InterviewSlotDto": {
         "required": [
           "startsAt",
@@ -38784,6 +39488,25 @@
             "type": "string"
           },
           "value": { }
+        }
+      },
+      "JobBoardDto": {
+        "required": [
+          "code",
+          "name",
+          "connected"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "connected": {
+            "type": "boolean"
+          }
         }
       },
       "JsonElement": { },
@@ -50538,7 +51261,12 @@
           "publishedOn",
           "byId",
           "byName",
-          "createdAt"
+          "createdAt",
+          "siteCode",
+          "status",
+          "error",
+          "syncedAt",
+          "closedAt"
         ],
         "type": "object",
         "properties": {
@@ -50550,7 +51278,10 @@
             "type": "string"
           },
           "url": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "publishedOn": {
             "type": "string",
@@ -50571,6 +51302,35 @@
           },
           "createdAt": {
             "type": "string",
+            "format": "date-time"
+          },
+          "siteCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "syncedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "closedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date-time"
           }
         }
@@ -50713,6 +51473,27 @@
               "string"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "PublishVacancyRequest": {
+        "required": [
+          "sites",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "sites": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "text": {
+            "type": "string"
           }
         }
       },
@@ -51278,6 +52059,29 @@
             ]
           },
           "procedure": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RecordingConsentRequest": {
+        "required": [
+          "consent",
+          "on",
+          "method"
+        ],
+        "type": "object",
+        "properties": {
+          "consent": {
+            "type": "string"
+          },
+          "on": {
+            "type": "string",
+            "format": "date"
+          },
+          "method": {
             "type": [
               "null",
               "string"
@@ -53229,6 +54033,27 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ReviewPoint": {
+        "required": [
+          "requirement",
+          "match"
+        ],
+        "type": "object",
+        "properties": {
+          "requirement": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "match": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "evidence": {
+            "maxLength": 600,
+            "type": "string"
           }
         }
       },
@@ -56926,6 +57751,17 @@
               "string"
             ],
             "format": "double"
+          }
+        }
+      },
+      "TranscriptRequest": {
+        "required": [
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
           }
         }
       },

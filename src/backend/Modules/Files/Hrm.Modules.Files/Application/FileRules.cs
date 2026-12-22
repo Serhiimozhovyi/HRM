@@ -18,7 +18,13 @@ public static class FileRules
         ["odt"] = "application/vnd.oasis.opendocument.text",
         ["jpg"] = "image/jpeg",
         ["jpeg"] = "image/jpeg",
-        ["png"] = "image/png"
+        ["png"] = "image/png",
+        ["mp3"] = "audio/mpeg",
+        ["m4a"] = "audio/mp4",
+        ["ogg"] = "audio/ogg",
+        ["wav"] = "audio/wav",
+        ["webm"] = "video/webm",
+        ["mp4"] = "video/mp4"
     };
 
     private static readonly Dictionary<string, byte[][]> Signatures = new(StringComparer.OrdinalIgnoreCase)
@@ -30,7 +36,12 @@ public static class FileRules
         ["rtf"] = [Encoding.ASCII.GetBytes("{\\rtf")],
         ["jpg"] = [[0xFF, 0xD8, 0xFF]],
         ["jpeg"] = [[0xFF, 0xD8, 0xFF]],
-        ["png"] = [[0x89, 0x50, 0x4E, 0x47]]
+        ["png"] = [[0x89, 0x50, 0x4E, 0x47]],
+        // MP3: тег ID3 або одразу кадр MPEG-1/2 Layer III.
+        ["mp3"] = [Encoding.ASCII.GetBytes("ID3"), [0xFF, 0xFB], [0xFF, 0xFA], [0xFF, 0xF3], [0xFF, 0xF2]],
+        ["ogg"] = [Encoding.ASCII.GetBytes("OggS")],
+        ["wav"] = [Encoding.ASCII.GetBytes("RIFF")],
+        ["webm"] = [[0x1A, 0x45, 0xDF, 0xA3]]
     };
 
     public static string ExtensionOf(string name) =>
@@ -50,6 +61,8 @@ public static class FileRules
     /// <summary>Перші байти мають відповідати розширенню: файл «.pdf» без %PDF відхиляється.</summary>
     public static bool MatchesSignature(string extension, ReadOnlySpan<byte> head)
     {
+        // MP4 і M4A: перші 4 байти — розмір блоку, далі позначка ftyp.
+        if (extension.ToLowerInvariant() is "mp4" or "m4a") return head.Length >= 8 && head[4..8].SequenceEqual("ftyp"u8);
         if (!Signatures.TryGetValue(extension, out var options)) return false;
         foreach (var signature in options)
             if (head.Length >= signature.Length && head[..signature.Length].SequenceEqual(signature)) return true;

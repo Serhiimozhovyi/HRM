@@ -20,6 +20,7 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
     public DbSet<StageTransition> Transitions => Set<StageTransition>();
     public DbSet<Interview> Interviews => Set<Interview>();
     public DbSet<InterviewParticipant> InterviewParticipants => Set<InterviewParticipant>();
+    public DbSet<InterviewRecording> InterviewRecordings => Set<InterviewRecording>();
     public DbSet<Scorecard> Scorecards => Set<Scorecard>();
     public DbSet<ApplicationComment> Comments => Set<ApplicationComment>();
     public DbSet<ManagerDecision> Decisions => Set<ManagerDecision>();
@@ -188,6 +189,21 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.HasIndex(x => new { x.InterviewId, x.UserId }).IsUnique();
             b.HasIndex(x => x.UserId);
         });
+        modelBuilder.Entity<InterviewRecording>(b =>
+        {
+            b.ToTable("interview_recording");
+            b.Property(x => x.Consent).HasMaxLength(16);
+            b.Property(x => x.ConsentMethod).HasMaxLength(16);
+            b.Property(x => x.FileSource).HasMaxLength(16);
+            b.Property(x => x.Transcript).HasMaxLength(InterviewRecording.TranscriptMax);
+            b.Property(x => x.EraseReason).HasMaxLength(16);
+            b.HasOne<Interview>().WithMany().HasForeignKey(x => x.InterviewId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => x.InterviewId).IsUnique();
+            b.HasIndex(x => x.ContentSince).HasFilter("content_since is not null").HasDatabaseName("ix_interview_recording_content");
+            // Вміст є лише за чинної згоди або поки стирається.
+            b.ToTable(t => t.HasCheckConstraint("ck_interview_recording_consent",
+                "consent = 'given' or (file_id is null and transcript is null) or (erase_reason is not null and erased_at is null)"));
+        });
         modelBuilder.Entity<StageTransition>(b =>
         {
             b.ToTable("stage_transition");
@@ -331,8 +347,16 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
             b.ToTable("vacancy_publication");
             b.Property(x => x.Site).HasMaxLength(100);
             b.Property(x => x.Url).HasMaxLength(1000);
+            b.Property(x => x.SiteCode).HasMaxLength(32);
+            b.Property(x => x.Status).HasMaxLength(16).HasDefaultValue(PublicationStatuses.Manual);
+            b.Property(x => x.Text).HasMaxLength(VacancyPublication.TextMax);
+            b.Property(x => x.ExternalId).HasMaxLength(200);
+            b.Property(x => x.Error).HasMaxLength(500);
             b.HasOne<Vacancy>().WithMany().HasForeignKey(x => x.VacancyId);
             b.HasIndex(x => x.VacancyId);
+            // На сайті — одне чинне оголошення вакансії.
+            b.HasIndex(x => new { x.VacancyId, x.SiteCode }).IsUnique().HasFilter("site_code is not null and status <> 'closed'").HasDatabaseName("ux_vacancy_publication_site");
+            b.HasIndex(x => x.NextAttemptAt).HasFilter("status in ('queued', 'closing')").HasDatabaseName("ix_vacancy_publication_due");
         });
     }
 }

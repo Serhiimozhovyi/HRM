@@ -872,7 +872,7 @@ internal static class LocalSeeder
         var hash = AgentTokens.Hash(token!);
         if (await db.AgentClients.AnyAsync(c => c.TokenHash == hash, ct)) return;
         db.AgentClients.Add(new AgentClient(config["Name"] ?? "local-fake-agent", hash, AgentTokens.PrefixOf(token!),
-            ["recruiting.resume-parse", "recruiting.shortlist", "recruiting.interview-questions"], time.GetUtcNow().AddYears(1), null));
+            ["recruiting.resume-parse", "recruiting.shortlist", "recruiting.interview-questions", "recruiting.interview-review"], time.GetUtcNow().AddYears(1), null));
         await db.SaveChangesAsync(ct);
     }
 

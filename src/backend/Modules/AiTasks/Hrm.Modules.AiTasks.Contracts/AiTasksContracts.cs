@@ -123,6 +123,13 @@ public interface IAiTaskResults
     Task<AiTaskView?> Latest(string type, string subjectType, Guid subjectId, CancellationToken ct = default);
 }
 
+/// <summary>Стирання на вимогу модуля-власника (кандидат відкликав згоду), не чекаючи загальної ретенції.</summary>
+public interface IAiTaskEraser
+{
+    /// <summary>Скасовує активні задачі предмета й стирає вхід і результат усіх його задач цього типу; повторний виклик безпечний.</summary>
+    Task Erase(string type, string subjectType, Guid subjectId, CancellationToken ct = default);
+}
+
 [IntegrationEvent("ai.task-created")]
 public sealed record AiTaskCreated(Guid TaskId, string Type) : IIntegrationEvent;
 

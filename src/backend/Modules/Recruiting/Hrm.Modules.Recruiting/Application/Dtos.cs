@@ -42,7 +42,10 @@ public sealed record DecisionDto(Guid Id, string Decision, string? Comment, Guid
 public sealed record VacancySummaryDto(
     Guid Id, string Title, string DepartmentName, string Status, int Openings, int Hired, DateTimeOffset OpenedAt, DateTimeOffset? ClosedAt);
 
-public sealed record PublicationDto(Guid Id, string Site, string Url, DateOnly PublishedOn, Guid? ById, string? ByName, DateTimeOffset CreatedAt);
+/// <summary>Оголошення на сайті. <paramref name="SiteCode"/> порожній — посилання внесли вручну; <paramref name="Url"/> порожнє, доки сайт не відповів.</summary>
+public sealed record PublicationDto(
+    Guid Id, string Site, string? Url, DateOnly PublishedOn, Guid? ById, string? ByName, DateTimeOffset CreatedAt,
+    string? SiteCode, string Status, string? Error, DateTimeOffset? SyncedAt, DateTimeOffset? ClosedAt);
 
 public sealed record VacancyDetailDto(
     VacancySummaryDto Vacancy, int ApplicationsTotal, int ApplicationsActive, IReadOnlyList<PublicationDto> Publications);

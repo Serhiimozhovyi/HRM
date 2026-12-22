@@ -845,6 +845,102 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.ToTable("interview_question_set", "recruit");
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.InterviewRecording", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Consent")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("consent");
+
+                    b.Property<Guid?>("ConsentByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("consent_by_user_id");
+
+                    b.Property<string>("ConsentMethod")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("consent_method");
+
+                    b.Property<DateOnly>("ConsentOn")
+                        .HasColumnType("date")
+                        .HasColumnName("consent_on");
+
+                    b.Property<DateTimeOffset?>("ContentSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("content_since");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("EraseReason")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("erase_reason");
+
+                    b.Property<DateTimeOffset?>("ErasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("erased_at");
+
+                    b.Property<Guid?>("FileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_id");
+
+                    b.Property<string>("FileSource")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("file_source");
+
+                    b.Property<Guid>("InterviewId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("interview_id");
+
+                    b.Property<string>("Transcript")
+                        .HasMaxLength(100000)
+                        .HasColumnType("character varying(100000)")
+                        .HasColumnName("transcript");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_interview_recording");
+
+                    b.HasIndex("ContentSince")
+                        .HasDatabaseName("ix_interview_recording_content")
+                        .HasFilter("content_since is not null");
+
+                    b.HasIndex("InterviewId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_interview_recording_interview_id");
+
+                    b.ToTable("interview_recording", "recruit", t =>
+                        {
+                            t.HasCheckConstraint("ck_interview_recording_consent", "consent = 'given' or (file_id is null and transcript is null) or (erase_reason is not null and erased_at is null)");
+                        });
+                });
+
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.JobApplication", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2076,6 +2172,14 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -2083,6 +2187,20 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.Property<Guid?>("CreatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("error");
+
+                    b.Property<string>("ExternalId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("external_id");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
 
                     b.Property<DateOnly>("PublishedOn")
                         .HasColumnType("date")
@@ -2094,6 +2212,28 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("site");
 
+                    b.Property<string>("SiteCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("site_code");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("manual")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("SyncedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("synced_at");
+
+                    b.Property<string>("Text")
+                        .HasMaxLength(20000)
+                        .HasColumnType("character varying(20000)")
+                        .HasColumnName("text");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -2103,7 +2243,6 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnName("updated_by");
 
                     b.Property<string>("Url")
-                        .IsRequired()
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("url");
@@ -2121,8 +2260,17 @@ namespace Hrm.Modules.Recruiting.Migrations
                     b.HasKey("Id")
                         .HasName("pk_vacancy_publication");
 
+                    b.HasIndex("NextAttemptAt")
+                        .HasDatabaseName("ix_vacancy_publication_due")
+                        .HasFilter("status in ('queued', 'closing')");
+
                     b.HasIndex("VacancyId")
                         .HasDatabaseName("ix_vacancy_publication_vacancy_id");
+
+                    b.HasIndex("VacancyId", "SiteCode")
+                        .IsUnique()
+                        .HasDatabaseName("ux_vacancy_publication_site")
+                        .HasFilter("site_code is not null and status <> 'closed'");
 
                     b.ToTable("vacancy_publication", "recruit");
                 });
@@ -2361,6 +2509,16 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_interview_question_set_vacancy_vacancy_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.InterviewRecording", b =>
+                {
+                    b.HasOne("Hrm.Modules.Recruiting.Domain.Interview", null)
+                        .WithMany()
+                        .HasForeignKey("InterviewId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_interview_recording_interview_interview_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.JobApplication", b =>

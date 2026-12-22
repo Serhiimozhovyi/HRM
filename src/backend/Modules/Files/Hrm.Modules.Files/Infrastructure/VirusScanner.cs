@@ -20,7 +20,7 @@ public sealed class ClamAvOptions
 
 internal sealed class ClamAvScanner(IOptions<ClamAvOptions> options) : IVirusScanner
 {
-    private const long MaxStreamSize = 64L * 1024 * 1024;
+    private const long MaxStreamSize = Hrm.Modules.Files.Contracts.FileScanLimits.MaxBytes;
 
     public async Task<ScanResult> Scan(Stream content, CancellationToken ct)
     {

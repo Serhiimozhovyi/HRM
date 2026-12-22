@@ -23,7 +23,25 @@ public sealed record InterviewDto(
     Guid Id, Guid ApplicationId, string CandidateName, Guid VacancyId, string VacancyTitle, string DepartmentName,
     string Kind, string Format, string? Place, string? Note, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Status, string? CancelReason,
     string? OrganizerName, IReadOnlyList<InterviewPersonDto> Participants, bool NotifyCandidate, bool CanManage,
-    string? CalendarStatus = null);
+    string? CalendarStatus = null, string? Recording = null);
+
+/// <summary>Стан запису для списку: чи є що робити чи слухати. Порожньо — функцію вимкнено або користувачу запис не доступний.</summary>
+public static class InterviewRecordingStates
+{
+    /// <summary>Кандидата ще не питали про згоду.</summary>
+    public const string Unasked = "unasked";
+    public const string Refused = "refused";
+    public const string Consented = "consented";
+    public const string Ready = "ready";
+
+    public static string Of(InterviewRecording? r) => r switch
+    {
+        null => Unasked,
+        { IsOpen: true, HasContent: true } => Ready,
+        { IsOpen: true } => Consented,
+        _ => Refused
+    };
+}
 
 /// <summary>Кого можна запросити: лише ті, хто вже бачить кандидата; <paramref name="Suggested"/> — керівник вакансії й рекрутер заявки.</summary>
 public sealed record InterviewInviteeDto(Guid UserId, string Name, bool Suggested);
@@ -73,7 +91,8 @@ public static class InterviewSlots
     }
 }
 
-internal sealed class InterviewPlanner(RecruitingDbContext db, IAccessDirectory access, IEmploymentFacts employment, ISettings settings, TimeProvider time)
+internal sealed class InterviewPlanner(
+    RecruitingDbContext db, IAccessDirectory access, IEmploymentFacts employment, ISettings settings, IFeatureToggles toggles, ICurrentUser user, TimeProvider time)
 {
     /// <summary>Усі, хто за своєю роллю вже бачить кандидатів цього підрозділу: запрошення не відкриває картку нікому новому.</summary>
     public async Task<IReadOnlyList<InterviewInviteeDto>> People(JobApplication application, CancellationToken ct)
@@ -159,13 +178,20 @@ internal sealed class InterviewPlanner(RecruitingDbContext db, IAccessDirectory 
         var participants = await db.InterviewParticipants.AsNoTracking().Where(p => ids.Contains(p.InterviewId)).ToListAsync(ct);
         var userIds = participants.Select(p => (Guid?)p.UserId).Concat(rows.Select(r => r.OrganizerUserId)).OfType<Guid>().Distinct().ToList();
         var names = (await access.GetUsers(userIds, ct)).ToDictionary(u => u.UserId, u => u.Name);
+        var recordings = await toggles.IsEnabled(RecruitingFeatureKeys.InterviewRecording, ct)
+            ? await db.InterviewRecordings.AsNoTracking().Where(r => ids.Contains(r.InterviewId)).ToDictionaryAsync(r => r.InterviewId, ct) : null;
         return [.. rows.Select(r =>
         {
             var a = applications[r.ApplicationId];
+            var manages = canManage(a.Application);
+            // Те саме коло, що в RecordingAccess: хто керує, організатор, учасники.
+            var hears = recordings is not null && (manages || (user.UserId is { } me
+                && (r.OrganizerUserId == me || participants.Any(p => p.InterviewId == r.Id && p.UserId == me))));
             return new InterviewDto(r.Id, r.ApplicationId, a.FullName, a.Application.VacancyId, a.Title, a.DepartmentName, r.Kind, r.Format, r.Place, r.Note,
                 r.StartsAt, r.EndsAt, r.Status, r.CancelReason, r.OrganizerUserId is { } o ? names.GetValueOrDefault(o) : null,
                 [.. participants.Where(p => p.InterviewId == r.Id).Select(p => new InterviewPersonDto(p.UserId, names.GetValueOrDefault(p.UserId, "—"))).OrderBy(p => p.Name)],
-                r.NotifyCandidate, canManage(a.Application), r.CalendarStatus);
+                r.NotifyCandidate, manages, r.CalendarStatus,
+                hears ? InterviewRecordingStates.Of(recordings!.GetValueOrDefault(r.Id)) : null);
         })];
     }
 
