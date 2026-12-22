@@ -35,6 +35,55 @@ public sealed record VacancyAgeThresholdReached(
     Guid VacancyId, Guid DepartmentId, string VacancyTitle, string DepartmentName, int Days)
     : IIntegrationEvent;
 
+// ---- Офер кандидату (TDD offer-approval): лише id — без сум, умов, коментарів і ПІБ ----
+
+[IntegrationEvent("recruiting.offer-submitted")]
+public sealed record OfferSubmitted(Guid OfferId, Guid ApplicationId, Guid DepartmentId) : IIntegrationEvent;
+
+/// <summary>Погодження завершено: погоджено всіма або повернуто.</summary>
+[IntegrationEvent("recruiting.offer-decided")]
+public sealed record OfferDecided(Guid OfferId, Guid ApplicationId, Guid DepartmentId, bool Approved) : IIntegrationEvent;
+
+[IntegrationEvent("recruiting.offer-cancelled")]
+public sealed record OfferCancelled(Guid OfferId, Guid ApplicationId, Guid DepartmentId) : IIntegrationEvent;
+
+/// <summary>Умови передано кандидату; <see cref="LetterNumber"/> — порядковий номер листа (0 — без листа). Умови лист бере через <see cref="IOfferLetterDirectory"/>, у події їх немає.</summary>
+[IntegrationEvent("recruiting.offer-sent")]
+public sealed record OfferSent(Guid OfferId, Guid ApplicationId, Guid DepartmentId, int LetterNumber) : IIntegrationEvent;
+
+/// <summary>Відповідь кандидата: <see cref="Response"/> — <c>accepted</c>, <c>declined</c> або <c>expired</c> (без відповіді у строк). Причини відмови в події немає.</summary>
+[IntegrationEvent("recruiting.offer-responded")]
+public sealed record OfferResponded(Guid OfferId, Guid ApplicationId, Guid DepartmentId, string Response) : IIntegrationEvent;
+
+/// <summary>Готовий до підстановки лист кандидату з умовами оферу. <see cref="Model"/> містить оклад: лише для шифрованого листа, не для журналів.</summary>
+public sealed record OfferLetter(string Email, IReadOnlyDictionary<string, string> Model)
+{
+    public const string Template = "recruiting.offer.candidate";
+
+    /// <summary>Ключ листа в черзі email; за ним же видно, чи дійшов лист.</summary>
+    public static string Key(Guid offerId, int number) => $"{Template}:{offerId}:{number}";
+}
+
+/// <summary>Єдине місце, де сума окладу виходить з Recruiting (Q-302): сервер підставляє її в лист кандидату.</summary>
+public interface IOfferLetterDirectory
+{
+    /// <summary><c>null</c> — лист уже не потрібен: офер скасовано, є відповідь або в кандидата немає email.</summary>
+    Task<OfferLetter?> Get(Guid offerId, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Дані сповіщень про офер: посада, підрозділ і адресати. Без ПІБ кандидата, суми й коментарів. <see cref="Approvers"/> — ті, хто може вирішити
+/// ще не вирішені кроки; <see cref="Recruiters"/> — хто подав офер і рекрутер заявки; <see cref="Managers"/> — керівники вакансії.
+/// </summary>
+public sealed record OfferNotice(
+    Guid OfferId, Guid ApplicationId, string PositionName, string DepartmentName, string Status,
+    IReadOnlyList<Guid> Approvers, IReadOnlyList<Guid> Recruiters, IReadOnlyList<Guid> Managers);
+
+public interface IOfferNoticeDirectory
+{
+    Task<OfferNotice?> Get(Guid offerId, CancellationToken ct = default);
+}
+
 public sealed record CandidateContact(string FullName, string? Email);
 
 /// <summary>Контакти кандидата для листів: ПІБ і email не передаються в подіях outbox.</summary>
@@ -51,6 +100,9 @@ public interface IRecruitingJobs
 
     /// <summary>Публікує події про вакансії, відкриті довше за пороги Settings (по одній на поріг). Повертає кількість.</summary>
     Task<int> NotifyAgedVacancies(CancellationToken ct = default);
+
+    /// <summary>Надіслані офери без відповіді після строку → «Строк минув». Повертає кількість.</summary>
+    Task<int> ExpireOffers(CancellationToken ct = default);
 }
 
 /// <summary>Коди етапів воронки, на які реагують інші модулі (довідник сідиться міграцією Recruiting).</summary>

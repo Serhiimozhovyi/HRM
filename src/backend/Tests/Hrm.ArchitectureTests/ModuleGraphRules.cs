@@ -23,7 +23,8 @@ public class ModuleGraphRules
         // Notifications → Reports (PR 2 HR-метрик): події reports.alert-* і IMetricAlertDirectory (тексти без ПІБ і сум, дозвіл адресатів).
         ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin", "Development", "Veterans", "Reports"],
         // Recruiting → AiTasks: реалізує IAiTaskType і ставить задачі; → Audit: журнал доступу агента до ПД.
-        ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit"],
+        // → Processes (ADR-0016): кроки погодження оферу (IProcessEngine, IManualApprovals).
+        ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit", "Processes"],
         // Candidate Portal → Recruiting (події, id заявки, контакти), Org (команда «майбутній працівник»), Files (документи),
         // Notifications (лист кандидату), Audit (журнал доступу).
         ["CandidatePortal"] = ["Recruiting", "Org", "Files", "Notifications", "Audit"],
@@ -341,9 +342,10 @@ public class ModuleGraphRules
             .Where(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Length > 0).ToList();
         events.SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
             .Select(a => a.Name).Order().ToList()
-            .ShouldBe(["development.assigned", "development.due-soon", "development.event-cancelled", "development.event-reminder", "development.event-rescheduled",
-                "development.idp-activated", "development.idp-review-due", "development.idp-updated", "development.overdue", "development.plans-purged",
-                "development.program-assigned", "development.purged", "development.request-received", "development.team-digest"]);
+            .ShouldBe(["development.assessment-due", "development.assessment-released", "development.assessment-requested", "development.assessments-purged",
+                "development.assigned", "development.due-soon", "development.event-cancelled", "development.event-reminder", "development.event-rescheduled",
+                "development.idp-activated", "development.idp-review-due", "development.idp-updated", "development.overdue",
+                "development.plans-purged", "development.program-assigned", "development.purged", "development.request-received", "development.team-digest"]);
         var allowed = new HashSet<string> { "Kind", "Week", "Step", "Version" };
         foreach (var e in events)
             e.GetProperties().Where(p => p.PropertyType == typeof(string) && !allowed.Contains(p.Name)).Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty();

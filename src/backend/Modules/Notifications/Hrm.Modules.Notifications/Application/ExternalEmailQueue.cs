@@ -70,6 +70,18 @@ internal sealed class ExternalEmailQueue(NotificationsDbContext db, IFieldProtec
         return added;
     }
 
+    public async Task<string?> Status(string dedupeKey, CancellationToken ct = default)
+    {
+        var status = await db.EmailOutbox.AsNoTracking().Where(e => e.RecipientKind == RecipientKinds.ExternalEmail && e.DedupeKey == dedupeKey)
+            .OrderByDescending(e => e.CreatedAt).Select(e => e.Status).FirstOrDefaultAsync(ct);
+        return status is "pending" or "sending" ? "queued" : status;
+    }
+
+    /// <summary>Прибирає ще не надіслані листи за префіксом ключа (без SaveChanges): джерело відкликало зміст, поки лист чекав у черзі.</summary>
+    public async Task Withdraw(string keyPrefix, CancellationToken ct) =>
+        db.EmailOutbox.RemoveRange(await db.EmailOutbox
+            .Where(e => e.RecipientKind == RecipientKinds.ExternalEmail && e.Status == "pending" && e.DedupeKey.StartsWith(keyPrefix)).ToListAsync(ct));
+
     public async Task<int> Forget(IReadOnlyCollection<string> dedupeKeys, CancellationToken ct = default)
     {
         if (dedupeKeys.Count == 0) return 0;
