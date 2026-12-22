@@ -99,7 +99,7 @@ public static class AccessActions
     /// <summary>Прийняття відповідальності керівника за «умовно рекомендовано» (порт Recruiting, PR 2). 21 символ: <c>action varchar(32)</c>.</summary>
     public const string AcceptResponsibility = "accept_responsibility";
 
-    /// <summary>Дії над процедурою картки кандидата: <c>entity_ids</c> — id процедури, а не картки.</summary>
+    /// <summary>Дії над процедурою картки кандидата: <c>entity_ids</c> — перший id процедури, далі id картки.</summary>
     public static readonly IReadOnlyList<string> OfProcedure = [ViewNotes, Create, Update, Finalize, Amend, Delete];
 }
 

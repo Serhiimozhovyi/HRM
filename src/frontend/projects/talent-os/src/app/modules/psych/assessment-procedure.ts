@@ -1,9 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, input, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { PsychAssessmentCommentDto, PsychAssessmentDto, PsychAssessmentProcedureDto, PsychologyService } from 'api';
-import { concatMap, of } from 'rxjs';
+import { concatMap, of, tap } from 'rxjs';
 import { UiButton, UiDialog, UiFormField, UiStatusBadge, UiToastService } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
@@ -73,10 +73,24 @@ type Panel = 'finalize' | 'reason' | 'amend' | null;
             <label [attr.for]="uid('draft-notes')" class="lbl">{{ 'psych.assessments.card.notes' | transloco }}</label>
             <textarea [id]="uid('draft-notes')" formControlName="notes" data-test="draft-notes"></textarea>
           }
+          @if (conflict()) {
+            <div class="notice warn" role="alert" data-test="conflict"><div class="stack">
+              <p>{{ 'psych.assessments.card.conflict' | transloco }}</p>
+              <p><strong>{{ 'psych.assessments.card.conflictSaved' | transloco }}:</strong> {{ 'psych.assessments.conclusion.' + (p.conclusion ?? 'none') | transloco }}</p>
+              @if (saved(); as s) {
+                @if (s.comment) { <p data-test="conflict-comment">{{ s.comment }}</p> }
+                @if (s.adaptationNotes) { <p>{{ 'psych.assessments.card.notes' | transloco }}: {{ s.adaptationNotes }}</p> }
+              }
+              <div class="row">
+                <button uiButton size="sm" type="button" (click)="takeSaved()" data-test="conflict-take">{{ 'psych.assessments.card.conflictTake' | transloco }}</button>
+                <button uiButton size="sm" type="button" [disabled]="p.isMine && !saved()" (click)="keepMine()" data-test="conflict-keep">{{ 'psych.assessments.card.conflictKeep' | transloco }}</button>
+              </div>
+            </div></div>
+          }
           <p class="ui-mute small">{{ 'psych.assessments.card.draftsTtl' | transloco }}</p>
           <div class="row">
-            <button uiButton type="submit" [disabled]="busy() || auditError()" data-test="save-draft">{{ 'psych.assessments.card.save' | transloco }}</button>
-            <button uiButton variant="primary" type="button" [disabled]="busy() || auditError()" (click)="askFinalize()" data-test="finalize">{{ 'psych.assessments.card.finalize' | transloco }}</button>
+            <button uiButton type="submit" [disabled]="busy() || auditError() || conflict()" data-test="save-draft">{{ 'psych.assessments.card.save' | transloco }}</button>
+            <button uiButton variant="primary" type="button" [disabled]="busy() || auditError() || conflict()" (click)="askFinalize()" data-test="finalize">{{ 'psych.assessments.card.finalize' | transloco }}</button>
           </div>
         </form>
       }
@@ -156,6 +170,11 @@ export class AssessmentProcedure implements OnInit {
   protected readonly p = computed<PsychAssessmentProcedureDto | null>(() => this.card().procedures.find((x) => x.activityType === this.activityType()) ?? null);
   /** Унікальні id полів: на сторінці можуть стояти дві процедури. */
   protected uid(name: string): string { return `${this.activityType()}-${name}`; }
+  /** Версія процедури, на якій побудовано форму. Інша версія у свіжій картці — процедуру змінили в іншому вікні чи головний психолог. */
+  private readonly baseline = signal<number | null>(null);
+  protected readonly conflict = computed(() => this.p()?.status === 'draft' && this.baseline() !== null && +this.p()!.version !== this.baseline());
+  /** Збережені тексти для порівняння під час конфлікту. */
+  protected readonly saved = signal<PsychAssessmentCommentDto | null>(null);
   protected readonly comment = signal<PsychAssessmentCommentDto | null>(null);
   protected readonly panel = signal<Panel>(null);
   protected readonly busy = signal(false);
@@ -180,10 +199,27 @@ export class AssessmentProcedure implements OnInit {
     reason: new FormControl('', { nonNullable: true }),
   });
 
-  ngOnInit(): void {
+  constructor() {
+    // Конфлікт саме цієї процедури: показуємо збережене поруч із введеним, щоб повтор не затер його мовчки.
+    effect(() => {
+      if (!this.conflict()) return;
+      const p = this.p()!;
+      this.saved.set(null);
+      if (!p.isMine) return;
+      if (!p.hasComment && !p.hasAdaptationNotes) { this.saved.set({ comment: null, adaptationNotes: null }); return; }
+      this.api.readPsychAssessmentComment({ id: this.card().id, body: { reason: null, procedure: p.activityType } }, quiet())
+        .subscribe({ next: (c) => this.saved.set(c), error: () => this.auditError.set(true) });
+    });
+  }
+
+  ngOnInit(): void { this.fill(); }
+
+  /** Форма зі збереженого стану процедури. */
+  private fill(): void {
     const p = this.p();
+    if (p) this.baseline.set(+p.version);
     if (p?.status !== 'draft') return;
-    this.draft.patchValue({ conclusion: p.conclusion ?? null });
+    this.draft.reset({ conclusion: p.conclusion ?? null, comment: '', notes: '' });
     // Автор бачить власний коментар у чернетці; колегам — лише через причину (F-609).
     if (p.isMine && (p.hasComment || p.hasAdaptationNotes)) {
       this.api.readPsychAssessmentComment({ id: this.card().id, body: { reason: null, procedure: p.activityType } }, quiet()).subscribe({
@@ -192,6 +228,22 @@ export class AssessmentProcedure implements OnInit {
         error: () => { this.auditError.set(true); this.draft.disable(); },
       });
     }
+  }
+
+  protected takeSaved(): void { this.fill(); }
+  protected keepMine(): void { const p = this.p(); if (p) this.baseline.set(+p.version); }
+
+  /** Власний запис: нова версія процедури — наша, а не чужа зміна. */
+  private own(card: PsychAssessmentDto): void {
+    const p = card.procedures.find((x) => x.activityType === this.activityType());
+    if (p) this.baseline.set(+p.version);
+  }
+
+  /** 409: батько перечитує картку, введене лишається; інші помилки показуємо як є. */
+  private failed(e: HttpErrorResponse): void {
+    if (e.status !== 409) this.toast.error((e.error as { title?: string } | null)?.title ?? e.message);
+    else this.toast.error(this.i18n.translate('psych.assessments.card.retry'));
+    this.stale.emit();
   }
 
   private validDraft(): boolean {
@@ -206,9 +258,9 @@ export class AssessmentProcedure implements OnInit {
     const v = this.draft.getRawValue();
     const base = this.api.updatePsychAssessment({ id: a.id, body: {
       activityType: null, heldOn: null, conclusion: v.conclusion, version: a.version, clearConclusion: !v.conclusion, procedure: this.activityType(),
-    } });
+    } }, quiet()).pipe(tap((u) => this.own(u)));
     return base.pipe(concatMap((u) => this.p()?.isMine
-      ? this.api.updatePsychAssessmentComment({ id: a.id, body: { comment: trimOrNull(v.comment), adaptationNotes: trimOrNull(v.notes), version: u.version, procedure: this.activityType() } })
+      ? this.api.updatePsychAssessmentComment({ id: a.id, body: { comment: trimOrNull(v.comment), adaptationNotes: trimOrNull(v.notes), version: u.version, procedure: this.activityType() } }, quiet()).pipe(tap((c) => this.own(c)))
       : of(u)));
   }
 
@@ -217,7 +269,7 @@ export class AssessmentProcedure implements OnInit {
     this.busy.set(true);
     this.persist(a).subscribe({
       next: (u) => { this.busy.set(false); this.updated.emit(u); this.toast.success(this.i18n.translate('psych.assessments.card.saved')); },
-      error: () => { this.busy.set(false); this.stale.emit(); },
+      error: (e: HttpErrorResponse) => { this.busy.set(false); this.failed(e); },
     });
   }
 
@@ -228,7 +280,7 @@ export class AssessmentProcedure implements OnInit {
   protected finalize(a: PsychAssessmentDto): void {
     if (this.busy()) return;
     this.busy.set(true);
-    this.persist(a).pipe(concatMap((u) => this.api.finalizePsychAssessment({ id: a.id, body: { version: u.version, procedure: this.activityType() } }))).subscribe({
+    this.persist(a).pipe(concatMap((u) => this.api.finalizePsychAssessment({ id: a.id, body: { version: u.version, procedure: this.activityType() } }, quiet()))).subscribe({
       next: (f) => {
         this.busy.set(false);
         this.panel.set(null);
@@ -236,7 +288,7 @@ export class AssessmentProcedure implements OnInit {
         this.toast.success(this.i18n.translate('psych.assessments.card.finalized'));
         focusLater(() => this.result()?.nativeElement, () => this.heading()?.nativeElement);
       },
-      error: () => { this.busy.set(false); this.panel.set(null); this.stale.emit(); },
+      error: (e: HttpErrorResponse) => { this.busy.set(false); this.panel.set(null); this.failed(e); },
     });
   }
 
@@ -295,6 +347,8 @@ export class AssessmentProcedure implements OnInit {
       error: (e: HttpErrorResponse) => {
         this.busy.set(false);
         const code = problemCode(e);
+        // Форма лишається відкритою з уведеним; картка перечитується, тож повтор іде зі свіжою версією.
+        if (e.status === 409) { this.amendError.set(this.i18n.translate('psych.assessments.card.retry')); this.stale.emit(); return; }
         this.amendError.set(code === 'nothing_changed' ? this.i18n.translate('psych.assessments.card.nothingChanged')
           : code === 'reason_required' ? this.i18n.translate('psych.assessments.card.reasonShort')
           : (e.error as { title?: string } | null)?.title ?? e.message);

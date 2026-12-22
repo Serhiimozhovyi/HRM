@@ -548,12 +548,17 @@ public class PsychAssessmentTests(HrmFixture fx) : IAsyncLifetime
         foreach (var client in new[] { first.Client, second.Client })
             (await Ok(await client.Get($"{PsychHarness.Base}/access-log?entityId={id}&entityType=assessment"))).AsArray()
                 .ShouldContain(x => x!["action"]!.GetValue<string>() == "view");
-        // Чернетка другого психолога не з'являється в переліку «чернетки першого» й навпаки після передачі.
+        // Після передачі діагностики перелік «чернетки першого» не показує картку через чернетку колеги.
         var procedures = (await Ok(await first.Client.Get($"{B}/{id}")))["procedures"]!.AsArray();
         card = await Ok(await first.Client.Get($"{B}/{id}"));
         card = await Ok(await first.Client.Put($"{B}/{id}", new { conclusion = "recommended", procedure = "diagnostics", version = V(card) }));
         await Ok(await first.Client.Post($"{B}/{id}/finalize", new { procedure = "diagnostics", version = V(card) }));
         (await Ok(await first.Client.Get($"{B}?status=draft&staffId={procedures[0]!["staffId"]!.GetValue<Guid>()}")))["items"]!.AsArray().Count.ShouldBe(0);
+        // Записи про видалену процедуру лишаються в журналі картки.
+        card = await Ok(await second.Client.Get($"{B}/{id}"));
+        (await second.Client.Delete($"{B}/{id}?version={V(card)}&procedure=interview")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Reasons(lead)).ShouldBe([aboutFirst, aboutSecond], ignoreOrder: true);
+        (await Reasons(first.Client)).ShouldBe([aboutFirst]);
     }
 
     [Fact]

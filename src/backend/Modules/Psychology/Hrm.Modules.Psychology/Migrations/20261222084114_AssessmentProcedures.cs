@@ -63,7 +63,7 @@ namespace Hrm.Modules.Psychology.Migrations
 
             // Кожна наявна картка стає процедурою з тим самим id: шифротекст прив'язано до нього (AAD), тож тексти лише переносяться.
             // Дві картки однієї заявки (діагностика й співбесіда) зливаються в ранішу (Q-313): висновок — найсуворіший із переданих,
-            // редакція — сума редакцій. Прийняття відповідальності лишається, лише коли його мали всі передані «умовно» картки заявки.
+            // редакція — сума редакцій. Прийняття відповідальності лишається, лише коли той самий керівник прийняв усі передані «умовно» картки заявки.
             // Давні рядки access_log з id другої картки знаходяться за id її процедури.
             migrationBuilder.Sql(@"
 insert into psych.assessment_procedure (id, assessment_id, activity_type, staff_id, held_on, consent_version, consent_at, consent_source, conclusion,
@@ -95,7 +95,8 @@ from (
     (array_agg(a.conclusion order by (a.status = 'final') desc,
       case a.conclusion when 'not_recommended' then 3 when 'conditional' then 2 when 'recommended' then 1 else 0 end desc))[1] as conclusion,
     bool_or(a.status = 'final' and a.conclusion = 'conditional')
-      and bool_and(a.status <> 'final' or a.conclusion <> 'conditional' or coalesce(a.responsibility_revision = a.revision, false)) as accepted,
+      and bool_and(a.status <> 'final' or a.conclusion <> 'conditional' or coalesce(a.responsibility_revision = a.revision, false))
+      and count(distinct a.responsibility_by) filter (where a.status = 'final' and a.conclusion = 'conditional') = 1 as accepted,
     (array_agg(a.responsibility_by order by a.responsibility_at desc) filter (where a.status = 'final' and a.conclusion = 'conditional'
       and a.responsibility_revision = a.revision))[1] as responsibility_by,
     max(a.responsibility_at) filter (where a.status = 'final' and a.conclusion = 'conditional' and a.responsibility_revision = a.revision) as responsibility_at,

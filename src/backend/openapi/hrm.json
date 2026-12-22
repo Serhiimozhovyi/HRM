@@ -37773,7 +37773,8 @@
           "revision",
           "amendedAt",
           "hasComment",
-          "hasAdaptationNotes"
+          "hasAdaptationNotes",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -37833,6 +37834,14 @@
           },
           "hasAdaptationNotes": {
             "type": "boolean"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
           }
         }
       },

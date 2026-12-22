@@ -444,6 +444,7 @@ public sealed class PsychJobs(PsychDbContext db, PsychSettings settings, PsychCr
             {
                 await db.SaveChangesAsync(ct);
                 ids.Add(row.Id);
+                if (row.AssessmentId != row.Id) ids.Add(row.AssessmentId);
                 total++;
             }
             catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.ForeignKeyViolation })
@@ -570,7 +571,7 @@ public sealed class PsychReadService(
             query = query.Where(a => (a.EntityType == AccessEntityTypes.Consultation && a.EntityIds.Any(id => consultations.Contains(id)))
                                      || (a.EntityType == AccessEntityTypes.Assessment
                                          && (AccessActions.OfProcedure.Contains(a.Action)
-                                             ? a.EntityIds.Any(id => procedures.Contains(id))
+                                             ? procedures.Contains(a.EntityIds[0])
                                              : a.EntityIds.Any(id => cards.Contains(id)))));
             mineIds = [.. consultations, .. cards];
         }
@@ -578,7 +579,7 @@ public sealed class PsychReadService(
         if (to is { } t) query = query.Where(a => a.OccurredAt < t);
         if (entityId is { } e)
         {
-            // Картка кандидата: і її власні рядки, і рядки всіх її процедур.
+            // Картка кандидата: і її власні рядки, і рядки процедур, що були окремими картками до об'єднання.
             var ids = await db.AssessmentProcedures.AsNoTracking().Where(p => p.AssessmentId == e).Select(p => p.Id).ToListAsync(ct);
             ids.Add(e);
             query = query.Where(a => a.EntityIds.Any(id => ids.Contains(id)));
@@ -589,7 +590,9 @@ public sealed class PsychReadService(
         var external = rows.Where(a => a.StaffKind == PsychAccessLogger.RecruitingKind && a.UserId is not null).Select(a => a.UserId!.Value).Distinct().ToList();
         var names = external.Count == 0 ? [] : (await access.GetUsers(external, ct)).ToDictionary(u => u.UserId, u => u.Name);
         return rows.Select(a => new AccessLogDto(a.Id, a.UserId, a.StaffKind, a.Action, a.EntityType,
-            mineIds is null ? a.EntityIds : a.EntityIds.Where(mineIds.Contains).ToArray(), a.Reason, a.OccurredAt,
+            // Дія над процедурою — один об'єкт: другий id (картки) потрібен лише для пошуку.
+            a.EntityType == AccessEntityTypes.Assessment && AccessActions.OfProcedure.Contains(a.Action) ? a.EntityIds[..1]
+                : mineIds is null ? a.EntityIds : a.EntityIds.Where(mineIds.Contains).ToArray(), a.Reason, a.OccurredAt,
             a.StaffKind == PsychAccessLogger.RecruitingKind && a.UserId is { } u ? names.GetValueOrDefault(u) : null)).ToList();
     }
 }

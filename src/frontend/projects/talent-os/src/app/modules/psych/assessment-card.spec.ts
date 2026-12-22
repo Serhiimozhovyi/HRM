@@ -10,7 +10,7 @@ type Procedure = PsychAssessmentDto['procedures'][number];
 const procedure = (o: Partial<Procedure> = {}): Procedure => ({
   activityType: 'diagnostics', heldOn: '2026-12-10', staffId: 's', staffName: 'ПСИХОЛОГ-НЕ-ПОКАЗУВАТИ', isMine: true,
   consent: { version: 1, at: '2026-12-10T08:00:00Z', source: 'psychologist_written' }, conclusion: null, status: 'draft', finalizedAt: null,
-  revision: 0, amendedAt: null, hasComment: false, hasAdaptationNotes: false, ...o,
+  revision: 0, amendedAt: null, hasComment: false, hasAdaptationNotes: false, version: 1, ...o,
 });
 /** Картка з однією процедурою: поля процедури дублюють поля картки, як у відповіді сервера. */
 const card = (o: Partial<PsychAssessmentDto> = {}): PsychAssessmentDto => {
@@ -85,7 +85,7 @@ describe('AssessmentCard (F-607, F-609)', () => {
     expect(el.querySelector('ui-dialog')?.textContent).toContain('Висновок побачать учасники найму');
     click('finalize-confirm');
     await f.whenStable(); f.detectChanges();
-    expect(svc.finalizePsychAssessment).toHaveBeenCalledWith({ id: 'x1', body: { version: 9, procedure: 'diagnostics' } });
+    expect(svc.finalizePsychAssessment).toHaveBeenCalledWith({ id: 'x1', body: { version: 9, procedure: 'diagnostics' } }, expect.anything());
     expect(el.querySelector('[data-test="card-status"]')?.textContent).toContain('Передано');
     expect(el.querySelector('[data-test="comment-flag"]')?.textContent).toContain('Коментар внесено');
   });
@@ -148,7 +148,7 @@ describe('AssessmentCard (F-607, F-609)', () => {
     const ta = own.querySelector('[data-test="draft-comment"]') as HTMLTextAreaElement;
     ta.value = 'Вигаданий текст'; ta.dispatchEvent(new Event('input')); f.detectChanges();
     (own.querySelector('[data-test="save-draft"]') as HTMLElement).click(); f.detectChanges();
-    expect(svc.updatePsychAssessmentComment).toHaveBeenCalledWith({ id: 'x1', body: { comment: 'Вигаданий текст', adaptationNotes: null, version: 8, procedure: 'interview' } });
+    expect(svc.updatePsychAssessmentComment).toHaveBeenCalledWith({ id: 'x1', body: { comment: 'Вигаданий текст', adaptationNotes: null, version: 8, procedure: 'interview' } }, expect.anything());
     expect((own.querySelector('[data-test="draft-comment"]') as HTMLTextAreaElement).value).toBe('Вигаданий текст');
   });
 
@@ -174,6 +174,36 @@ describe('AssessmentCard (F-607, F-609)', () => {
     expect(get).toHaveBeenCalledTimes(2);
     expect(ta().value).toBe('Вигаданий текст');
     click('save-draft');
-    expect(svc.updatePsychAssessment).toHaveBeenLastCalledWith({ id: 'x1', body: expect.objectContaining({ version: 12 }) });
+    expect(svc.updatePsychAssessment).toHaveBeenLastCalledWith({ id: 'x1', body: expect.objectContaining({ version: 12 }) }, expect.anything());
+  });
+
+  it('змінено саме цю процедуру: повтор заблоковано, збережене показано поруч, вибір за автором', () => {
+    const err = new HttpErrorResponse({ status: 409, error: { code: 'concurrency' } });
+    const get = vi.fn().mockReturnValueOnce(of(card())).mockReturnValue(of(card({ version: 12, procedures: [procedure({ version: 5, hasComment: true, conclusion: 'recommended' })] })));
+    const { f, el, svc, click } = render(card(), ['psych.workspace'], { getPsychAssessment: get, updatePsychAssessment: vi.fn(() => throwError(() => err)) });
+    const ta = () => el.querySelector('[data-test="draft-comment"]') as HTMLTextAreaElement;
+    ta().value = 'Мій текст'; ta().dispatchEvent(new Event('input')); f.detectChanges();
+    click('save-draft'); f.detectChanges();
+    expect(el.querySelector('[data-test="conflict-comment"]')?.textContent).toContain('Тестовий коментар');
+    expect(ta().value).toBe('Мій текст');
+    expect((el.querySelector('[data-test="save-draft"]') as HTMLButtonElement).disabled).toBe(true);
+    click('save-draft');
+    expect(svc.updatePsychAssessment).toHaveBeenCalledTimes(1);
+    click('conflict-take');
+    expect(ta().value).toBe('Тестовий коментар');
+    expect(el.querySelector('[data-test="conflict"]')).toBeNull();
+  });
+
+  it('нова редакція: 409 лишає форму відкритою й повторює зі свіжою версією', () => {
+    const final = (version: number) => card({ status: 'final', conclusion: 'conditional', revision: 1, version });
+    const err = new HttpErrorResponse({ status: 409, error: { code: 'concurrency' } });
+    const { f, el, svc, click } = render(final(7), ['psych.workspace'],
+      { getPsychAssessment: vi.fn().mockReturnValueOnce(of(final(7))).mockReturnValue(of(final(12))), amendPsychAssessment: vi.fn(() => throwError(() => err)) });
+    click('amend');
+    const r = el.querySelector('[data-test="amend-reason"]') as HTMLTextAreaElement;
+    r.value = 'Уточнення після співбесіди'; r.dispatchEvent(new Event('input')); f.detectChanges();
+    click('amend-confirm');
+    click('amend-confirm');
+    expect(svc.amendPsychAssessment).toHaveBeenLastCalledWith({ id: 'x1', body: expect.objectContaining({ version: 12, reason: 'Уточнення після співбесіди' }) }, expect.anything());
   });
 });

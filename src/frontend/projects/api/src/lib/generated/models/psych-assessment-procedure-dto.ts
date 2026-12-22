@@ -16,4 +16,5 @@ export interface PsychAssessmentProcedureDto {
   staffId: string;
   staffName: string;
   status: string;
+  version: (number | string);
 }

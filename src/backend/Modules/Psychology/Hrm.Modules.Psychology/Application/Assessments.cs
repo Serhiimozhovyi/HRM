@@ -95,10 +95,13 @@ public sealed record PsychAssessmentCandidateDto([property: Sensitive] string Fu
 
 public sealed record PsychAssessmentConsentDto(int Version, DateTimeOffset At, string Source);
 
-/// <summary>Процедура картки без текстів. <c>IsMine</c> — процедуру веде викликач.</summary>
+/// <summary>
+/// Процедура картки без текстів. <c>IsMine</c> — процедуру веде викликач. <c>Version</c> змінюється лише зі зміною самої процедури: клієнт бачить, чи
+/// конфлікт версії картки стосується того, що він редагує. У запити передається версія картки.
+/// </summary>
 public sealed record PsychAssessmentProcedureDto(
     string ActivityType, DateOnly HeldOn, Guid StaffId, string StaffName, bool IsMine, PsychAssessmentConsentDto Consent, string? Conclusion, string Status,
-    DateTimeOffset? FinalizedAt, int Revision, DateTimeOffset? AmendedAt, bool HasComment, bool HasAdaptationNotes);
+    DateTimeOffset? FinalizedAt, int Revision, DateTimeOffset? AmendedAt, bool HasComment, bool HasAdaptationNotes, uint Version);
 
 /// <summary>
 /// Картка кандидата без коментаря й рекомендацій. <c>Conclusion</c>, <c>Status</c> і <c>Revision</c> — картки в цілому (найсуворіший із
@@ -293,7 +296,7 @@ public sealed class AssessmentService(
         var added = card.AddProcedure(activity, me.Id, heldOn, await settings.CandidateConsentVersion(ct), time.GetUtcNow(), consent);
         db.AssessmentProcedures.Add(added);
         Touch(card);
-        log.Add(me.Kind, AccessActions.Create, AccessEntityTypes.Assessment, [added.Id]);
+        log.Add(me.Kind, AccessActions.Create, AccessEntityTypes.Assessment, LogIds(added));
         try { await db.SaveChangesAsync(ct); }
         catch (Exception ex) when (PsychErrors.IsUnique(ex, PsychDbContext.AssessmentProcedureIndex)) { throw Exists(card.Id); }
         // Картку саме видаляють: рядок процедури вже нема до чого прив'язати.
@@ -369,13 +372,12 @@ public sealed class AssessmentService(
     {
         var me = await gate.RequireStaff(ct);
         var query = db.Assessments.AsNoTracking().AsQueryable();
-        if (from is { } f) query = query.Where(a => a.HeldOn >= f);
-        if (to is { } t) query = query.Where(a => a.HeldOn <= t);
-        if (conclusion is not null) query = query.Where(a => a.Conclusion == conclusion);
-        // Одна процедура має відповідати всім трьом умовам: «чернетки психолога X» не містять карток, де чернетка — колеги.
-        if (status is not null || activityType is not null || staffId is not null)
+        // Усім умовам має відповідати одна процедура: «чернетки психолога X» не містять карток, де чернетка чи висновок — колеги.
+        if (from is not null || to is not null || status is not null || conclusion is not null || activityType is not null || staffId is not null)
             query = query.Where(a => a.Procedures.Any(p =>
-                (status == null || p.Status == status) && (activityType == null || p.ActivityType == activityType) && (staffId == null || p.StaffId == staffId)));
+                (from == null || p.HeldOn >= from) && (to == null || p.HeldOn <= to) && (status == null || p.Status == status)
+                && (conclusion == null || p.Conclusion == conclusion) && (activityType == null || p.ActivityType == activityType)
+                && (staffId == null || p.StaffId == staffId)));
         if (cursor is not null)
         {
             var (heldOn, lastId) = ParseCursor(cursor);
@@ -433,8 +435,11 @@ public sealed class AssessmentService(
         return Candidate(card);
     }
 
-    // Дії над процедурою пишуть у журнал її id (у першої процедури він рівний id картки), дії над карткою — id картки: з журналу видно, чий
-    // текст прочитано чи змінено, а психолог не бачить записів і причин про процедуру колеги (AccessLog).
+    /// <summary>
+    /// Дії над процедурою (<see cref="AccessActions.OfProcedure"/>) пишуть у журнал першим її id, другим — id картки (у першої процедури вони
+    /// однакові): видно, чий текст прочитано чи змінено, а записи знаходяться за карткою й після видалення процедури.
+    /// </summary>
+    private static Guid[] LogIds(AssessmentProcedure p) => p.Id == p.AssessmentId ? [p.Id] : [p.Id, p.AssessmentId];
 
     public async Task<PsychAssessmentCommentDto> ReadComment(Guid id, string? reason, string? procedure, CancellationToken ct)
     {
@@ -448,7 +453,7 @@ public sealed class AssessmentService(
             if (!me.IsLead) throw PsychErrors.NotFound();
             loggedReason = RequireReason(reason, "Вкажіть причину перегляду");
         }
-        await log.Write(me.Kind, AccessActions.ViewNotes, AccessEntityTypes.Assessment, [p.Id], ct, loggedReason);
+        await log.Write(me.Kind, AccessActions.ViewNotes, AccessEntityTypes.Assessment, LogIds(p), ct, loggedReason);
         return new PsychAssessmentCommentDto(
             crypto.UnprotectOrNull(Table, p.Id, "comment", p.CommentProtected),
             crypto.UnprotectOrNull(Table, p.Id, "adaptation_notes", p.AdaptationNotesProtected));
@@ -471,7 +476,7 @@ public sealed class AssessmentService(
         if (card.Procedures.Any(x => x != p && x.ActivityType == activity)) throw Exists(card.Id);
         card.UpdateMeta(p, activity, heldOn, request.ClearConclusion ? null : request.Conclusion ?? p.Conclusion);
         Touch(card);
-        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Assessment, [p.Id]);
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Assessment, LogIds(p));
         try { await db.SaveChangesAsync(ct); }
         catch (Exception ex) when (PsychErrors.IsUnique(ex, PsychDbContext.AssessmentProcedureIndex)) { throw Exists(id); }
         return await ToDto(card, me, ct);
@@ -487,7 +492,7 @@ public sealed class AssessmentService(
             crypto.ProtectOrNull(Table, p.Id, "comment", request.Comment),
             crypto.ProtectOrNull(Table, p.Id, "adaptation_notes", request.AdaptationNotes));
         Touch(card);
-        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Assessment, [p.Id]);
+        log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Assessment, LogIds(p));
         await db.SaveChangesAsync(ct);
         return await ToDto(card, me, ct);
     }
@@ -497,7 +502,7 @@ public sealed class AssessmentService(
         var me = await gate.RequireStaff(ct);
         var (card, p) = await Editable(id, procedure, me, version, ct);
         card.Finalize(p, time.GetUtcNow());
-        log.Add(me.Kind, AccessActions.Finalize, AccessEntityTypes.Assessment, [p.Id]);
+        log.Add(me.Kind, AccessActions.Finalize, AccessEntityTypes.Assessment, LogIds(p));
         await db.SaveChangesAsync(ct);
         return await ToDto(card, me, ct);
     }
@@ -518,7 +523,7 @@ public sealed class AssessmentService(
         card.Amend(p, request.Conclusion!,
             request.AdaptationNotes is null ? null : crypto.ProtectOrNull(Table, p.Id, "adaptation_notes", request.AdaptationNotes) ?? "",
             time.GetUtcNow());
-        log.Add(me.Kind, AccessActions.Amend, AccessEntityTypes.Assessment, [p.Id], reason);
+        log.Add(me.Kind, AccessActions.Amend, AccessEntityTypes.Assessment, LogIds(p), reason);
         await db.SaveChangesAsync(ct);
         return await ToDto(card, me, ct);
     }
@@ -535,7 +540,7 @@ public sealed class AssessmentService(
             db.AssessmentProcedures.Remove(p);
             Touch(card);
         }
-        log.Add(me.Kind, AccessActions.Delete, AccessEntityTypes.Assessment, [p.Id]);
+        log.Add(me.Kind, AccessActions.Delete, AccessEntityTypes.Assessment, LogIds(p));
         await db.SaveChangesAsync(ct);
     }
 
@@ -598,7 +603,7 @@ public sealed class AssessmentService(
         var procedures = Ordered(a).Select(p => new PsychAssessmentProcedureDto(
             p.ActivityType, p.HeldOn, p.StaffId, staffNames.GetValueOrDefault(p.StaffId, ""), p.StaffId == me.Id,
             new PsychAssessmentConsentDto(p.ConsentVersion, p.ConsentAt, p.ConsentSource), p.Conclusion, p.Status, p.FinalizedAt, p.Revision, p.AmendedAt,
-            p.CommentProtected is not null, p.AdaptationNotesProtected is not null)).ToList();
+            p.CommentProtected is not null, p.AdaptationNotesProtected is not null, db.Entry(p).Property<uint>("xmin").CurrentValue)).ToList();
         return new PsychAssessmentDto(a.Id, a.Code, !a.IsManual, showCandidate ? Candidate(a) : null, a.EnterpriseId, a.ActivityType, a.HeldOn,
             a.StaffId, staffNames.GetValueOrDefault(a.StaffId, ""), a.IsAuthor(me.Id), new PsychAssessmentConsentDto(a.ConsentVersion, a.ConsentAt, a.ConsentSource),
             a.Conclusion, a.Status, a.FinalizedAt, a.Revision, a.AmendedAt, procedures.Any(p => p.HasComment), procedures.Any(p => p.HasAdaptationNotes),
