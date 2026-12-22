@@ -37,6 +37,6 @@ td { padding: 0; }
 .day:hover { background: var(--ui-bg-3); }
 .day.other { color: var(--ui-mute); }
 .day.today { border-color: var(--ui-acc); }
-.day.sel { background: var(--ui-acc); color: #fff; }
+.day.sel { background: var(--ui-acc-solid); color: var(--ui-on-acc); }
 .day[aria-disabled='true'] { opacity: .4; cursor: not-allowed; }
 :is(.day, .nav, .cal, .head select):focus-visible { outline: none; box-shadow: var(--ui-focus); }

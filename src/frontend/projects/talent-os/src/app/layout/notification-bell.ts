@@ -42,8 +42,8 @@ import { KyivDatePipe } from '../core/format/format.pipes';
   styles: `
     :host { position: relative; display: inline-flex; }
     .bell { position: relative; width: 32px; height: 32px; border: 0; border-radius: 7px; background: transparent; color: var(--ui-ink-2); display: grid; place-items: center; cursor: pointer; }
-    .bell:hover { background: var(--ui-bg-3); }
-    .cnt { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; border-radius: 8px; padding: 0 4px; background: var(--ui-acc); color: #fff; font: 600 10px/16px var(--ui-mono); text-align: center; }
+    .bell:hover { background: var(--ui-hover); }
+    .cnt { position: absolute; top: -3px; left: 17px; min-width: 16px; height: 16px; border-radius: 8px; padding: 0 4px; background: var(--ui-acc-solid); color: var(--ui-on-acc); font: 600 10px/16px var(--ui-mono); text-align: center; }
     .pop { position: absolute; right: 0; top: 38px; width: 360px; max-height: 420px; overflow: auto; background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); box-shadow: var(--ui-shadow-pop); z-index: 100; padding: 8px; }
     h2 { font-size: 13px; padding: 4px 8px 8px; }
     .n { display: flex; align-items: flex-start; gap: 4px; border-radius: 8px; }

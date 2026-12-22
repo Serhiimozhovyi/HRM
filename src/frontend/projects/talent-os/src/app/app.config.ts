@@ -2,13 +2,14 @@ import { ApplicationConfig, isDevMode, provideAppInitializer, provideBrowserGlob
 import { registerLocaleData } from '@angular/common';
 import localeUk from '@angular/common/locales/uk';
 import { provideHttpClient, withInterceptors, withNoXsrfProtection } from '@angular/common/http';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { PreloadAllModules, RouteReuseStrategy, provideRouter, withComponentInputBinding, withPreloading } from '@angular/router';
 import { provideTransloco, TranslocoService } from '@jsverse/transloco';
 import { provideApiConfiguration } from 'api';
 import { firstValueFrom } from 'rxjs';
 import { routes } from './app.routes';
 import { errorInterceptor } from './core/http/error.interceptor';
 import { xsrfInterceptor } from './core/http/xsrf.interceptor';
+import { RecordReuseStrategy } from './layout/route-reuse';
 import { TranslocoHttpLoader } from './core/i18n/transloco-loader';
 
 registerLocaleData(localeUk);
@@ -16,7 +17,9 @@ registerLocaleData(localeUk);
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    provideRouter(routes, withComponentInputBinding()),
+    // решта сторінок дозавантажується у фоні: перехід між розділами без очікування коду
+    provideRouter(routes, withComponentInputBinding(), withPreloading(PreloadAllModules)),
+    { provide: RouteReuseStrategy, useClass: RecordReuseStrategy },
     // власний XSRF-інтерсептор під BFF (X-XSRF-TOKEN із cookie XSRF-TOKEN) замість вбудованого
     provideHttpClient(withNoXsrfProtection(), withInterceptors([xsrfInterceptor, errorInterceptor])),
     provideApiConfiguration(''), // той самий origin: dev-проксі або BFF у проді

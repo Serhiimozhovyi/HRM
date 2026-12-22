@@ -78,7 +78,7 @@ interface TreeRow { d: TeamDepartmentDto; depth: number }
     </div>
   `,
   styles: `${MANAGER_STYLES}${ABSENCE_STYLES}
-    .chip.abs { background: color-mix(in srgb, var(--abs) 14%, white); color: var(--abs); margin-left: 6px; }
+    .chip.abs { background: color-mix(in srgb, var(--abs) 14%, var(--ui-bg)); color: var(--abs); margin-left: 6px; }
     .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; }
     .tree { gap: 2px; }
     .tree h2 { margin-bottom: 6px; }
@@ -142,7 +142,13 @@ export class ManagerTeam {
   constructor() {
     effect(() => {
       this.scope.departmentId();
-      untracked(() => { this.nodeId.set(null); this.load(true); });
+      // Людину обрали в пошуку Ctrl+K: список одразу відфільтровано за нею.
+      const person = this.scope.findPerson();
+      untracked(() => {
+        if (person) { this.query.set(person.name); this.scope.findPerson.set(null); }
+        this.nodeId.set(null);
+        this.load(true);
+      });
     });
   }
 

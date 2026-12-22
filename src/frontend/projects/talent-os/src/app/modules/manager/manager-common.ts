@@ -44,6 +44,8 @@ export function addDays(ymd: string, days: number): string {
  */
 @Injectable({ providedIn: 'root' })
 export class ManagerScope {
+  /** Людина, обрана в пошуку Ctrl+K: «Команда» відкривається одразу відфільтрованою за нею. */
+  readonly findPerson = signal<{ name: string } | null>(null);
   private readonly api = inject(ManagerCabinetService);
 
   readonly scope = signal<ScopeDto | null>(null);

@@ -170,7 +170,7 @@ const monthEnd = (start: string, months: number): string => addDays(shiftMonth(s
     .today { box-shadow: inset 2px 0 0 var(--ui-acc); }
     .conflict { background: var(--ui-bad-2); }
     .day.conflict { color: var(--ui-bad); font-weight: 700; box-shadow: inset 0 -2px 0 var(--ui-bad); }
-    .cell.conflict { box-shadow: inset 0 0 0 1px rgba(220, 38, 38, .25); cursor: help; }
+    .cell.conflict { box-shadow: inset 0 0 0 1px var(--ui-bad); cursor: help; }
     .bar { background: var(--abs); border-radius: 4px; margin: 9px 1px; z-index: 1; opacity: .9; }
     .bar.planned { background: repeating-linear-gradient(45deg, var(--abs) 0 3px, #fff 3px 6px); border: 1px solid var(--abs); opacity: 1; margin: 11px 1px; z-index: 0; }
     .dept { grid-column: 1 / -1; background: var(--ui-bg-2); font-size: 12px; font-weight: 600; padding: 4px 8px; border-bottom: 1px solid var(--ui-line); position: sticky; left: 0; width: 100%; }

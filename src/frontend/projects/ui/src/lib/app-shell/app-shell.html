@@ -1,27 +1,47 @@
 <a class="skip" href="#ui-main">{{ skipLabel() }}</a>
-<div class="app">
+<div class="app" [class.rail]="collapsed()">
   <nav class="nav" [attr.aria-label]="navLabel()">
-    <div class="brand"><span class="mark" aria-hidden="true"><i>AC</i>{{ brandMark() }}</span><span class="wm">{{ brandOrg() }} <b>{{ brand() }}</b></span></div>
-    @for (group of groups(); track group.label) {
-      <div class="grp" role="presentation">{{ group.label }}</div>
-      @for (item of group.items; track item.label) {
-        @if (item.link && !item.disabled) {
-          <a class="item" [routerLink]="item.link" routerLinkActive="on" [routerLinkActiveOptions]="exactLinks().has(item.link) ? exactPath : { exact: false }" #rla="routerLinkActive"
-             [attr.aria-current]="rla.isActive ? 'page' : null">
-            <ui-icon [name]="item.icon" />{{ item.label }}
-            @if (item.badge) { <span class="cnt" data-test="nav-badge">{{ item.badge }}</span> }
-          </a>
-        } @else {
-          <span class="item off" aria-disabled="true" [attr.title]="item.disabledHint ?? null">
-            <ui-icon [name]="item.icon" />{{ item.label }}
-          </span>
-        }
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><i>AC</i>{{ brandMark() }}</span><span class="wm">{{ brandOrg() }} <b>{{ brand() }}</b></span>
+      <button type="button" class="fold" (click)="toggleCollapsed.emit()" [attr.aria-expanded]="!collapsed()" [attr.aria-label]="collapsed() ? expandLabel() : collapseLabel()"
+              [attr.title]="(collapsed() ? expandLabel() : collapseLabel()) + ' ([)'" data-test="nav-collapse"><ui-icon name="panel-left" /></button>
+    </div>
+    <ng-content select="[uiShellNavTop]" />
+    <div class="scroll">
+      @for (group of view(); track group.key ?? group.label) {
+        <div class="group">
+          @if (group.key && group.key !== '__pinned') {
+            <button type="button" class="grp" (click)="toggleGroup.emit(group.key)" [attr.aria-expanded]="!isClosed(group)" [attr.data-group]="group.key">
+              <span>{{ group.label }}</span><ui-icon [name]="isClosed(group) ? 'chevron-right' : 'chevron-down'" [size]="12" />
+            </button>
+          } @else {
+            <div class="grp" role="presentation"><span>{{ group.label }}</span></div>
+          }
+          @if (!isClosed(group)) {
+            @for (item of group.items; track item.link) {
+              <div class="row">
+                <a class="item" [routerLink]="item.link" routerLinkActive="on" [routerLinkActiveOptions]="exactLinks().has(item.link) ? exactPath : prefixPath" #rla="routerLinkActive"
+                   [attr.aria-current]="rla.isActive ? 'page' : null" [attr.title]="collapsed() ? item.label : (item.hint ?? null)" [attr.aria-label]="collapsed() ? item.label : null">
+                  <ui-icon [name]="item.icon" /><span class="lb">{{ item.label }}</span>
+                  @if (item.badge) { <span class="cnt" data-test="nav-badge">{{ item.badge }}</span> }
+                </a>
+                @if (item.key; as k) {
+                  <button type="button" class="pin" [class.is]="pinned().has(k)" (click)="togglePin.emit(k)" [attr.aria-pressed]="pinned().has(k)"
+                          [attr.aria-label]="(pinned().has(k) ? unpinLabel() : pinLabel()) + ': ' + item.label" [attr.title]="pinned().has(k) ? unpinLabel() : pinLabel()">
+                    <ui-icon name="star" [size]="13" />
+                  </button>
+                }
+              </div>
+            }
+          }
+        </div>
       }
-    }
+    </div>
   </nav>
   <div class="panel">
+    @if (busy()) { <div class="progress" role="presentation"></div> }
     <div class="topbar"><ng-content select="[uiShellTopbar]" /></div>
-    <main id="ui-main" tabindex="-1"><ng-content /></main>
+    <main id="ui-main" tabindex="-1" #main><ng-content /></main>
   </div>
 </div>
 <ui-toast-host />

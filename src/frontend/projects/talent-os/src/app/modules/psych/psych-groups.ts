@@ -277,7 +277,7 @@ interface GroupForm {
     }
   `,
   styles: PSYCH_STYLES + `
-    .audience { border: 1px solid var(--ui-line, #ddd); border-radius: 6px; padding: 8px 12px; max-height: 180px; overflow: auto; }
+    .audience { border: 1px solid var(--ui-line); border-radius: 6px; padding: 8px 12px; max-height: 180px; overflow: auto; }
     .tabs { margin-bottom: 12px; }
     .link { background: none; border: 0; padding: 0; font: inherit; color: var(--ui-acc); cursor: pointer; text-align: left; }
     .hit { display: flex; gap: 8px; align-items: baseline; text-align: left; background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r); padding: 6px 10px; cursor: pointer; font: inherit; }

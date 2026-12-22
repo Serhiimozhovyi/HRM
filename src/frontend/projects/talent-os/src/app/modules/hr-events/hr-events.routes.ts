@@ -20,6 +20,7 @@ export const HR_EVENT_ROUTES: Routes = [
       {
         // Вкладки панелі — дочірні маршрути одного `:id`, тож панель (drawer) не перестворюється, а фокус лишається на посиланні вкладки.
         path: ':id',
+        data: { keepOnParams: true },
         loadComponent: () => import('./event-panel').then((m) => m.EventPanel),
         children: [
           { path: '', pathMatch: 'full', children: [] },

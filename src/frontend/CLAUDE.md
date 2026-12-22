@@ -20,7 +20,7 @@ Angular 22 workspace: standalone, signals, zoneless, SCSS, Vitest. UI text is Uk
 ## Add a module route
 1. `modules/<module>/<module>.routes.ts` (or `loadComponent` for a single page); use `permissionGuard(PERMISSIONS.x)`.
 2. Register in `app/app.routes.ts` under the shell, lazy (`loadChildren`/`loadComponent`).
-3. Add the nav item in `layout/shell.ts` (visible only with permission) and texts to `uk.json`.
+3. Add the nav item in `layout/nav-model.ts` (menu, Ctrl+K search and hotkeys all read it) (visible only with permission) and texts to `uk.json`.
 4. Add a spec next to the component (Vitest); use `provideTestI18n()` / `provideFakeAuth([...])` from `src/testing`.
 
 ## Rules
