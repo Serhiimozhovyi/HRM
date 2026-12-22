@@ -18,6 +18,12 @@ import { PsychUnavailable } from './psych-unavailable';
       <div class="filters">
         <ui-form-field #a [label]="'psych.filter.from' | transloco"><ui-date-input [inputId]="a.controlId" (valueChange)="set('from', $event)" data-test="log-from" /></ui-form-field>
         <ui-form-field #b [label]="'psych.filter.to' | transloco"><ui-date-input [inputId]="b.controlId" (valueChange)="set('to', $event)" data-test="log-to" /></ui-form-field>
+        <ui-form-field #t [label]="'psych.log.col.entityType' | transloco">
+          <select [id]="t.controlId" (change)="set('entityType', $any($event.target).value)" data-test="log-type">
+            <option value="">{{ 'psych.filter.any' | transloco }}</option>
+            @for (x of types; track x) { <option [value]="x">{{ entityLabel(x) }}</option> }
+          </select>
+        </ui-form-field>
       </div>
       <ui-data-table [columns]="columns" [rows]="rows()" [caption]="'psych.log.title' | transloco" [emptyTitle]="'psych.log.empty' | transloco">
         <ng-template uiCell="occurredAt" let-r>{{ r.occurredAt | kyivDate: true }}</ng-template>
@@ -37,6 +43,7 @@ export class AccessLog implements OnInit {
   private readonly i18n = inject(TranslocoService);
   protected readonly rows = signal<AccessLogDto[]>([]);
   protected readonly unavailable = signal(false);
+  protected readonly types = ['consultation', 'client', 'assessment', 'booking', 'group_event', 'report'];
   private filter: Record<string, string> = {};
   protected readonly columns: UiColumn[] = ['occurredAt', 'action', 'entityType', 'count', 'staffKind', 'reason']
     .map((key) => ({ key, header: this.i18n.translate(`psych.log.col.${key}`) }));
@@ -52,9 +59,9 @@ export class AccessLog implements OnInit {
   protected set(key: string, value: string): void { this.filter = { ...this.filter, [key]: value }; this.load(); }
 
   private load(): void {
-    const { from, to } = this.filter;
+    const { from, to, entityType } = this.filter;
     this.api.listPsychAccessLog({
-      ...(from ? { from: kyivInstant(from).toISOString() } : {}), ...(to ? { to: kyivInstant(addDays(to, 1)).toISOString() } : {}),
+      ...(from ? { from: kyivInstant(from).toISOString() } : {}), ...(to ? { to: kyivInstant(addDays(to, 1)).toISOString() } : {}), ...(entityType ? { entityType } : {}),
     }).subscribe({ next: (r) => this.rows.set(r), error: (e) => this.unavailable.set(isUnavailable(e)) });
   }
 }

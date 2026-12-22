@@ -88,3 +88,19 @@ export const PSYCH_STYLES = `
   .list li { display: flex; gap: 10px; align-items: center; border: 1px solid var(--ui-line); border-radius: var(--ui-r); padding: 8px 12px; background: var(--ui-bg); }
   .small { font-size: 12px; }
 `;
+
+/** Зберегти отриманий файл (тимчасове посилання). */
+export function saveFile(body: unknown, name: string): void {
+  const url = URL.createObjectURL(body as Blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Помилка запиту файлу приходить як Blob із ProblemDetails: дістає `title`, якщо він там є. */
+export async function fileProblem(e: HttpErrorResponse): Promise<string | undefined> {
+  if (!(e.error instanceof Blob)) return (e.error as { title?: string } | null)?.title;
+  try { return (JSON.parse(await e.error.text()) as { title?: string }).title; } catch { return undefined; }
+}

@@ -79,6 +79,9 @@ public static class AccessActions
     /// <summary>Окреме читання імені клієнта (<c>psych.names-on-demand</c>): журнал зберігається до розшифрування.</summary>
     public const string ViewName = "view_name";
     public const string List = "list";
+
+    /// <summary>Вивантаження звіту у файл: у причині — формат, фільтри й хеш файлу.</summary>
+    public const string Export = "export";
     public const string SearchOrg = "search_org";
     public const string Create = "create";
     public const string Update = "update";
@@ -127,6 +130,9 @@ public static class AccessEntityTypes
 
     /// <summary>Результати опитування заходу: <c>entity_ids</c> — лише id заходу (без id відповідей).</summary>
     public const string GroupFeedback = "group_feedback";
+
+    /// <summary>Перегляд звіту (БВ-19): <c>entity_ids</c> порожній, <c>reason</c> — код звіту, профіль і період.</summary>
+    public const string Report = "report";
 }
 
 /// <summary>Стан картки кандидата: чернетка або передана (висновок видно назовні).</summary>
