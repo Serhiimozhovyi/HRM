@@ -10,7 +10,7 @@ public sealed record CreateConsultationRequest(
     Guid? BookingId, Guid? ClientId, Guid? PersonId, ManualClientRequest? ManualClient, DateTimeOffset? StartsAt, string? Format);
 
 public sealed record UpdateConsultationRequest(
-    DateTimeOffset? StartsAt, string? Format, string? VisitType, string? Category, string? TopicCode, string? VeteranStage, int? DurationMin, uint Version);
+    DateTimeOffset? StartsAt, string? Format, string? VisitType, string? Category, string? TopicCode, string? VeteranStage, int? DurationMin, uint Version, IReadOnlyList<string>? TopicCodes = null);
 
 public sealed record NotesRequest(string? Notes, uint? Version);
 
@@ -20,7 +20,7 @@ public sealed record ReadNotesRequest(string? Reason);
 public sealed record ConsultationDto(
     Guid Id, Guid? BookingId, ClientView Client, Guid StaffId, string StaffName, DateOnly HeldOn, DateTimeOffset StartsAt, string Format,
     string VisitType, string Category, string? TopicCode, string? VeteranStage, int? DurationMin, string Status, bool HasNotes,
-    bool IsMine, uint Version);
+    bool IsMine, uint Version, IReadOnlyList<string> TopicCodes);
 
 public sealed record ConsultationCardDto(ConsultationDto Consultation, IReadOnlyList<string> Viewers);
 
@@ -29,11 +29,13 @@ public sealed record NotesDto(string? Notes, string? Request);
 /// <summary>Рядок списку. Із тоглом <c>psych.names-on-demand</c> <c>ClientName</c> — <c>null</c> (є <c>ClientCode</c>), а список містить лише власні консультації.</summary>
 public sealed record ConsultationListItemDto(
     Guid Id, Guid ClientId, string? ClientName, Guid StaffId, string StaffName, DateOnly HeldOn, string Format, string VisitType,
-    string? TopicCode, string Status, bool IsMine, long ClientCode = 0);
+    string? TopicCode, string Status, bool IsMine, long ClientCode = 0, IReadOnlyList<string>? TopicCodes = null);
 
 public sealed record ClientHistoryDto(ClientView Client, IReadOnlyList<ConsultationHistoryItemDto> Consultations);
 
-public sealed record ConsultationHistoryItemDto(Guid Id, DateOnly HeldOn, string VisitType, string? VeteranStage, string? TopicCode, string Format, string Status);
+/// <summary><c>TopicCode</c> — перша тема (перехідне поле один реліз), <c>TopicCodes</c> — усі теми за порядком класифікатора.</summary>
+public sealed record ConsultationHistoryItemDto(
+    Guid Id, DateOnly HeldOn, string VisitType, string? VeteranStage, string? TopicCode, string Format, string Status, IReadOnlyList<string> TopicCodes);
 
 public sealed record TopicDto(string Code, string Title);
 
@@ -137,7 +139,7 @@ public sealed class ConsultationService(
         if (from is { } f) query = query.Where(c => c.HeldOn >= f);
         if (to is { } t) query = query.Where(c => c.HeldOn <= t);
         if (status is not null) query = query.Where(c => c.Status == status);
-        if (topic is not null) query = query.Where(c => c.TopicCode == topic);
+        if (topic is not null) query = query.Where(c => db.ConsultationTopics.Any(t => t.ConsultationId == c.Id && t.TopicCode == topic));
         if (staffId is { } s) query = query.Where(c => c.StaffId == s);
         // З тоглом список звичайного психолога — лише власні консультації (Q-122). Головний бачить усі, як і за прямим посиланням,
         // розкладом та історією; імена клієнтів однаково приховані.
@@ -147,18 +149,20 @@ public sealed class ConsultationService(
         if (rows.Count > 0) await log.Write(me.Kind, AccessActions.List, AccessEntityTypes.Consultation, rows.Select(r => r.Id), ct);
         var clientRows = await ClientsOf(rows.Select(r => r.ClientId), ct);
         var staffNames = await StaffNames(rows.Select(r => r.StaffId), ct);
+        var topics = await TopicsOf(rows.Select(r => r.Id), ct);
         return rows.Select(r =>
         {
             var client = clients.Describe(clientRows[r.ClientId], onDemand);
+            var codes = topics.GetValueOrDefault(r.Id, []);
             return new ConsultationListItemDto(r.Id, r.ClientId, client.FullName, r.StaffId, staffNames.GetValueOrDefault(r.StaffId, ""), r.HeldOn,
-                r.Format, r.VisitType, r.TopicCode, r.Status, r.StaffId == me.Id, client.Code);
+                r.Format, r.VisitType, codes.FirstOrDefault(), r.Status, r.StaffId == me.Id, client.Code, codes);
         }).ToList();
     }
 
     public async Task<ConsultationDto> Update(Guid id, UpdateConsultationRequest request, CancellationToken ct)
     {
         var me = await gate.RequireStaff(ct);
-        var c = await db.Consultations.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw PsychErrors.NotFound();
+        var c = await db.Consultations.Include(x => x.Topics).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw PsychErrors.NotFound();
         if (c.StaffId != me.Id && !me.IsLead) throw PsychErrors.NotFound();
         c.EnsureDraft();
 
@@ -169,14 +173,17 @@ public sealed class ConsultationService(
         if (!Formats.IsValid(format)) throw PsychErrors.Invalid("Невідомий формат.");
         if (visitType is not (VisitTypes.Primary or VisitTypes.Repeat)) throw PsychErrors.Invalid("Тип звернення: primary або repeat.");
         if (category is not (ClientCategories.Employee or ClientCategories.Veteran)) throw PsychErrors.Invalid("Категорія: employee або veteran.");
-        if (request.TopicCode is { } topic && !await db.Topics.AnyAsync(t => t.Code == topic && t.Active, ct)) throw PsychErrors.Invalid("Невідома тематика.");
+        // topicCodes — новий контракт; старе topicCode приймається один реліз як масив з одного елемента (TDD R-PS, PR 1).
+        var topicCodes = request.TopicCodes ?? (request.TopicCode is { } single ? [single] : null);
+        if (topicCodes is not null) topicCodes = await CheckTopics(topicCodes, c, ct);
         if (request.VeteranStage is { } stage && !VeteranStages.All.Contains(stage)) throw PsychErrors.Invalid("Невідомий етап шляху ветерана.");
         if (request.VeteranStage is not null && category != ClientCategories.Veteran) throw PsychErrors.Invalid("Етап шляху вказується лише для ветерана.");
         if (request.DurationMin is < 1 or > 600) throw PsychErrors.Invalid("Тривалість — від 1 до 600 хвилин.");
         if (request.StartsAt is { } changed && changed != c.StartsAt) await EnsureHeldOn(changed, c.BookingId, ct);
 
         db.Entry(c).Property<uint>("xmin").OriginalValue = request.Version;
-        c.UpdateMeta(BookingRules.KyivDate(startsAt), startsAt, format, visitType, category, request.TopicCode ?? c.TopicCode,
+        if (topicCodes is not null) c.SetTopics(topicCodes);
+        c.UpdateMeta(BookingRules.KyivDate(startsAt), startsAt, format, visitType, category,
             request.VeteranStage ?? c.VeteranStage, request.DurationMin ?? c.DurationMin);
         log.Add(me.Kind, AccessActions.Update, AccessEntityTypes.Consultation, [id]);
         await db.SaveChangesAsync(ct);
@@ -239,11 +246,14 @@ public sealed class ConsultationService(
         await log.Write(me.Kind, AccessActions.View, AccessEntityTypes.Client, [clientId], ct);
         // З psych.names-on-demand чужа картка за посиланням — 404 (Q-122), тож і в історії спільного клієнта звичайний психолог бачить тему й
         // етап ветерана лише своїх консультацій; про консультації колег — дата, тип (первинне/повторне), формат і статус. Головний — усе.
+        // Те саме для всіх тем картки: чужі теми не завантажуються взагалі.
         var hideForeign = onDemand && !me.IsLead;
+        var topics = await TopicsOf(rows.Where(r => !hideForeign || r.StaffId == me.Id).Select(r => r.Id), ct);
         return new ClientHistoryDto(clients.Describe(client, onDemand),
             rows.Select(r => hideForeign && r.StaffId != me.Id
-                ? new ConsultationHistoryItemDto(r.Id, r.HeldOn, r.VisitType, null, null, r.Format, r.Status)
-                : new ConsultationHistoryItemDto(r.Id, r.HeldOn, r.VisitType, r.VeteranStage, r.TopicCode, r.Format, r.Status)).ToList());
+                ? new ConsultationHistoryItemDto(r.Id, r.HeldOn, r.VisitType, null, null, r.Format, r.Status, [])
+                : new ConsultationHistoryItemDto(r.Id, r.HeldOn, r.VisitType, r.VeteranStage, topics.GetValueOrDefault(r.Id, []).FirstOrDefault(),
+                    r.Format, r.Status, topics.GetValueOrDefault(r.Id, []))).ToList());
     }
 
     /// <summary>
@@ -283,9 +293,38 @@ public sealed class ConsultationService(
     {
         var client = await db.Clients.AsNoTracking().FirstAsync(x => x.Id == c.ClientId, ct);
         var staffName = await db.Staff.AsNoTracking().Where(s => s.Id == c.StaffId).Select(s => s.DisplayName).FirstAsync(ct);
+        var codes = (await TopicsOf([c.Id], ct)).GetValueOrDefault(c.Id, []);
         return new ConsultationDto(c.Id, c.BookingId, clients.Describe(client, await clients.NamesOnDemand(ct)), c.StaffId, staffName, c.HeldOn, c.StartsAt, c.Format, c.VisitType,
-            c.Category, c.TopicCode, c.VeteranStage, c.DurationMin, c.Status, c.NotesProtected is not null, c.StaffId == me.Id,
-            db.Entry(c).Property<uint>("xmin").CurrentValue);
+            c.Category, codes.FirstOrDefault(), c.VeteranStage, c.DurationMin, c.Status, c.NotesProtected is not null, c.StaffId == me.Id,
+            db.Entry(c).Property<uint>("xmin").CurrentValue, codes);
+    }
+
+    /// <summary>
+    /// Теми картки: від 1 до <see cref="Consultation.MaxTopics"/> різних кодів класифікатора (інакше 400). Неактивна тема — 422
+    /// <c>topic_inactive</c>, крім уже збереженої в картці. Повертає коди в порядку запиту без дублів.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> CheckTopics(IReadOnlyList<string> requested, Consultation c, CancellationToken ct)
+    {
+        var codes = requested.Select(x => x?.Trim() ?? "").Distinct().ToList();
+        if (codes.Count is 0 or > Consultation.MaxTopics || codes.Any(string.IsNullOrEmpty))
+            throw new AppException("topics_count", $"Оберіть від 1 до {Consultation.MaxTopics} тем.", StatusCodes.Status400BadRequest);
+        var known = await db.Topics.AsNoTracking().Where(t => codes.Contains(t.Code)).ToDictionaryAsync(t => t.Code, t => t.Active, ct);
+        if (codes.Any(x => !known.ContainsKey(x))) throw new AppException("topic_unknown", "Невідома тематика.", StatusCodes.Status400BadRequest);
+        if (codes.Any(x => !known[x] && c.Topics.All(t => t.TopicCode != x)))
+            throw new AppException("topic_inactive", "Тематика більше не використовується.");
+        return codes;
+    }
+
+    /// <summary>Теми карток за порядком класифікатора.</summary>
+    private async Task<Dictionary<Guid, IReadOnlyList<string>>> TopicsOf(IEnumerable<Guid> ids, CancellationToken ct)
+    {
+        var list = ids.Distinct().ToList();
+        if (list.Count == 0) return [];
+        var rows = await db.ConsultationTopics.AsNoTracking().Where(t => list.Contains(t.ConsultationId))
+            .Join(db.Topics.AsNoTracking(), t => t.TopicCode, x => x.Code, (t, x) => new { t.ConsultationId, t.TopicCode, x.Sort })
+            .ToListAsync(ct);
+        return rows.GroupBy(r => r.ConsultationId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.OrderBy(r => r.Sort).ThenBy(r => r.TopicCode, StringComparer.Ordinal).Select(r => r.TopicCode).ToList());
     }
 
     private Task<Dictionary<Guid, Client>> ClientsOf(IEnumerable<Guid> ids, CancellationToken ct)
