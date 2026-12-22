@@ -63,10 +63,15 @@ jobs:
       - run: ./build.sh backend-unit
 
   backend-integration:
-    name: backend (integration)
+    name: backend (integration ${{ matrix.part }}/4)
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
+    # Повний набір перестав уміщатися в 45 хвилин: чотири частини паралельно, у кожної власна БД. Падіння однієї не ховає інших.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +84,7 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('src/backend/**/*.csproj', 'src/backend/Directory.Packages.props', 'src/backend/Directory.Build.props', 'src/backend/global.json') }}
           restore-keys: nuget-${{ runner.os }}-
       - run: ./build.sh backend-build
-      - run: ./build.sh backend-integration
+      - run: ./build.sh backend-integration ${{ matrix.part }}/4
 
   frontend:
     name: frontend (lint, test, build)
