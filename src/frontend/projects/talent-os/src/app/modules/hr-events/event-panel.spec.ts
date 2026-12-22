@@ -107,7 +107,7 @@ describe('EventPanel', () => {
     await fixture.whenStable();
     expect(q(el, '[data-test="field-reference"]')).not.toBeNull();
     expect(q(el, '[data-test="field-date"]')).not.toBeNull();
-    type(el, '[data-test="field-date"]', '');
+    type(el, '[data-test="field-date"] input', '');
     click(el, '[data-test="complete-save"]');
     await fixture.whenStable();
     expect(api.completeHrEventStep).not.toHaveBeenCalled();
@@ -117,7 +117,7 @@ describe('EventPanel', () => {
     expect(document.activeElement).toBe(bad);
 
     type(el, '[data-test="field-reference"]', '118-к');
-    type(el, '[data-test="field-date"]', '2026-12-10');
+    type(el, '[data-test="field-date"] input', '2026-12-10');
     click(el, '[data-test="complete-save"]');
     await fixture.whenStable();
     expect(api.completeHrEventStep).toHaveBeenCalledWith(

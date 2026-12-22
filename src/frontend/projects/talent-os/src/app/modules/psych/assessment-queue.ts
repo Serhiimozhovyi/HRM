@@ -4,7 +4,7 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { PsychAssessmentCountsDto, PsychAssessmentListItemDto, PsychAssessmentQueueItemDto, PsychologyService } from 'api';
-import { UiButton, UiDialog, UiFormField, UiStatusBadge, UiToastService } from 'ui';
+import { UiButton, UiDialog, UiFormField, UiStatusBadge, UiToastService, UiDateInput } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { listState } from '../../core/list-state';
 import {
@@ -15,7 +15,7 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
 /** Черга психолога й картки служби (F-607, F-701). Без ПІБ і підрозділу: код черги `queueCode`, вакансія, підприємство й код оцінки `PD-0042`. */
 @Component({
   selector: 'app-assessment-queue',
-  imports: [ReactiveFormsModule, RouterLink, TranslocoPipe, UiButton, UiDialog, UiFormField, UiStatusBadge, KyivDatePipe],
+  imports: [UiDateInput, ReactiveFormsModule, RouterLink, TranslocoPipe, UiButton, UiDialog, UiFormField, UiStatusBadge, KyivDatePipe],
   template: `
     <h1 #heading tabindex="-1" class="h1">{{ 'psych.assessments.title' | transloco }}</h1>
     <p class="ui-mute small">{{ 'psych.assessments.subtitle' | transloco }}</p>
@@ -104,7 +104,7 @@ import { PSYCH_STYLES, kyivToday, num, problemCode, quiet } from './psych-common
             }
           </fieldset>
           <ui-form-field #ho [label]="'psych.assessments.create.heldOn' | transloco" [required]="true">
-            <input type="date" [id]="ho.controlId" formControlName="heldOn" [max]="today" data-test="held-on" />
+            <ui-date-input [inputId]="ho.controlId" formControlName="heldOn" [max]="today" data-test="held-on" />
           </ui-form-field>
           <fieldset><legend>{{ 'psych.assessments.consent.legend' | transloco }}</legend>
             @for (s of consents; track s) {

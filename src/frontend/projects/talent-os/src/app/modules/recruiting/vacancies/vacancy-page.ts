@@ -7,7 +7,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { SILENT_ERRORS } from '../../../core/http/error.interceptor';
 
 import { BoardCardDto, BoardDto, PublicationDto, PublicationTextDto, RecruitingService, ShortlistDto, ShortlistRankDto, StageDto, VacancyDetailDto } from 'api';
-import { UiButton, UiFormField, UiIcon, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
+import { UiButton, UiFormField, UiIcon, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
@@ -30,7 +30,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
 
 @Component({
   selector: 'app-vacancy-page',
-  imports: [
+  imports: [UiDateInput, 
     ReactiveFormsModule, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiIcon, UiStatusBadge,
     HasPermissionDirective, Board, MoveDialog, ApplyDialog, KyivDatePipe, ShortlistPanel, InterviewQuestions, ApplicationPeek, OfferRules,
   ],
@@ -132,7 +132,7 @@ const todayKyiv = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyi
                 <input [id]="u.controlId" formControlName="url" type="url" data-test="pub-url" />
               </ui-form-field>
               <ui-form-field #dt [label]="'publications.date' | transloco" [required]="true">
-                <input [id]="dt.controlId" formControlName="publishedOn" type="date" />
+                <ui-date-input [inputId]="dt.controlId" formControlName="publishedOn" />
               </ui-form-field>
               <button uiButton variant="primary" type="submit" [disabled]="pubForm.invalid || busy()" data-test="pub-add">
                 {{ 'publications.add' | transloco }}

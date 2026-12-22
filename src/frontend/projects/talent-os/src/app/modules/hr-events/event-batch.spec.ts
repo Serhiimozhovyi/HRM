@@ -44,8 +44,8 @@ describe('EventBatch (пакетне закриття)', () => {
     type(rows(el)[0], '[data-test="batch-ref"]', '101-к');
     type(rows(el)[1], '[data-test="batch-ref"]', '102-к');
     type(rows(el)[2], '[data-test="batch-ref"]', '');
-    (q(el, '[data-test="batch-date"]') as HTMLInputElement).value = '2026-12-11';
-    (q(el, '[data-test="batch-date"]') as HTMLInputElement).dispatchEvent(new Event('input'));
+    (q(el, '[data-test="batch-date"] input') as HTMLInputElement).value = '2026-12-11';
+    (q(el, '[data-test="batch-date"] input') as HTMLInputElement).dispatchEvent(new Event('input'));
     // список після пакета (перечитування): невдалі рядки мають нові версії, закритого вже немає
     api.listHrEvents.mockReturnValue(of({ items: [hrEventItem({ id: 'b', version: 5 }), hrEventItem({ id: 'c', version: 11 })], nextCursor: null }));
     api.completeHrEventSteps.mockReturnValue(of({
@@ -188,15 +188,15 @@ describe('EventBatch (пакетне закриття)', () => {
   it('без номера дата наказу для 1С обов\'язкова: порожня дата блокує відправку', async () => {
     const { fixture, el } = setup();
     await fixture.whenStable();
-    (q(el, '[data-test="batch-date"]') as HTMLInputElement).value = '';
-    (q(el, '[data-test="batch-date"]') as HTMLInputElement).dispatchEvent(new Event('input'));
+    (q(el, '[data-test="batch-date"] input') as HTMLInputElement).value = '';
+    (q(el, '[data-test="batch-date"] input') as HTMLInputElement).dispatchEvent(new Event('input'));
     type(rows(el)[0], '[data-test="batch-ref"]', '1-к');
     pick(el);
     await fixture.whenStable();
     (q(el, '[data-test="batch-run"]') as HTMLButtonElement).click();
     await fixture.whenStable();
     expect(api.completeHrEventSteps).not.toHaveBeenCalled();
-    expect(q(el, '[data-test="batch-date"]')?.getAttribute('aria-invalid')).toBe('true');
+    expect(q(el, '[data-test="batch-date"] input')?.getAttribute('aria-invalid')).toBe('true');
   });
 
   it('DocNet: код docnet, дати немає; порожній список — пояснення', async () => {
