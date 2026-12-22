@@ -3355,6 +3355,37 @@
         }
       }
     },
+    "/api/v1/portal/questionnaires/{id}/personal-sheet": {
+      "get": {
+        "tags": [
+          "Portal"
+        ],
+        "operationId": "getQuestionnairePersonalSheet",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalSheetDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/portal/questionnaires/{id}/sections/{sectionId}": {
       "put": {
         "tags": [
@@ -12130,7 +12161,7 @@
         "tags": [
           "Development"
         ],
-        "description": "Повна заміна полів запланованого заходу. Коди: event_not_found (404); event_closed, course_locked, concurrency (409); capacity_below_participants та коди створення (422).",
+        "description": "Повна заміна полів запланованого заходу. Коди: event_not_found (404); event_closed, course_locked, dates_locked (є учасники — переносьте через /reschedule), concurrency (409); capacity_below_participants та коди створення (422).",
         "operationId": "updateTrainingEvent",
         "parameters": [
           {
@@ -12160,6 +12191,181 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LearningEventDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/events/{id}/reschedule": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Перенести запланований захід: історія, rescheduleCount + 1, повідомлення учасникам і відповідальному, нагадування надсилаються заново. Коди: event_not_found (404); event_closed, concurrency (409); dates_invalid, duration_invalid, reschedule_in_past, reschedule_same_dates, reason_too_long (422).",
+        "operationId": "rescheduleTrainingEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningEventRescheduleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/events/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Скасувати запланований захід або той, що триває; причина обов'язкова й у повідомлення не йде. Коди: event_not_found (404); event_closed, concurrency (409); reason_required, reason_too_long (422).",
+        "operationId": "cancelTrainingEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningEventCancelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningEventDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/events/{id}/reschedules": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Історія перенесень, від останнього. Код: event_not_found (404).",
+        "operationId": "listTrainingEventReschedules",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LearningEventRescheduleDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/my-events": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Заходи, за які відповідає поточний користувач: незавершені й завершені за останні 60 днів.",
+        "operationId": "listMyTrainingEvents",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LearningEventDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/my-events/{id}": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Захід відповідального з усіма учасниками поіменно; hasAccount = false — людину треба попередити особисто. Перегляд — у журналі доступу. Код: event_not_found (404), зокрема для чужого заходу.",
+        "operationId": "getMyTrainingEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningMyEventDto"
                 }
               }
             }
@@ -21983,6 +22189,48 @@
           }
         }
       },
+      "ConsentMetaDto": {
+        "required": [
+          "templateVersion",
+          "signedAt",
+          "noticeVersion",
+          "ackPersonalDataVersion",
+          "ackInternalRulesVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "templateVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "signedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "noticeVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ackPersonalDataVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ackInternalRulesVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ConsultationCardDto": {
         "required": [
           "consultation",
@@ -31088,6 +31336,27 @@
           }
         }
       },
+      "LearningEventCancelBody": {
+        "required": [
+          "reason",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
       "LearningEventDepartmentDto": {
         "required": [
           "id",
@@ -31148,7 +31417,10 @@
           "rescheduleCount",
           "enterpriseId",
           "enterpriseName",
-          "version"
+          "version",
+          "cancelReason",
+          "datesLocked",
+          "manageable"
         ],
         "type": "object",
         "properties": {
@@ -31259,6 +31531,18 @@
               "string"
             ],
             "format": "uint32"
+          },
+          "cancelReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "datesLocked": {
+            "type": "boolean"
+          },
+          "manageable": {
+            "type": "boolean"
           }
         }
       },
@@ -31529,6 +31813,89 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "LearningEventRescheduleBody": {
+        "required": [
+          "startsAt",
+          "endsAt",
+          "durationHours",
+          "reason",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "durationHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "LearningEventRescheduleDto": {
+        "required": [
+          "oldStartsAt",
+          "oldEndsAt",
+          "newStartsAt",
+          "newEndsAt",
+          "reason",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "oldStartsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "oldEndsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "newStartsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "newEndsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -31893,6 +32260,71 @@
             "items": {
               "$ref": "#/components/schemas/MyLearningProgramDto"
             }
+          }
+        }
+      },
+      "LearningMyEventDto": {
+        "required": [
+          "event",
+          "participants",
+          "withoutAccount"
+        ],
+        "type": "object",
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/LearningEventDto"
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningMyEventPersonDto"
+            }
+          },
+          "withoutAccount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningMyEventPersonDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "departmentName",
+          "positionName",
+          "hasAccount",
+          "working"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "positionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasAccount": {
+            "type": "boolean"
+          },
+          "working": {
+            "type": "boolean"
           }
         }
       },
@@ -36616,6 +37048,46 @@
               "string"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "PersonalSheetDto": {
+        "required": [
+          "id",
+          "status",
+          "templateVersion",
+          "data",
+          "consent"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "templateVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "data": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "consent": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConsentMetaDto"
+              }
+            ]
           }
         }
       },
@@ -42745,6 +43217,10 @@
               "null",
               "string"
             ]
+          },
+          "personalSheet": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

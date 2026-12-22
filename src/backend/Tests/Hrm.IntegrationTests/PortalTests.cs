@@ -111,7 +111,13 @@ public sealed partial class PortalTests(HrmFixture fx)
         response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
     }
 
-    private async Task FillAndSubmit(HttpClient http, Flow f, string taxId = TaxId, string? criminalDetails = null)
+    /// <summary>Розділ V за версією шаблону: з v3 — обов'язкові ознайомлення (§17).</summary>
+    private static object Consent(int version, bool? hasBenefits = null, string? benefits = null) => version >= 3
+        ? new { personal_data_consent = true, accuracy_confirmed = true, has_benefits = hasBenefits, benefits, ack_personal_data = true,
+            ack_internal_rules = true, signature_name = "Кандидатенко І. П." }
+        : new { personal_data_consent = true, accuracy_confirmed = true, signature_name = "Кандидатенко І. П." };
+
+    private async Task FillAndSubmit(HttpClient http, Flow f, string taxId = TaxId, string? criminalDetails = null, int version = 3)
     {
         (await Save(http, "header", new { vacancy = "Менеджер з продажу" })).EnsureSuccessStatusCode();
         (await Save(http, "personal", criminalDetails is null ? Personal(f.Email, taxId) : WithCriminalRecord(Personal(f.Email, taxId), criminalDetails)))
@@ -125,7 +131,7 @@ public sealed partial class PortalTests(HrmFixture fx)
             family = new[] { new { relation = "spouse", full_name = "Кандидатенко Марія", birth_date = "1992-02-02", tax_id = TaxId } },
             verification_consent = true
         })).EnsureSuccessStatusCode();
-        (await Save(http, "consent", new { personal_data_consent = true, accuracy_confirmed = true, signature_name = "Кандидатенко І. П." })).EnsureSuccessStatusCode();
+        (await Save(http, "consent", Consent(version))).EnsureSuccessStatusCode();
         await Upload(http, "id_card");
         await Upload(http, "tax_id");
         var submit = await http.PostAsync($"{Pub}/submit", null);
@@ -145,7 +151,7 @@ public sealed partial class PortalTests(HrmFixture fx)
     {
         var http = fx.PublicFactory.CreateClient();
         var template = JsonNode.Parse(await (await http.GetAsync($"{Pub}/template")).Content.ReadAsStringAsync())!;
-        template["version"]!.GetValue<int>().ShouldBe(2);
+        template["version"]!.GetValue<int>().ShouldBe(3);
         template["sections"]!.AsArray().Select(x => x!["id"]!.GetValue<string>()).ShouldContain("family");
     }
 

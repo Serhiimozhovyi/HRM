@@ -12,6 +12,12 @@ internal static class StaffEndpoints
     public static void Map(IEndpointRouteBuilder api)
     {
         var g = api.MapGroup("/portal").WithTags("Portal");
+        // Персональні дані (зокрема пільги й судимість) не лишаються в кеші браузера чи проксі.
+        g.AddEndpointFilter(async (ctx, next) =>
+        {
+            ctx.HttpContext.Response.Headers.CacheControl = "no-store";
+            return await next(ctx);
+        });
         var feature = CandidatePortalModule.QuestionnairesFeature.Key;
 
         // Рекрутер: надіслати (повторно надіслати) посилання на анкету за заявкою й бачити лише статус.
@@ -34,6 +40,10 @@ internal static class StaffEndpoints
 
         g.MapGet("/questionnaires/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetQuestionnaireQuery(id), ct))
             .WithName("getQuestionnaire").RequireFeature(feature).RequirePermission(PortalPermissions.QuestionnaireRead);
+
+        // «Особовий листок»: проєкція лише позначених полів, без розділу IV (TDD questionnaire-fields-v2, PR 2).
+        g.MapGet("/questionnaires/{id:guid}/personal-sheet", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetPersonalSheetQuery(id), ct))
+            .WithName("getQuestionnairePersonalSheet").RequireFeature(feature).RequirePermission(PortalPermissions.QuestionnaireRead);
 
         g.MapPut("/questionnaires/{id:guid}/sections/{sectionId}", (Guid id, string sectionId, SectionRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new CorrectSectionCommand(id, sectionId, body.Data), ct))

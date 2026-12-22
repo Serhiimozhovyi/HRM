@@ -32,6 +32,22 @@ internal sealed class DevelopmentNotifier(OnboardingNotifier notifier, ILearning
 
     public Task<LearningPlanNotice?> Plan(Guid idpId, CancellationToken ct) => directory.Plan(idpId, ct);
 
+    public Task<TrainingEventAudience?> TrainingAudience(Guid eventId, CancellationToken ct) => directory.TrainingAudience(eventId, ct);
+
+    public Task<TrainingEventRecipient?> TrainingRecipient(Guid eventId, Guid personId, CancellationToken ct) => directory.TrainingRecipient(eventId, personId, ct);
+
+    /// <summary>Змінні заходу: дата й час — за Києвом; місце й посилання — текст, який задав адміністратор навчання.</summary>
+    public static Dictionary<string, string> EventModel(TrainingEventNotice n, string link)
+    {
+        var at = TimeZoneInfo.ConvertTime(n.StartsAt, TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv"));
+        return new Dictionary<string, string>
+        {
+            ["course"] = n.CourseTitle, ["date"] = at.ToString("dd.MM.yyyy"), ["time"] = at.ToString("HH:mm"), ["place"] = n.Location ?? "—", ["link_text"] = n.OnlineLinkText ?? "—", ["link"] = link
+        };
+    }
+
+    public static string LeadLink(Guid eventId) => $"/development/my-events/{eventId}";
+
     public async Task<List<UserRef>> Users(IEnumerable<Guid?> ids, CancellationToken ct) => await notifier.Users(ids, ct);
 
     public Task<IReadOnlyList<UserRef>> Handlers(Guid departmentId, CancellationToken ct) => access.FindUsersByPermission(DevelopmentPermissionCodes.RequestHandle, departmentId, ct);
@@ -209,5 +225,63 @@ internal sealed class LearningPurgedHandler(NotificationsDbContext db) : IIntegr
         db.EmailOutbox.RemoveRange(await db.EmailOutbox.Where(e => keys.Contains(e.DedupeKey)).ToListAsync(ct));
         db.InboxItems.RemoveRange(await db.InboxItems.Where(e => keys.Contains(e.DedupeKey)).ToListAsync(ct));
         await db.SaveChangesAsync(ct);
+    }
+}
+
+/// <summary>
+/// Нагадування про захід (ТЗ 8, БВ-14): учаснику — коли й де; відповідальному — ще кількість учасників і скільки з них без облікового запису (ПІБ — лише в HRM).
+/// Захід перенесли, скасували чи він почався до доставки події — не надсилається.
+/// </summary>
+internal sealed class TrainingEventReminderHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime) : IIntegrationEventHandler<TrainingEventReminder>
+{
+    public async Task Handle(TrainingEventReminder evt, CancellationToken ct)
+    {
+        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Events, DevelopmentFeatureKeys.Reminders)
+            && await notifier.TrainingRecipient(evt.EventId, evt.PersonId, ct) is { UserId: { } user } r && r.Event.Status == "planned" && r.Event.Version == evt.Version)
+        {
+            var model = DevelopmentNotifier.EventModel(r.Event, r.Lead ? DevelopmentNotifier.LeadLink(evt.EventId) : "/me/learning");
+            if (r.Lead)
+            {
+                model["count"] = r.Event.Participants.ToString();
+                model["no_account"] = r.Event.WithoutAccount.ToString();
+            }
+            await notifier.Send(await notifier.Users([user], ct), r.Lead ? DevelopmentTemplateCodes.EventReminderLead : DevelopmentTemplateCodes.EventReminder, model,
+                $"development:event:{evt.EventId}:{evt.PersonId}:{evt.Step}:{evt.Version}", ct);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Захід перенесено: учасникам і відповідальному, раз на перенесення. Наступне перенесення чи скасування до доставки — це повідомлення зайве.</summary>
+internal sealed class TrainingEventRescheduledHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime) : IIntegrationEventHandler<TrainingEventRescheduled>
+{
+    public async Task Handle(TrainingEventRescheduled evt, CancellationToken ct)
+    {
+        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Events, DevelopmentFeatureKeys.Reminders)
+            && await notifier.TrainingAudience(evt.EventId, ct) is { } a && a.Event.Version == evt.Version && a.Event.Status != "cancelled")
+            await TrainingEventBroadcast.Send(notifier, a, DevelopmentTemplateCodes.EventRescheduled, $"development:event:{evt.EventId}:rescheduled:{evt.Version}", ct);
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Захід скасовано: учасникам і відповідальному.</summary>
+internal sealed class TrainingEventCancelledHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime) : IIntegrationEventHandler<TrainingEventCancelled>
+{
+    public async Task Handle(TrainingEventCancelled evt, CancellationToken ct)
+    {
+        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Events, DevelopmentFeatureKeys.Reminders)
+            && await notifier.TrainingAudience(evt.EventId, ct) is { } a && a.Event.Status == "cancelled")
+            await TrainingEventBroadcast.Send(notifier, a, DevelopmentTemplateCodes.EventCancelled, $"development:event:{evt.EventId}:cancelled:{evt.Version}", ct);
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+internal static class TrainingEventBroadcast
+{
+    public static async Task Send(DevelopmentNotifier notifier, TrainingEventAudience a, string code, string dedupe, CancellationToken ct)
+    {
+        await notifier.Send(await notifier.Users(a.ParticipantUserIds.Select(u => (Guid?)u), ct), code, DevelopmentNotifier.EventModel(a.Event, "/me/learning"), dedupe, ct);
+        if (a.ResponsibleUserId is { } lead)
+            await notifier.Send(await notifier.Users([lead], ct), code, DevelopmentNotifier.EventModel(a.Event, DevelopmentNotifier.LeadLink(a.Event.EventId)), dedupe, ct);
     }
 }
