@@ -46,7 +46,7 @@ public class PsychologyReviewTests
     private static readonly Guid Enterprise = Guid.NewGuid();
 
     private static IEnumerable<StatRow> Clients(int count, DateOnly day, string format = "online", string visit = "primary", string category = "employee") =>
-        Enumerable.Range(0, count).Select(_ => new StatRow(Enterprise, Guid.NewGuid(), day, visit, format, category, "stress"));
+        Enumerable.Range(0, count).Select(_ => new StatRow(Enterprise, Guid.NewGuid(), day, visit, format, category, "stress", Guid.NewGuid()));
 
     /// <summary>Приховування агрегатів Psychology — платформний алгоритм із тими самими параметрами, що й у <see cref="StatsService"/>.</summary>
     private static SmallCellSuppression<StatRow> Suppression(string period, DateOnly start) => new(period, start, 5, r => r.ClientId, r => r.HeldOn);

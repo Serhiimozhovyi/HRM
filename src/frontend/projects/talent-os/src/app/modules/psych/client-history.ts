@@ -20,7 +20,7 @@ import { PsychUnavailable } from './psych-unavailable';
                      [emptyTitle]="'psych.consultations.empty' | transloco" (rowActivate)="open($event)">
         <ng-template uiCell="heldOn" let-r>{{ r.heldOn | kyivDate }}</ng-template>
         <ng-template uiCell="visitType" let-r>{{ 'psych.visitType.' + r.visitType | transloco }}</ng-template>
-        <ng-template uiCell="topic" let-r>{{ topicTitle(r.topicCode) }}</ng-template>
+        <ng-template uiCell="topic" let-r>{{ topicTitles(r.topicCodes) }}</ng-template>
         <ng-template uiCell="stage" let-r>{{ r.veteranStage ? ('psych.stage.' + r.veteranStage | transloco) : '—' }}</ng-template>
         <ng-template uiCell="status" let-r><ui-status-badge [tone]="tone(r.status)">{{ 'psych.consultationStatus.' + r.status | transloco }}</ui-status-badge></ng-template>
       </ui-data-table>
@@ -49,6 +49,8 @@ export class ClientHistory implements OnInit {
     });
   }
 
-  protected topicTitle(code: string | null): string { return this.topics().find((t) => t.code === code)?.title ?? ''; }
+  protected topicTitles(codes: string[] | null | undefined): string {
+    return (codes ?? []).map((code) => this.topics().find((t) => t.code === code)?.title ?? '').filter((x) => !!x).join(', ');
+  }
   protected open(row: ConsultationHistoryItemDto): void { void this.router.navigate(['/psych/consultations', row.id]); }
 }

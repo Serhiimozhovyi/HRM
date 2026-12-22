@@ -61,7 +61,7 @@ public class PsychAccessBoundaryTests(HrmFixture fx) : IAsyncLifetime
         var client = (await Ok(await first.Client.Get($"{B}/consultations/{firstCard}")))["consultation"]!["client"]!["id"]!.GetValue<Guid>();
         await SetTopic(first, firstCard, "stress", "adaptation");
         var secondCard = (await Ok(await second.Client.Post($"{B}/consultations", new { clientId = client })))["id"]!.GetValue<Guid>();
-        await SetTopic(second, secondCard, "relations", null);
+        await SetTopic(second, secondCard, "conflicts", null);
         var lead = await _psych.Lead();
 
         await NamesOnDemand(true);
@@ -69,7 +69,7 @@ public class PsychAccessBoundaryTests(HrmFixture fx) : IAsyncLifetime
         {
             var history = await Ok(await second.Client.Get($"{B}/clients/{client}/history"));
             var own = Item(history, secondCard);
-            own["topicCode"]!.GetValue<string>().ShouldBe("relations");
+            own["topicCode"]!.GetValue<string>().ShouldBe("conflicts");
             var colleague = Item(history, firstCard);
             colleague["topicCode"].ShouldBeNull();
             colleague["veteranStage"].ShouldBeNull();
@@ -93,7 +93,7 @@ public class PsychAccessBoundaryTests(HrmFixture fx) : IAsyncLifetime
             var leadView = await Ok(await lead.Get($"{B}/clients/{client}/history"));
             Item(leadView, firstCard)["topicCode"]!.GetValue<string>().ShouldBe("stress");
             Item(leadView, firstCard)["veteranStage"]!.GetValue<string>().ShouldBe("adaptation");
-            Item(leadView, secondCard)["topicCode"]!.GetValue<string>().ShouldBe("relations");
+            Item(leadView, secondCard)["topicCode"]!.GetValue<string>().ShouldBe("conflicts");
         }
         finally { await NamesOnDemand(false); }
 

@@ -13,6 +13,8 @@ import { PsychUnavailable } from './psych-unavailable';
 
 const MIN_REASON = 10;
 const AUTOSAVE_MS = 3000;
+/** Ліміт тем на картку (Q-312); сервер перевіряє так само. */
+const MAX_TOPICS = 5;
 
 /**
  * Картка консультації (екран 02): дані працівника з Org (позначка «1С») або введені вручну, тип, тематика, етап ветерана, тривалість.
@@ -69,12 +71,6 @@ const AUTOSAVE_MS = 3000;
               </ui-form-field>
             </div>
             <div class="row">
-              <ui-form-field #tp [label]="'psych.card.topic' | transloco">
-                <select [id]="tp.controlId" [disabled]="!editable()" (change)="topic.set($any($event.target).value)" data-test="meta-topic">
-                  <option value="">—</option>
-                  @for (t of topics(); track t.code) { <option [value]="t.code" [selected]="topic() === t.code">{{ t.title }}</option> }
-                </select>
-              </ui-form-field>
               @if (category() === 'veteran') {
                 <ui-form-field #st [label]="'psych.card.stage' | transloco">
                   <select [id]="st.controlId" [disabled]="!editable()" (change)="stage.set($any($event.target).value)" data-test="meta-stage">
@@ -88,7 +84,22 @@ const AUTOSAVE_MS = 3000;
               </ui-form-field>
             </div>
             @if (editable()) {
-              <div class="row"><button uiButton type="button" (click)="saveMeta()" data-test="save-meta">{{ 'app.save' | transloco }}</button></div>
+              <fieldset class="topics" data-test="meta-topics">
+                <legend>{{ 'psych.card.topics' | transloco }}</legend>
+                <p class="ui-mute small" data-test="topics-hint">{{ 'psych.card.topicsHint' | transloco: { max: maxTopics, count: selected().length } }}</p>
+                @for (t of topicOptions(); track t.code) {
+                  <label class="row small"><input type="checkbox" [checked]="selected().includes(t.code)" [disabled]="selected().length >= maxTopics && !selected().includes(t.code)"
+                    (change)="toggleTopic(t.code, $any($event.target).checked)" [attr.data-test]="'topic-' + t.code" />
+                    {{ t.title }} @if (!t.active) { <span class="ui-mute">({{ 'psych.card.topicInactive' | transloco }})</span> }</label>
+                }
+              </fieldset>
+            } @else {
+              <div><h3>{{ 'psych.card.topics' | transloco }}</h3>
+                <div class="row" data-test="topics-readonly">@for (t of selected(); track t) { <span class="chip">{{ topicTitle(t) }}</span> } @empty { — }</div></div>
+            }
+            @if (editable()) {
+              @if (topicsMissing()) { <p class="small" role="alert" data-test="topics-missing">{{ 'psych.card.topicsMissing' | transloco }}</p> }
+              <div class="row"><button uiButton type="button" [disabled]="topicsMissing()" (click)="saveMeta()" data-test="save-meta">{{ 'app.save' | transloco }}</button></div>
             }
           </section>
 
@@ -155,7 +166,9 @@ const AUTOSAVE_MS = 3000;
       </ui-dialog>
     }
   `,
-  styles: `${PSYCH_STYLES} .pre { white-space: pre-wrap; }`,
+  styles: `${PSYCH_STYLES} .pre { white-space: pre-wrap; }
+    .topics { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
+    .topics legend { padding: 0; font-weight: 600; } .topics p { grid-column: 1 / -1; margin: 0; }`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ConsultationCard implements OnInit {
@@ -183,7 +196,12 @@ export class ConsultationCard implements OnInit {
   protected readonly format = signal('in_person');
   protected readonly visitType = signal('primary');
   protected readonly category = signal('employee');
-  protected readonly topic = signal('');
+  protected readonly selected = signal<string[]>([]);
+  protected readonly maxTopics = MAX_TOPICS;
+  /** Активні теми класифікатора й ті неактивні, що вже збережені в картці. */
+  protected readonly topicOptions = computed(() => this.topics().filter((t) => t.active || (this.c()?.topicCodes ?? []).includes(t.code)));
+  /** Теми вже були, а тепер знято всі: сервер вимагає щонайменше одну. */
+  protected readonly topicsMissing = computed(() => this.selected().length === 0 && (this.c()?.topicCodes ?? []).length > 0);
   protected readonly stage = signal('');
   protected readonly duration = signal('');
   protected readonly editable = computed(() => (this.c()?.status === 'draft') && !!this.c()?.isMine);
@@ -231,9 +249,15 @@ export class ConsultationCard implements OnInit {
   private apply(c: ConsultationDto): void {
     this.c.set(c);
     this.format.set(c.format); this.visitType.set(c.visitType); this.category.set(c.category);
-    this.topic.set(c.topicCode ?? ''); this.stage.set(c.veteranStage ?? '');
+    this.selected.set([...c.topicCodes]); this.stage.set(c.veteranStage ?? '');
     this.duration.set(c.durationMin == null ? '' : String(num(c.durationMin)));
   }
+
+  protected toggleTopic(code: string, on: boolean): void {
+    this.selected.update((list) => (on ? [...list.filter((x) => x !== code), code] : list.filter((x) => x !== code)));
+  }
+
+  protected topicTitle(code: string): string { return this.topics().find((t) => t.code === code)?.title ?? code; }
 
   protected saveMeta(): void {
     const c = this.c();
@@ -242,7 +266,7 @@ export class ConsultationCard implements OnInit {
     this.api.updatePsychConsultation({
       id: c.id,
       body: {
-        version: c.version, format: this.format(), visitType: this.visitType(), category: this.category(), topicCode: trimOrNull(this.topic()),
+        version: c.version, format: this.format(), visitType: this.visitType(), category: this.category(), topicCode: null, topicCodes: this.selected().length ? this.selected() : null,
         veteranStage: this.category() === 'veteran' ? trimOrNull(this.stage()) : null, durationMin: duration ? Number(duration) : null, startsAt: null,
       },
     }).subscribe({ next: (r) => { this.apply(r); this.toast.success(this.i18n.translate('psych.card.saved')); this.loadLog(); }, error: () => this.reload() });
