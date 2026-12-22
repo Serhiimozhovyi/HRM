@@ -78,7 +78,11 @@ public sealed class OnboardingModule : ModuleBase
 
     public static readonly FeatureDefinition AutomationExclusionFeature = new(
         "onboarding.automation-exclusion", "—", "Виключення новачка з автоматизації",
-        "Кадровик може виключити новачка з автоматизації навчання й адаптації із зазначенням причини: нагадування йому й автопризначення курсів зупиняються, пункти плану лишаються. Вимкнено — дії немає, а наявні виключення не діють.");
+        "Кадровик може виключити новачка з автоматизації навчання й адаптації із зазначенням причини: нагадування йому й автопризначення курсів зупиняються, пункти плану лишаються. Якщо вимкнено, дії немає, а наявні виключення не діють.");
+
+    public static readonly FeatureDefinition WorkplaceReminderFeature = new(
+        "onboarding.workplace-reminder", "—", "Нагадування керівнику про робоче місце новачка",
+        "Керівник отримує нагадування підготувати робоче місце за кілька днів до виходу новачка (Settings onboarding.workplace-remind-days). Працює разом із нагадуваннями адаптації. Якщо вимкнено, цього нагадування немає.");
 
     public static readonly FeatureDefinition RetentionFeature = new(
         "onboarding.retention", "—", "Ретенція скасованих справ",
@@ -105,7 +109,7 @@ public sealed class OnboardingModule : ModuleBase
     public override Type DbContextType => typeof(OnboardingDbContext);
 
     public override IReadOnlyList<FeatureDefinition> Features =>
-        [ModuleFeature, AutoCreateFeature, WelcomeAutoSendFeature, RemindersFeature, ProbationFeature, NewcomerCabinetFeature, AutomationExclusionFeature, RetentionFeature,
+        [ModuleFeature, AutoCreateFeature, WelcomeAutoSendFeature, RemindersFeature, ProbationFeature, NewcomerCabinetFeature, AutomationExclusionFeature, WorkplaceReminderFeature, RetentionFeature,
          OffboardingFeature, ExitInterviewFeature, DeactivateAccountFeature, OrgReconcileFeature];
 
     /// <summary>
@@ -121,7 +125,9 @@ public sealed class OnboardingModule : ModuleBase
             OffboardingSettings.DefaultRemindCooldownHours.ToString(), OffboardingSettings.RemindCooldownMinHours, OffboardingSettings.RemindCooldownMaxHours,
             Permission: SettingDefinition.HrPolicyPermission),
         new("onboarding.remind-before-days", "Адаптація й звільнення: за скільки днів нагадувати про строк пункту", SettingValueType.Int, "2", 0, 30, Permission: SettingDefinition.HrPolicyPermission),
-        new("onboarding.escalate-after-days", "Адаптація й звільнення: через скільки днів прострочення ескалювати до HRBP", SettingValueType.Int, "3", 1, 30, Permission: SettingDefinition.HrPolicyPermission)
+        new("onboarding.escalate-after-days", "Адаптація й звільнення: через скільки днів прострочення ескалювати до HRBP", SettingValueType.Int, "3", 1, 30, Permission: SettingDefinition.HrPolicyPermission),
+        new(OnboardingSettings.WorkplaceRemindDays, "Адаптація: за скільки днів до виходу новачка нагадати керівнику підготувати робоче місце (0 означає не нагадувати)", SettingValueType.Int,
+            OnboardingSettings.DefaultWorkplaceRemindDays.ToString(), 0, 30, Permission: SettingDefinition.HrPolicyPermission)
     ];
 
     public override IReadOnlyList<Permission> Permissions =>

@@ -132,6 +132,13 @@ public sealed record OnboardingCheckpointsBackfilled(Guid CaseId, Guid Departmen
 [IntegrationEvent("onboarding.probation-decision-due")]
 public sealed record ProbationDecisionDue(Guid CaseId, Guid DepartmentId, int DaysLeft) : IIntegrationEvent;
 
+/// <summary>
+/// Скоро вихід новачка, а робоче місце ще не підготовлено: нагадування керівнику справи (без керівника — кадровикам підрозділу), один раз на
+/// дату виходу (<see cref="StartDate"/> — у ключі дедуплікації).
+/// </summary>
+[IntegrationEvent("onboarding.workplace-due")]
+public sealed record OnboardingWorkplaceDue(Guid CaseId, Guid DepartmentId, DateOnly StartDate) : IIntegrationEvent;
+
 [IntegrationEvent("onboarding.probation-decided")]
 public sealed record ProbationDecided(Guid CaseId, Guid DepartmentId, string Decision, DateOnly? NewEndDate) : IIntegrationEvent;
 

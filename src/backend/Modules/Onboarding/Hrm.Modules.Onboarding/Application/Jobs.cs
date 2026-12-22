@@ -129,10 +129,37 @@ internal sealed partial class OnboardingJobs(
             await db.SaveChangesAsync(ct);
             db.ChangeTracker.Clear();
         }
+        if (await toggles.IsEnabled(OnboardingModule.WorkplaceReminderFeature.Key, ct)) events += await RemindWorkplace(today, ct);
         if (await toggles.IsEnabled(OnboardingFeatureKeys.Offboarding, ct)) events += await RemindExitTasks(today, now, before, escalateAfter, ct);
         if (await toggles.IsEnabled(OnboardingModule.ProbationFeature.Key, ct)) events += await RemindDecisions(today, ct);
         if (events > 0) logger.LogInformation("Нагадувань адаптації: {Count}", events);
         return events;
+    }
+
+    /// <summary>
+    /// Керівнику за N днів до виходу (поріг Settings) — підготувати робоче місце; один раз на дату виходу. Якщо всі пункти «Робоче місце» вже
+    /// закрито, нагадувати нема про що.
+    /// </summary>
+    private async Task<int> RemindWorkplace(DateOnly today, CancellationToken ct)
+    {
+        var days = await settings.Get(OnboardingSettings.WorkplaceRemindDays, OnboardingSettings.DefaultWorkplaceRemindDays, ct);
+        if (days <= 0) return 0;
+        var horizon = today.AddDays(days);
+        var events = 0;
+        while (true)
+        {
+            var cases = await db.Cases.Where(c => c.Status == CaseStatuses.Preboarding && c.StartDate > today && c.StartDate <= horizon
+                    && (c.WorkplaceRemindedFor == null || c.WorkplaceRemindedFor != c.StartDate)
+                    && (!db.Tasks.Any(t => t.CaseId == c.Id && t.Category == Categories.Workplace)
+                        || db.Tasks.Any(t => t.CaseId == c.Id && t.Category == Categories.Workplace
+                            && (t.Status == TaskStatuses.Open || t.Status == TaskStatuses.PendingApproval))))
+                .OrderBy(c => c.Id).Take(Batch).ToListAsync(ct);
+            if (cases.Count == 0) return events;
+            foreach (var c in cases) c.RaiseWorkplaceDue(c.StartDate!.Value);
+            events += cases.Count;
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+        }
     }
 
     /// <summary>Керівнику за 14 і 3 дні (пороги Settings) до кінця ВТ — по одному нагадуванню на поріг.</summary>

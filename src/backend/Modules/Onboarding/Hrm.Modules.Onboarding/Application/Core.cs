@@ -27,6 +27,9 @@ public static class OnboardingSettings
     public const int DefaultCheckpointGraceDays = 5;
     public const string DecisionRemindDays = "onboarding.decision-remind-days";
     public const string DefaultDecisionRemindDays = "14,3";
+    /// <summary>За скільки днів до виходу нагадати керівнику про робоче місце; 0 — не нагадувати.</summary>
+    public const string WorkplaceRemindDays = "onboarding.workplace-remind-days";
+    public const int DefaultWorkplaceRemindDays = 3;
     public const string RetentionDays = "onboarding.retention-days";
     public const int DefaultRetentionDays = 180;
     public const string WelcomeTemplate = "onboarding.welcome-template";

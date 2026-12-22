@@ -1598,6 +1598,10 @@ namespace Hrm.Modules.Onboarding.Migrations
                         .HasColumnType("character varying(320)")
                         .HasColumnName("work_email_norm");
 
+                    b.Property<DateOnly?>("WorkplaceRemindedFor")
+                        .HasColumnType("date")
+                        .HasColumnName("workplace_reminded_for");
+
                     b.Property<uint>("xmin")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()

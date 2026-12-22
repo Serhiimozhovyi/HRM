@@ -83,4 +83,52 @@ public partial class OnboardingTests
         }
         finally { await fx.EnableAllToggles(); }
     }
+
+    [Fact]
+    public async Task Manager_is_reminded_once_to_prepare_the_workplace_and_again_after_the_start_date_moves()
+    {
+        var h = await Hire();
+        Task<int> Notices(Guid user) => Count($"notify.inbox_item where user_id = '{user}' and dedupe_key like 'onboarding.workplace-due:{h.Case}:%'");
+        async Task Remind() { await Reminders(); await fx.Drain(); }
+
+        await Update(h.S.Hr, h.Case, Today().AddDays(10));
+        await Remind();
+        (await Notices(h.S.ManagerUser.Id)).ShouldBe(0, "до виходу ще далеко");
+
+        await Update(h.S.Hr, h.Case, Today().AddDays(3));
+        await Remind();
+        await Remind();
+        (await Notices(h.S.ManagerUser.Id)).ShouldBe(1);
+        (await Count($"notify.inbox_item where user_id = '{h.S.ManagerUser.Id}' and dedupe_key like 'onboarding.workplace-due:{h.Case}:%' and link = '/onboarding/{h.Case}'")).ShouldBe(1);
+
+        await Update(h.S.Hr, h.Case, Today().AddDays(2));
+        await Remind();
+        (await Notices(h.S.ManagerUser.Id)).ShouldBe(2, "дату виходу перенесено");
+
+        // Усі пункти «Робоче місце» закрито: нагадувати нема про що.
+        await Update(h.S.Hr, h.Case, Today().AddDays(1));
+        await fx.Exec($"update onboard.case_task set category = 'workplace', status = 'done' where case_id = '{h.Case}' and category = 'equipment'");
+        await fx.Exec($"update onboard.case_task set status = 'done' where case_id = '{h.Case}' and category = 'workplace'");
+        await Remind();
+        (await Notices(h.S.ManagerUser.Id)).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Workplace_reminder_goes_to_hr_without_a_manager_and_is_off_with_its_toggle()
+    {
+        var h = await Hire();
+        await Update(h.S.Hr, h.Case, Today().AddDays(2));
+        var hr = await fx.CreateUser("hr_admin", ScopeKind.Subtree, h.S.Org.East);
+        await fx.Exec($"update onboard.onboarding_case set manager_user_id = null where id = '{h.Case}'");
+        await fx.Exec("update settings.feature_toggle set enabled = false where key = 'onboarding.workplace-reminder'");
+        try
+        {
+            await Reminders();
+            (await Count($"platform.outbox_message where type = 'onboarding.workplace-due' and payload->>'CaseId' = '{h.Case}'")).ShouldBe(0);
+        }
+        finally { await fx.EnableAllToggles(); }
+        await Reminders();
+        await fx.Drain();
+        (await Count($"notify.inbox_item where user_id = '{hr.Id}' and dedupe_key like 'onboarding.workplace-due:{h.Case}:%'")).ShouldBe(1);
+    }
 }
