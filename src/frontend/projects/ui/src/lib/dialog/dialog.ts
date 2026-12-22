@@ -1,6 +1,7 @@
 import { A11yModule } from '@angular/cdk/a11y';
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, input, output, viewChild } from '@angular/core';
 import { UiIcon } from '../icon/icon';
+import { reclaimFocus } from '../modal-focus';
 
 let nextId = 0;
 
@@ -10,10 +11,11 @@ let nextId = 0;
  */
 @Component({
   selector: 'ui-dialog',
+  host: { '(document:keydown)': 'lost($event)' },
   imports: [A11yModule, UiIcon],
   template: `
     <div class="backdrop" role="presentation" (click)="closed.emit()" (keydown.escape)="closed.emit()"></div>
-    <section class="panel" role="dialog" aria-modal="true" [attr.aria-labelledby]="titleId"
+    <section #panel tabindex="-1" class="panel" role="dialog" aria-modal="true" [attr.aria-labelledby]="titleId"
              cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="closed.emit()">
       <header>
         <h2 [id]="titleId">{{ title() }}</h2>
@@ -28,6 +30,7 @@ let nextId = 0;
     .backdrop { position: absolute; inset: 0; background: var(--ui-scrim); }
     .panel { position: relative; width: min(560px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow: auto;
       background: var(--ui-bg); border-radius: var(--ui-r-2); box-shadow: var(--ui-shadow-pop); display: flex; flex-direction: column; }
+    .panel:focus { outline: none; }
     header { display: flex; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--ui-line); }
     h2 { font-size: 15px; font-weight: 600; flex: 1; }
     .x { border: 0; background: none; cursor: pointer; color: var(--ui-mute); padding: 4px; border-radius: 6px; }
@@ -42,4 +45,7 @@ export class UiDialog {
   readonly closeLabel = input('Закрити');
   readonly closed = output<void>();
   protected readonly titleId = `ui-dialog-${nextId++}`;
+  private readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
+
+  protected lost(e: KeyboardEvent): void { if (reclaimFocus(this.panel().nativeElement, e) && e.key === 'Escape') this.closed.emit(); }
 }

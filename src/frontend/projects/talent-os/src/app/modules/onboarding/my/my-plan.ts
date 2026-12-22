@@ -29,7 +29,7 @@ import { OnboardingFeatures } from '../onboarding-features';
             <h1>{{ 'onboarding.my.welcome' | transloco: { position: p.positionName ?? '' } }}</h1>
             <p class="lead">{{ lead(p) }}</p>
             <div class="facts">
-              @if (p.startDate) { <span><ui-icon name="calendar" [size]="14" /> {{ 'onboarding.my.firstDay' | transloco }}: <b class="ui-mono">{{ p.startDate | kyivDate }}</b>@if (p.firstDayTime) {, {{ shortTime(p.firstDayTime) }}}</span> }
+              @if (p.startDate) { <span><ui-icon name="calendar" [size]="14" /> {{ 'onboarding.my.firstDay' | transloco }}: <b class="ui-mono">{{ p.startDate | kyivDate }}</b>@if (p.firstDayTime) {{{ ', ' + shortTime(p.firstDayTime) }}}</span> }
               @if (p.workAddress) { <span>{{ 'onboarding.my.address' | transloco }}: <b>{{ p.workAddress }}</b></span> }
               @if (p.meetBy) { <span>{{ 'onboarding.my.meetBy' | transloco }}: <b>{{ p.meetBy }}</b></span> }
             </div>

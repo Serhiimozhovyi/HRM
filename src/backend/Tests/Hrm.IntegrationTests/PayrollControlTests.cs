@@ -483,6 +483,13 @@ public class PayrollControlTests(HrmFixture fx) : IAsyncLifetime
         }
         (await Client(cnb).GetJson($"{AlertsApi}/{id}"))["value"]!.GetValue<decimal>().ShouldBe(6.7m);
 
+        // Без знімка місяця назви — поточні з оргструктури, а не «—».
+        await fx.Exec($"delete from reports.department_month where department_id = '{w.Root.Id}'");
+        await fx.Exec($"delete from reports.enterprise_month where enterprise_id = '{w.Org.EnterpriseId}'");
+        var subject = (await Client(cnb).GetJson($"{AlertsApi}/{id}"))["subject"]!;
+        subject["label"]!.GetValue<string>().ShouldStartWith("ФОП Корінь");
+        subject["enterpriseLabel"]!.GetValue<string>().ShouldNotBe("—");
+
         // Поріг вищий за перевищення — алерт закривається.
         await RunAlerts();
         (await Count(open)).ShouldBe(1);

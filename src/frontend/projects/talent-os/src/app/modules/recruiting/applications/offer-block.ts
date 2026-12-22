@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { OfferDto, OfferLetterPreviewDto, OfferStepDto, OfferViewDto, RecruitingService } from 'api';
@@ -37,7 +37,7 @@ import { quiet } from '../../psych/psych-common';
             <ui-form-field #sd [label]="'hiring.offer.startDate' | transloco">
               <ui-date-input [inputId]="sd.controlId" formControlName="startDate" data-test="offer-start" />
             </ui-form-field>
-            <ui-form-field #sa [label]="'hiring.offer.salary' | transloco">
+            <ui-form-field #sa [label]="'hiring.offer.salary' | transloco" [hint]="v.salaryVisible ? '' : ((v.current?.salaryFilled ? 'hiring.offer.salaryFilledHint' : 'hiring.offer.salaryByHr') | transloco)">
               @if (v.salaryVisible) {
                 <input [id]="sa.controlId" type="number" min="1" step="0.01" formControlName="salaryAmount" data-test="offer-salary" />
               } @else {
@@ -61,11 +61,12 @@ import { quiet } from '../../psych/psych-common';
                 {{ (v.current?.status === 'draft' ? 'hiring.offer.save' : 'hiring.offer.create') | transloco }}
               </button>
               @if (v.current?.status === 'draft') {
-                <button uiButton type="button" [disabled]="busy() || !v.canSubmit || form.dirty" (click)="submit(v)" data-test="offer-submit">{{ 'hiring.offer.submit' | transloco }}</button>
+                <button uiButton type="button" [disabled]="busy() || !v.canSubmit || form.dirty || !!missing()" (click)="submit(v)" data-test="offer-submit">{{ 'hiring.offer.submit' | transloco }}</button>
               }
               @if (v.current?.status === 'draft') {
                 @if (!v.canSubmit) { <span class="ui-mute" data-test="offer-submit-stage">{{ 'hiring.offer.submitStage' | transloco }}</span> }
                 @else if (form.dirty) { <span class="ui-mute" data-test="offer-submit-dirty">{{ 'hiring.offer.submitDirty' | transloco }}</span> }
+                @else if (missing(); as m) { <span class="ui-mute" data-test="offer-missing-fields">{{ 'hiring.offer.submitMissing' | transloco: { fields: m } }}</span> }
               }
             </div>
           </form>
@@ -211,8 +212,9 @@ import { quiet } from '../../psych/psych-common';
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class OfferBlock implements OnInit {
+export class OfferBlock {
   readonly applicationId = input.required<string>();
+  readonly stage = input<string | null>(null);
   /** Оферу немає або він недоступний (тогл, права): сторінка погоджувача показує порожній стан. */
   readonly unavailable = output<void>();
 
@@ -230,6 +232,13 @@ export class OfferBlock implements OnInit {
   /** Кроки чинної версії; після повернення лишаються видимими разом із коментарем, доки не створено нову чернетку. */
   protected readonly steps = computed(() => this.stepsOf(this.view()?.current?.id));
   protected readonly mine = computed(() => this.steps().filter((s) => s.canDecide));
+  /** Чого бракує збереженій чернетці для подання (ті самі умови перевіряє сервер, 422 `offer_incomplete`). */
+  protected readonly missing = computed(() => {
+    const o = this.view()?.current;
+    if (!o) return '';
+    const empty: [boolean, string][] = [[!o.positionName, 'position'], [!o.startDate, 'startDate'], [!o.salaryFilled, 'salaryShort'], [!o.respondBy, 'respondBy']];
+    return empty.filter(([e]) => e).map(([, k]) => this.i18n.translate(`hiring.offer.${k}`).toLowerCase()).join(', ');
+  });
   protected readonly form = new FormGroup({
     positionName: new FormControl('', { nonNullable: true }),
     startDate: new FormControl('', { nonNullable: true }),
@@ -239,7 +248,10 @@ export class OfferBlock implements OnInit {
     conditions: new FormControl('', { nonNullable: true }),
   });
 
-  ngOnInit(): void { this.load(); }
+  constructor() {
+    // Етап найму змінює дозволені дії (подання, відповідь), тому після переходу перечитуємо офер.
+    effect(() => { this.stage(); this.applicationId(); untracked(() => this.load()); });
+  }
 
   /** Тогл вимкнено чи немає доступу (404/403) — блок не показується; тост не потрібен. */
   protected load(): void {

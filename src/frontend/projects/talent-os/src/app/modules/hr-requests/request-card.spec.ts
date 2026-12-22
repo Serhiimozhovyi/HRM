@@ -93,6 +93,16 @@ describe('RequestCard', () => {
     await fixture.whenStable();
     expect(listExitCases).toHaveBeenCalledWith({ requestId: 'r1', limit: 1 }, expect.anything());
     expect(el.querySelector('[data-test="to-exit-case"]')?.getAttribute('href')).toBe('/offboarding/x1');
+    expect(el.querySelector('[data-test="dismissal-hint"]')).toBeNull();
+  });
+
+  it('звільнення погоджено, справи ще немає: пояснення замість порожнечі', async () => {
+    const { fixture, el } = setup(hrCard({ typeCode: 'dismissal', status: 'done' }), ['hradmin.request.read', 'offboarding.case.read']);
+    listExitCases.mockReturnValue(of({ items: [], nextCursor: null }));
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="to-exit-case"]')).toBeNull();
+    expect(el.querySelector('[data-test="dismissal-hint"]')).not.toBeNull();
+    fixture.destroy();
   });
 
   it('коментар кадровика: нотатка йде як internal; «Виконано» передає файли виконання', async () => {

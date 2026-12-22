@@ -30,6 +30,14 @@ describe('MoveDialog', () => {
   }
   const q = (f: { nativeElement: HTMLElement }, sel: string) => f.nativeElement.querySelector(sel) as HTMLElement;
 
+  it('без заданого етапу пропонує наступний за поточним, а не перший у списку', async () => {
+    const f = render('');
+    f.componentRef.setInput('initialStage', null);
+    f.componentRef.setInput('currentStage', 'screening');
+    await f.whenStable();
+    expect((q(f, 'select') as HTMLSelectElement).value).toBe('hr_interview');
+  });
+
   it('виключає поточний етап зі списку цілей', async () => {
     const f = render('screening');
     await f.whenStable();

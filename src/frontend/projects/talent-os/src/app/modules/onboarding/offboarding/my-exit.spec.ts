@@ -50,12 +50,12 @@ describe('MyExit', () => {
     reason.value = 'salary'; reason.dispatchEvent(new Event('change'));
     (el.querySelectorAll('[data-test="q-pay"] input')[3] as HTMLInputElement).dispatchEvent(new Event('change'));
     (el.querySelectorAll('[data-test="q-recommend"] input')[1] as HTMLInputElement).dispatchEvent(new Event('change'));
-    const c = el.querySelector('[data-test="my-comment"]') as HTMLTextAreaElement;
-    c.value = 'Дякую'; c.dispatchEvent(new Event('input'));
+    // «Коментар» уже є серед питань анкети — другого поля з такою назвою немає.
+    expect(el.querySelector('[data-test="my-comment"]')).toBeNull();
     await fixture.whenStable();
     (el.querySelector('[data-test="my-submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();
-    expect(submit).toHaveBeenCalledWith({ body: { answers: { main_reason: 'salary', pay: 4, recommend: false }, comment: 'Дякую', declined: false } });
+    expect(submit).toHaveBeenCalledWith({ body: { answers: { main_reason: 'salary', pay: 4, recommend: false }, comment: null, declined: false } });
     expect(el.querySelector('[data-test="my-thanks"]')).not.toBeNull();
     expect(el.querySelector('[data-test="exit-form-exit-leaver"]')).toBeNull();
     expect(el.querySelector('[data-test="my-interview-state"]')?.textContent).toContain('заповнено');

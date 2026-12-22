@@ -35,7 +35,7 @@ internal static class InputRules
 /// </summary>
 internal sealed class ApplicationHiredHandler(
     OnboardingDbContext db, IFeatureToggles toggles, IApplicationDirectory applications, ICandidateContactDirectory contacts,
-    IOrgDirectory org, IFutureEmployeeLookup futureEmployees, CaseBuilder builder, TimeProvider time)
+    IOrgDirectory org, IFutureEmployeeLookup futureEmployees, IAcceptedOfferDirectory offers, CaseBuilder builder, ISettings settings, TimeProvider time)
     : IIntegrationEventHandler<ApplicationStageChanged>
 {
     public async Task Handle(ApplicationStageChanged evt, CancellationToken ct)
@@ -62,8 +62,10 @@ internal sealed class ApplicationHiredHandler(
             unit?.PositionId, unit?.PositionName ?? application.VacancyTitle, evt.ManagerUserId, templateId.Value, !positionKnown);
         // Керівника визначає Recruiting: керівник штатної одиниці (якщо його особу прив'язано до облікового запису), інакше автор заявки на
         // підбір. Без нього справа без керівника («призначте керівника», погодження — кадровику): рекрутер, що створив заявку кандидата, ним не стає.
+        await ApplyOffer(c, ct);
         db.Cases.Add(c);
         await builder.AddTasks(c, templateId.Value, [], ct);
+        await builder.PlanCheckpoints(c, ct);
         CaseLog.Add(db, c.Id, "created", null, time.GetUtcNow(),
             new { source = c.Source, applicationId = c.ApplicationId, templateId, managerMissing = c.ManagerMissing });
         try
@@ -75,6 +77,20 @@ internal sealed class ApplicationHiredHandler(
             // Паралельна подія вже створила справу цієї заявки.
             db.ChangeTracker.Clear();
         }
+    }
+
+    /// <summary>
+    /// Дата виходу й випробувальний строк — з прийнятого оферу (БВ-1), щоб кадровик не вносив їх удруге. Дату поза допустимими межами
+    /// не переносимо: її вкаже кадровик. Строк 0 міс. — випробування немає, тож і кінця немає; не вказано — типовий із налаштувань.
+    /// </summary>
+    private async Task ApplyOffer(OnboardingCase c, CancellationToken ct)
+    {
+        var terms = await offers.Get(c.ApplicationId!.Value, ct);
+        if (terms?.StartDate is not { } start || !StartDateRules.InRange(start, Kyiv.Today(time))) return;
+        c.SetSchedule(start, null, null, null);
+        var days = await settings.Get(OnboardingSettings.ProbationDays, OnboardingSettings.DefaultProbationDays, ct);
+        var max = await settings.Get(OnboardingSettings.ProbationMaxDays, OnboardingSettings.DefaultProbationMaxDays, ct);
+        c.SetProbationEnd(Deadlines.ProbationEnd(start, terms.ProbationMonths, days, max));
     }
 }
 
@@ -209,9 +225,11 @@ internal static class StartDateRules
     public const int MaxPastDays = 90;
     public const int MaxFutureDays = 365;
 
+    public static bool InRange(DateOnly start, DateOnly today) => start >= today.AddDays(-MaxPastDays) && start <= today.AddDays(MaxFutureDays);
+
     public static void Ensure(DateOnly start, DateOnly today)
     {
-        if (start < today.AddDays(-MaxPastDays) || start > today.AddDays(MaxFutureDays))
+        if (!InRange(start, today))
             throw new AppException("start_date_out_of_range",
                 $"Дата виходу має бути в межах від {MaxPastDays} днів тому до {MaxFutureDays} днів уперед.");
     }

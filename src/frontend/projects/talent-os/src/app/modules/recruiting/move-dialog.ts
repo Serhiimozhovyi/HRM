@@ -142,8 +142,14 @@ export class MoveDialog implements OnInit {
       this.form.controls.sendLetter.setValue(!!p && p.hasTemplate && p.candidateHasEmail);
     });
 
-    const first = this.initialStage() ?? this.targets()[0]?.code ?? '';
-    this.form.controls.stage.setValue(first);
+    this.form.controls.stage.setValue(this.initialStage() ?? this.nextStage());
+  }
+
+  /** Без вибраного етапу пропонуємо наступний за поточним (не відмову й не крок назад). */
+  private nextStage(): string {
+    const all = this.stages();
+    const at = all.findIndex((s) => s.code === this.currentStage());
+    return (all.slice(at + 1).find((s) => s.code !== REJECTED_STAGE) ?? this.targets()[0])?.code ?? '';
   }
 
   protected submit(): void {

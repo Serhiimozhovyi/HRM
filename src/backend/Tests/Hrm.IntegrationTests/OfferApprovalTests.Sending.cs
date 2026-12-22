@@ -227,4 +227,21 @@ public partial class OfferApprovalTests
         await fx.Exec("update settings.feature_toggle set enabled = false where key = 'recruiting.offer'");
         await a.S.MoveOk(a.S.RecruiterEast, a.Application, "hired", sendLetter: false);
     }
+
+    [Fact]
+    public async Task Accepted_offer_gives_the_onboarding_case_its_start_date_and_probation_end()
+    {
+        var a = await Approved();
+        var start = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(20);
+        await fx.Exec($"update recruit.offer set start_date = '{start:yyyy-MM-dd}' where application_id = '{a.Application}'");
+        (await Send(a, sendLetter: false)).EnsureSuccessStatusCode();
+        (await Respond(a, accepted: true)).EnsureSuccessStatusCode();
+        await a.S.MoveOk(a.S.RecruiterEast, a.Application, "hired", sendLetter: false);
+        await fx.Drain();
+
+        var where = $"from onboard.onboarding_case where application_id = '{a.Application}'";
+        (await fx.Sql<DateOnly?>($"select start_date as \"Value\" {where}")).ShouldBe(start);
+        (await fx.Sql<DateOnly?>($"select probation_end_date as \"Value\" {where}")).ShouldBe(start.AddMonths(3).AddDays(-1));
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from onboard.checkpoint where case_id = (select id {where})")).ShouldBeGreaterThan(0);
+    }
 }

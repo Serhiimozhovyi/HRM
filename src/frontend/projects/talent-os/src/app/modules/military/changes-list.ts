@@ -57,7 +57,7 @@ const PAGE_SIZE = 25;
                 @for (f of c.fields; track f) {
                   <div class="small">
                     <span class="mute">{{ 'military.field.' + f | transloco }}</span>
-                    @if (c.values[f]; as v) { : {{ show(f, v.was) }} → <strong>{{ show(f, v.became) }}</strong> }
+                    @if (c.values[f]; as v) {{{ ': ' + show(f, v.was) }} → <strong>{{ show(f, v.became) }}</strong> }
                   </div>
                 }
               </td>

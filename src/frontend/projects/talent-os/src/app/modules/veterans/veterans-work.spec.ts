@@ -110,7 +110,7 @@ describe('F-109: супровід ветеранів і матеріали', () 
     await click(el, '[data-test="vet-accept-start"]', stable);
     await click(el, '[data-test="vet-accept-confirm"]', stable);
     expect(api.acceptVeteranSuggestion).toHaveBeenCalledTimes(1);
-    expect(api.acceptVeteranSuggestion.mock.calls[0][0]).toEqual({ id: 's1', body: expect.objectContaining({ consentGivenOn: '2026-12-10', category: 'demobilized', version: null }) });
+    expect(api.acceptVeteranSuggestion.mock.calls[0][0]).toEqual({ id: 's1', body: expect.objectContaining({ consentGivenOn: '2026-12-10', category: 'demobilized', preferredContact: 'in_person', version: null }) });
     expect(rows(el)).toEqual(['s2']);
     expect($(el, '[data-test="vet-case-opened"]')).not.toBeNull();
     expect($(el, '[data-test="vet-case-code"]')!.textContent).toContain('В-007');

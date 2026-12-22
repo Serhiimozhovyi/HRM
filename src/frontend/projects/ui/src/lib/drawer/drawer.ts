@@ -1,6 +1,7 @@
 import { A11yModule } from '@angular/cdk/a11y';
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, input, output, viewChild } from '@angular/core';
 import { UiIcon } from '../icon/icon';
+import { reclaimFocus } from '../modal-focus';
 
 let nextId = 0;
 
@@ -18,10 +19,11 @@ function fromField(e: KeyboardEvent): boolean {
  */
 @Component({
   selector: 'ui-drawer',
+  host: { '(document:keydown)': 'lost($event)' },
   imports: [A11yModule, UiIcon],
   template: `
     <div class="scrim" role="presentation" (click)="closed.emit()"></div>
-    <section class="panel" role="dialog" aria-modal="true" [attr.aria-labelledby]="titleId" [style.width.px]="width()"
+    <section #panel tabindex="-1" class="panel" role="dialog" aria-modal="true" [attr.aria-labelledby]="titleId" [style.width.px]="width()"
              cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown)="key($event)" data-test="drawer">
       <header>
         <div class="ttl">
@@ -53,6 +55,7 @@ function fromField(e: KeyboardEvent): boolean {
     .scrim { position: absolute; inset: 0; background: var(--ui-scrim-soft); }
     .panel { position: relative; max-width: calc(100vw - 48px); height: 100%; background: var(--ui-bg); box-shadow: var(--ui-shadow-pop);
       border-left: 1px solid var(--ui-line); display: flex; flex-direction: column; animation: ui-drawer-in 180ms ease-out; }
+    .panel:focus { outline: none; }
     header { display: flex; align-items: flex-start; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--ui-line); }
     .ttl { flex: 1; min-width: 0; }
     h2 { font-size: 16px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
@@ -85,6 +88,10 @@ export class UiDrawer {
   readonly prev = output<void>();
   readonly next = output<void>();
   protected readonly titleId = `ui-drawer-${nextId++}`;
+
+  private readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
+
+  protected lost(e: KeyboardEvent): void { if (reclaimFocus(this.panel().nativeElement, e)) this.key(e); }
 
   protected key(e: KeyboardEvent): void {
     if (e.key === 'Escape') { e.stopPropagation(); this.closed.emit(); return; }

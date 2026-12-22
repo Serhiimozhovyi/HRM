@@ -38,6 +38,18 @@ describe('RequestForm', () => {
     expect(el.querySelector('[data-test="request-form"]')).toBeNull();
   });
 
+  it('чернетка без працівника не надсилається на сервер: помилка біля поля, фокус на ньому', async () => {
+    const { fixture, el } = setup({ type: 'salary_change' });
+    document.body.appendChild(el);
+    await fixture.whenStable();
+    (el.querySelector('[data-test="form-save"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(create).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Оберіть працівника зі списку');
+    expect(document.activeElement).toBe(el.querySelector('[data-test="subject-search"]'));
+    expect(el.querySelector('[data-test="field-newSalary"]')?.getAttribute('aria-invalid')).toBeNull();
+  });
+
   it('зміна окладу: сума позначена конфіденційною, без обов\'язкових полів запит не надсилається, потім створення й надсилання', async () => {
     const { fixture, nav, el } = setup({ type: 'salary_change' });
     await fixture.whenStable();

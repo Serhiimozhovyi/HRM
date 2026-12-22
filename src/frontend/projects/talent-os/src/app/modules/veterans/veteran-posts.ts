@@ -1,5 +1,4 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { VeteranPostRowDto, VeteransService } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiPageHeader, UiStatusBadge } from 'ui';
@@ -9,17 +8,17 @@ import { num, quiet } from '../hr-control/control-common';
 import { VeteranPostForm } from './veteran-post-form';
 import { VeteranPostPanel } from './veteran-post-panel';
 import { AUDIENCES, POST_STATUSES, POST_TONE, loadFailure } from './veterans-desk';
+import { VeteransNav } from './veterans-nav';
 
 /** Матеріали для ветеранів і тих, хто служить: чернетки, погоджені, опубліковані й відхилені. Публікує лише погодження людиною в панелі. */
 @Component({
   selector: 'app-veteran-posts',
-  imports: [RouterLink, TranslocoPipe, KyivDatePipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, VeteranPostForm, VeteranPostPanel],
+  imports: [VeteransNav, TranslocoPipe, KyivDatePipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, VeteranPostForm, VeteranPostPanel],
   template: `
     <ui-page-header [title]="'veteransDesk.posts.title' | transloco" [subtitle]="'veteransDesk.posts.subtitle' | transloco">
-      <a uiButton variant="ghost" routerLink="/veterans">{{ 'veteransDesk.toQueues' | transloco }}</a>
-      <a uiButton variant="ghost" routerLink="/veterans/monitoring">{{ 'veteransDesk.toMonitoring' | transloco }}</a>
       <button uiButton variant="primary" type="button" (click)="creating.set(true)" data-test="post-new">{{ 'veteransDesk.posts.create' | transloco }}</button>
     </ui-page-header>
+    <app-veterans-nav />
     @if (failure(); as f) {
       <ui-empty-state [icon]="f === 'error' ? 'alert' : 'info'" [title]="'veteransDesk.failure.' + f | transloco" [attr.data-test]="'posts-' + f">
         @if (f === 'error') { <button uiButton type="button" (click)="load(true)">{{ 'veteransDesk.retry' | transloco }}</button> }

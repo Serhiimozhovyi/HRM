@@ -29,6 +29,7 @@ public sealed record CompleteInterviewRequest(bool Attended);
 
 public sealed record CreateCandidateRequest(
     string FullName, string? Email, IReadOnlyList<string>? Phones, string? City, string SourceCode, DateOnly ConsentGivenOn);
+public sealed record UpdateCandidateRequest(string FullName, string? Email, IReadOnlyList<string>? Phones, string? City);
 public sealed record MatchCandidatesRequest(string? FullName, string? Email, IReadOnlyList<string>? Phones);
 public sealed record MergeCandidateRequest(Guid SourceId);
 public sealed record ApplyRequest(Guid CandidateId, bool? SendLetter);
@@ -405,6 +406,12 @@ internal static class RecruitingEndpoints
 
         g.MapGet("/candidates/{id:guid}", (Guid id, IDispatcher d, CancellationToken ct) => d.Query(new GetCandidateQuery(id), ct))
             .WithName("getCandidate").RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapPut("/candidates/{id:guid}", (Guid id, UpdateCandidateRequest body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new UpdateCandidateCommand(id, body.FullName, body.Email, body.Phones, body.City), ct))
+            .WithName("updateCandidate")
+            .WithDescription("Виправляє ПІБ, контакти й місто. 409 candidate_exists чи candidate_possible_duplicate — такі контакти вже має інша картка; 409 candidate_already_merged.")
+            .RequireFeature(feature).RequirePermission(RecruitingPermissions.CandidateWrite);
 
         g.MapPost("/candidates/match", (MatchCandidatesRequest body, IDispatcher d, CancellationToken ct) =>
                 d.Query(new MatchCandidatesQuery(body.FullName, body.Email, body.Phones), ct))

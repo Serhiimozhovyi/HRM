@@ -139,6 +139,7 @@ public sealed class RecruitingModule : ModuleBase
         services.AddScoped<Application.OfferApprovals>();
         services.AddScoped<IOfferNoticeDirectory, Application.OfferNoticeDirectory>();
         services.AddScoped<Application.CandidateViews>();
+        services.AddScoped<Application.CandidateDuplicates>();
         services.AddScoped<Application.CandidateSearchEngine>();
         services.TryAddSingleton(new Application.SearchBudgets());
         services.AddScoped<Application.SavedViewStore>();
@@ -154,6 +155,7 @@ public sealed class RecruitingModule : ModuleBase
         services.AddScoped<IVacancyFacts, VacancyFacts>();
         services.AddScoped<IPendingActionSource, RecruitingActionSource>();
         services.AddScoped<IOfferLetterDirectory, Application.OfferLetterDirectory>();
+        services.AddScoped<IAcceptedOfferDirectory, Application.AcceptedOfferDirectory>();
         services.AddScoped<Application.InterviewPlanner>();
         services.AddScoped<IInterviewNoticeDirectory, Application.InterviewNoticeDirectory>();
         services.AddScoped<IRecruitingJobs, Application.RecruitingJobs>();

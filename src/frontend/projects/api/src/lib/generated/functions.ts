@@ -215,6 +215,8 @@ export type { GetCandidateBulkOperation$Params as GetCandidateBulkOperation$Para
 export { getCandidateBulkOperation as getCandidateBulkOperation } from './fn/recruiting/get-candidate-bulk-operation';
 export type { GetCandidate$Params as GetCandidate$Params } from './fn/recruiting/get-candidate';
 export { getCandidate as getCandidate } from './fn/recruiting/get-candidate';
+export type { UpdateCandidate$Params as UpdateCandidate$Params } from './fn/recruiting/update-candidate';
+export { updateCandidate as updateCandidate } from './fn/recruiting/update-candidate';
 export type { MatchCandidates$Params as MatchCandidates$Params } from './fn/recruiting/match-candidates';
 export { matchCandidates as matchCandidates } from './fn/recruiting/match-candidates';
 export type { MergeCandidates$Params as MergeCandidates$Params } from './fn/recruiting/merge-candidates';

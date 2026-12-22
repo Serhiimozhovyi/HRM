@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, sign
 import { TranslocoPipe } from '@jsverse/transloco';
 import { FormDto, FormQuestionDto, OnboardingService } from 'api';
 import { UiButton, UiDialog, UiFormField } from 'ui';
-import { trimOrNull } from '../common';
+import { asksComment, trimOrNull } from '../common';
 
 /**
  * Анкета контрольної точки за шаблоном: шкали 1–5, так/ні, текст. Відповідь надсилається один раз.
@@ -42,9 +42,11 @@ import { trimOrNull } from '../common';
               @if (invalid().has(q.key)) { <span class="err" role="alert">{{ 'app.required' | transloco }}</span> }
             </fieldset>
           }
+          @if (!asksComment(f)) {
           <ui-form-field #cm [label]="'onboarding.form.comment' | transloco">
             <textarea [id]="cm.controlId" rows="2" maxlength="2000" (input)="comment.set($any($event.target).value)" data-test="form-comment"></textarea>
           </ui-form-field>
+          }
         </form>
       } @else if (failed()) {
         <p class="ui-mute">{{ 'onboarding.form.loadFailed' | transloco }}</p>
@@ -86,6 +88,7 @@ export class FormDialog implements OnInit {
   protected readonly scale = [1, 2, 3, 4, 5];
   protected readonly answers = signal<Record<string, unknown>>({});
   protected readonly invalid = signal<Set<string>>(new Set());
+  protected readonly asksComment = asksComment;
   protected readonly comment = signal('');
 
   ngOnInit(): void {

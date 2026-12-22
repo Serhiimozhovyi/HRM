@@ -52,7 +52,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
       <div class="actions row" data-test="request-actions" [attr.aria-describedby]="conflict() ? 'request-conflict' : null">
         @if (c.actions.canSubmit) { <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="submit()" data-test="act-submit">{{ 'hrRequests.actions.submit' | transloco }}</button> }
         @if (c.actions.canEdit) { <a uiButton [routerLink]="['/hr-requests', c.id, 'edit']" data-test="act-edit">{{ 'hrRequests.actions.edit' | transloco }}</a> }
-        @if (c.actions.canClaim) { <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="claim()" data-test="act-claim">{{ 'hrRequests.actions.claim' | transloco }}</button> }
+        @if (c.actions.canClaim) { <button uiButton [variant]="c.actions.canDecide || c.actions.canDone ? 'secondary' : 'primary'" type="button" [disabled]="busy()" (click)="claim()" data-test="act-claim">{{ 'hrRequests.actions.claim' | transloco }}</button> }
         @if (c.actions.canDecide) {
           <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="dialog.set('approve')" data-test="act-approve">{{ 'hrRequests.actions.approve' | transloco }}</button>
           <button uiButton variant="danger" type="button" [disabled]="busy()" (click)="dialog.set('reject')" data-test="act-reject">{{ 'hrRequests.actions.reject' | transloco }}</button>
@@ -74,7 +74,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
         <p class="notice warn" data-test="engine-changed"><ui-icon name="alert" [size]="14" /> {{ 'hrRequests.card.engineChanged' | transloco }}</p>
       }
       @if (c.purged) { <p class="notice" data-test="purged-note"><ui-icon name="info" [size]="14" /> {{ 'hrRequests.card.purged' | transloco }}</p> }
-      @if (c.status === 'approved' && c.typeCode === 'dismissal' && !exitCaseId()) {
+      @if (exitPending()) {
         <p class="notice" data-test="dismissal-hint"><ui-icon name="info" [size]="14" /> {{ 'hrRequests.card.dismissalHint' | transloco }}</p>
       }
 
@@ -150,7 +150,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
                 <span class="ui-mono mute">{{ m.createdAt | kyivDate: true }}</span></div>
               <p>{{ m.body }}</p>
             </li>
-          } @empty { <li class="mute">{{ 'hrRequests.card.noComments' | transloco }}</li> }
+          } @empty { <li class="none mute">{{ 'hrRequests.card.noComments' | transloco }}</li> }
         </ul>
         @if (c.actions.canComment) {
           <div class="stack" data-test="comment-form">
@@ -210,6 +210,7 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
     .timeline li { display: grid; grid-template-columns: 150px 1fr; gap: 10px; }
     .when { white-space: nowrap; }
     .list li { border: 1px solid var(--ui-line-2); border-radius: 7px; padding: 8px 12px; }
+    .list li.none { border: 0; padding: 0; }
     .list li.internal { background: var(--ui-warn-2); border-color: var(--ui-warn); }
     .list .meta { display: flex; gap: 8px; align-items: center; }
     .list p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -240,6 +241,10 @@ export class RequestCard implements OnInit {
   protected readonly commentText = signal('');
   protected readonly commentKind = signal('question');
   protected readonly exitCaseId = signal<string | null>(null);
+  /** Звільнення погоджено, а справу фоновий процес ще не створив (до хвилини). */
+  protected readonly exitPending = signal(false);
+  private exitChecks = 0;
+  private exitTimer?: ReturnType<typeof setTimeout>;
   private readonly departments = signal<DepartmentDto[]>([]);
 
   protected readonly fields = computed<readonly FieldDef[]>(() => REQUEST_FIELDS[this.card()?.typeCode ?? ''] ?? []);
@@ -265,12 +270,14 @@ export class RequestCard implements OnInit {
   });
 
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => { this.destroyed = true; clearTimeout(this.exitTimer); });
     if (this.auth.hasPermission(PERMISSIONS.orgRead)) this.org.listDepartments().subscribe((d) => this.departments.set(d));
     this.load();
     this.realtime.inboxChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load());
   }
 
   private seq = 0;
+  private destroyed = false;
 
   private load(): void {
     const mine = ++this.seq;
@@ -284,11 +291,22 @@ export class RequestCard implements OnInit {
     this.card.set(c);
     this.notFound.set(false);
     if (c.typeCode === 'dismissal' && ['approved', 'done'].includes(c.status) && this.auth.hasPermission(PERMISSIONS.offboardingCaseRead)) {
-      this.offboarding.listExitCases({ requestId: c.id, limit: 1 }, quiet()).subscribe({
-        next: (p) => this.exitCaseId.set(p.items[0]?.id ?? null),
-        error: () => this.exitCaseId.set(null),
-      });
+      this.findExitCase(c.id);
     }
+  }
+
+  /** Посилання на справу з'являється само: поки справи немає, перепитуємо кожні 15 с, не довше двох хвилин. */
+  private findExitCase(requestId: string): void {
+    clearTimeout(this.exitTimer);
+    this.offboarding.listExitCases({ requestId, limit: 1 }, quiet()).subscribe({
+      next: (p) => {
+        const id = p.items[0]?.id ?? null;
+        this.exitCaseId.set(id);
+        this.exitPending.set(!id);
+        if (!id && !this.destroyed && this.exitChecks++ < 8) this.exitTimer = setTimeout(() => this.findExitCase(requestId), 15_000);
+      },
+      error: () => { this.exitCaseId.set(null); this.exitPending.set(false); },
+    });
   }
 
   /** Завантаження через згенерований сервіс (Blob → тимчасове посилання); доступ і журнал — на бекенді. */

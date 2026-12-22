@@ -61,6 +61,12 @@ public class OnboardingRulesTests
         Deadlines.CheckpointDue(start, 1).ShouldBe(start);
         Deadlines.CheckpointDue(start, 7).ShouldBe(new DateOnly(2027, 1, 17));
         Deadlines.ProbationEnd(start, 90).ShouldBe(new DateOnly(2027, 4, 10));
+        // Строк з оферу: календарні місяці, 0 — без випробування, не вказано — типовий, не довше за найбільший дозволений.
+        Deadlines.ProbationEnd(start, 3, 90, 180).ShouldBe(new DateOnly(2027, 4, 10));
+        Deadlines.ProbationEnd(start, 1, 90, 180).ShouldBe(new DateOnly(2027, 2, 10));
+        Deadlines.ProbationEnd(start, 0, 90, 180).ShouldBeNull();
+        Deadlines.ProbationEnd(start, null, 30, 180).ShouldBe(new DateOnly(2027, 2, 9));
+        Deadlines.ProbationEnd(start, 6, 90, 120).ShouldBe(Deadlines.ProbationEnd(start, 120));
         Deadlines.DayNumber(start, start).ShouldBe(1);
         Deadlines.DayNumber(start, new DateOnly(2027, 4, 10)).ShouldBe(90);
     }

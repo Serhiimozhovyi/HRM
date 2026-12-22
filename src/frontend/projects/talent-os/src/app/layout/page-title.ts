@@ -21,7 +21,9 @@ export class PageTitle {
       const path = this.workspace.current();
       const h1 = isPrivate(path) ? '' : (root.querySelector('h1')?.textContent ?? '').trim();
       this.title.setTitle(h1 ? `${h1} · AgriChain HRM` : 'AgriChain HRM');
-      if (h1) this.workspace.titled(path, h1);
+      // Недоступна картка не має h1: вкладка бере назву порожнього стану, а не лишається «Завантаження…».
+      const name = h1 || (isPrivate(path) ? '' : (root.querySelector('ui-empty-state h3')?.textContent ?? '').trim());
+      if (name) this.workspace.titled(path, name);
     };
     const queue = () => { if (!this.queued) { this.queued = true; setTimeout(read, 60); } };
     const mo = new this.win.MutationObserver(queue);

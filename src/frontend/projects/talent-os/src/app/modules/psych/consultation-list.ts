@@ -48,6 +48,7 @@ import { PsychUnavailable } from './psych-unavailable';
       <ui-data-table [columns]="columns" [rows]="rows()" [caption]="'psych.consultations.title' | transloco" [clickable]="true" rowKey="id"
                      [emptyTitle]="'psych.consultations.empty' | transloco" (rowActivate)="open($event)">
         <ng-template uiCell="heldOn" let-r>{{ r.heldOn | kyivDate }}</ng-template>
+        <ng-template uiCell="clientName" let-r>{{ r.clientName || ('psych.card.nameHidden' | transloco: { code: r.clientCode ?? '—' }) }}</ng-template>
         <ng-template uiCell="visitType" let-r>{{ 'psych.visitType.' + r.visitType | transloco }}</ng-template>
         <ng-template uiCell="topic" let-r>{{ topicTitles(r.topicCodes) }}</ng-template>
         <ng-template uiCell="status" let-r><ui-status-badge [tone]="tone(r.status)">{{ 'psych.consultationStatus.' + r.status | transloco }}</ui-status-badge></ng-template>

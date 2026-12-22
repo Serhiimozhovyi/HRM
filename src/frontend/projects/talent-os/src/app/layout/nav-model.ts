@@ -1,6 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
-import type { UiIconName, UiNavGroup, UiNavItem } from 'ui';
+import { aliased, type UiIconName, type UiNavGroup, type UiNavItem } from 'ui';
 import { AiAvailability } from '../core/ai/ai-availability.service';
 import { AuthService } from '../core/auth/auth.service';
 import { PERMISSIONS } from '../core/permissions';
@@ -19,6 +19,11 @@ import { RewardFeatures } from '../modules/rewards/reward-features';
 
 /** Дія «Створити»: меню «+» і пошук. */
 export interface CreateAction { key: string; label: string; icon: UiIconName; link: string }
+
+/** Права пункту «Розвиток». */
+const DEVELOPMENT = [PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead, PERMISSIONS.learningAssignmentManage, PERMISSIONS.learningLmsImport];
+/** Сторінки без свого пункту меню підсвічують той, з якого на них заходять. */
+export const NAV_ALIASES: Readonly<Record<string, string>> = { '/me/idp': '/me/learning', '/recruiting/applications': '/recruiting/vacancies' };
 
 /** Другі клавіші переходів «G, потім …» (фізичні клавіші, тож працюють і в українській розкладці). */
 export const GO_KEYS: Readonly<Record<string, string>> = {
@@ -106,8 +111,9 @@ export class NavModel {
         it(!this.manager.off() && has(P.managerCabinetRead), 'manager', 'network', '/manager'),
         it(this.hrRequests.moduleOn() && has(P.hrRequestRead), 'hrRequests', 'clipboard-list', '/hr-requests'),
         // Ті самі дозволи, що й у guard маршруту /development; із самим читанням заходів пункт веде одразу на «Заходи».
-        it(has(P.learningRequestHandle, P.learningRuleManage, P.learningIdpManage, P.learningEventsRead, P.learningAssignmentManage, P.learningLmsImport), 'development', 'graduation', this.developmentLink()),
-        it(has(P.learningTeamRead), 'teamLearning', 'book-open', '/development/team'),
+        it(has(...DEVELOPMENT), 'development', 'graduation', this.developmentLink()),
+        // Хто має «Розвиток», бачить команду там вкладкою; окремий пункт — лише решті.
+        it(has(P.learningTeamRead) && !has(...DEVELOPMENT), 'teamLearning', 'book-open', '/development/team'),
         it(asm && has(P.assessmentManage), 'assessments', 'star', '/development/assessments'),
         it(asm && has(P.assessmentRead), 'teamAssessments', 'star', '/development/assessments/team'),
         it(this.psych.workspaceOn() && has(P.psychWorkspace), 'psychology', 'heart', '/psych'),
@@ -155,6 +161,7 @@ export class NavModel {
 
   /** Розділ меню, якому належить адреса (найдовший збіг). */
   sectionOf(path: string): UiNavItem | null {
+    path = aliased(path, NAV_ALIASES);
     let best: UiNavItem | null = null;
     for (const i of this.items()) {
       const hit = i.link === '/' ? path === '/' : path === i.link || path.startsWith(`${i.link}/`);

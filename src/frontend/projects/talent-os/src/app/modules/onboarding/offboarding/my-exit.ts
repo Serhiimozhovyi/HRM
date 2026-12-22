@@ -7,7 +7,7 @@ import { UiButton, UiEmptyState, UiPageHeader, UiStatusBadge, UiToastService } f
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { SILENT_ERRORS } from '../../../core/http/error.interceptor';
 import { RealtimeService } from '../../../core/realtime/realtime.service';
-import { ONBOARDING_STYLES, TASK_STATUS_TONE, trimOrNull } from '../common';
+import { ONBOARDING_STYLES, TASK_STATUS_TONE, asksComment, trimOrNull } from '../common';
 import { CompleteDialog } from '../dialogs/complete-dialog';
 import { ReasonDialog } from '../dialogs/reason-dialog';
 import { ExitForm, cleanAnswers, missingAnswers } from './exit-form';
@@ -61,8 +61,8 @@ import { EXIT_FORM_LEAVER, INTERVIEW_TONE, interviewState } from './offboarding-
             <p class="ui-mute small">{{ 'offboarding.my.interviewNote' | transloco }}</p>
             @if (form(); as f) {
               <app-exit-form [form]="f" [reasons]="reasons()" [(answers)]="answers" [invalid]="invalid()" />
-              <label class="field">{{ 'offboarding.interview.comment' | transloco }}
-                <textarea rows="2" maxlength="2000" (input)="comment.set($any($event.target).value)" data-test="my-comment"></textarea></label>
+              @if (!asksComment(f)) { <label class="field">{{ 'offboarding.interview.comment' | transloco }}
+                <textarea rows="2" maxlength="2000" (input)="comment.set($any($event.target).value)" data-test="my-comment"></textarea></label> }
               <div class="row">
                 <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="submit()" data-test="my-submit">{{ 'offboarding.interview.submit' | transloco }}</button>
                 <button uiButton variant="ghost" type="button" [disabled]="busy()" (click)="declining.set(true)" data-test="my-decline">{{ 'offboarding.my.decline' | transloco }}</button>
@@ -117,6 +117,7 @@ export class MyExit implements OnInit {
   protected readonly reasons = computed<ExitReasonDto[]>(() => this.data()?.reasons ?? []);
   protected readonly answers = signal<Record<string, unknown>>({});
   protected readonly invalid = signal<ReadonlySet<string>>(new Set());
+  protected readonly asksComment = asksComment;
   protected readonly comment = signal('');
   protected readonly busy = signal(false);
   protected readonly completing = signal<TaskDto | null>(null);

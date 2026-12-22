@@ -9,6 +9,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
 import { num } from '../manager/manager-common';
+import { CONTACTS } from './veterans-desk';
 import { VeteranSuggestionMore } from './veteran-suggestion-more';
 
 const quiet = () => new HttpContext().set(SILENT_ERRORS, true);
@@ -60,6 +61,13 @@ const OPEN_REQUESTS = ['new', 'in_progress', 'waiting'];
             <ui-date-input [inputId]="cf.controlId" [value]="consentOn()" (valueChange)="consentOn.set($event)" data-test="vet-consent" />
           </ui-form-field>
         }
+        @if (!existing()) {
+          <ui-form-field #pc [label]="'veteransDesk.fields.preferredContact' | transloco" [required]="true">
+            <select [id]="pc.controlId" (change)="contact.set($any($event.target).value)" data-test="vet-contact">
+              @for (k of contacts; track k) { <option [value]="k" [selected]="k === contact()">{{ 'veteransDesk.contacts.' + k | transloco }}</option> }
+            </select>
+          </ui-form-field>
+        }
         <ui-form-field #kf [label]="'veterans.work.category' | transloco" [required]="true">
           <select [id]="kf.controlId" (change)="category.set($any($event.target).value)" data-test="vet-category">
             @for (k of categories; track k) { <option [value]="k" [selected]="k === category()">{{ 'veterans.work.categories.' + k | transloco }}</option> }
@@ -97,6 +105,8 @@ export class VeteranAcceptAction {
   private readonly i18n = inject(TranslocoService);
   protected readonly categories = VETERAN_CATEGORIES;
   protected readonly code = veteranCode;
+  protected readonly contacts = CONTACTS;
+  protected readonly contact = signal<string>('in_person');
   protected readonly consentOn = signal('');
   protected readonly category = signal('');
   protected readonly confirming = signal(false);
@@ -113,7 +123,7 @@ export class VeteranAcceptAction {
     effect(() => {
       const s = this.suggestion();
       untracked(() => {
-        this.consentOn.set(''); this.category.set(categoryFor(s.change)); this.confirming.set(false); this.failed.set(null); this.opened.set(null);
+        this.consentOn.set(''); this.contact.set('in_person'); this.category.set(categoryFor(s.change)); this.confirming.set(false); this.failed.set(null); this.opened.set(null);
         this.caseVersion = null; this.versionLoaded.set(false);
         if (this.canAccept && s.kind === 'update_category' && s.caseId) this.loadVersion(s.id, s.caseId);
       });
@@ -134,7 +144,7 @@ export class VeteranAcceptAction {
     this.failed.set(null);
     const body = this.existing()
       ? { category: this.category(), version: this.caseVersion, consentGivenOn: null, coordinatorUserId: null, deliveryEmail: null, nextMeetingOn: null, preferredContact: null, stage: null, subscribePosts: null }
-      : { category: this.category(), consentGivenOn: this.consentOn(), version: null, coordinatorUserId: null, deliveryEmail: null, nextMeetingOn: null, preferredContact: null, stage: null, subscribePosts: null };
+      : { category: this.category(), consentGivenOn: this.consentOn(), version: null, coordinatorUserId: null, deliveryEmail: null, nextMeetingOn: null, preferredContact: this.contact(), stage: null, subscribePosts: null };
     this.api.acceptVeteranSuggestion({ id: s.id, body }, quiet()).subscribe({
       next: (r) => {
         if (this.suggestion().id !== s.id) return;

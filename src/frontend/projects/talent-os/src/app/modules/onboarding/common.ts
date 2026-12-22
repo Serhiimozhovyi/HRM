@@ -1,3 +1,4 @@
+import { FormDto } from 'api';
 import { UiBadgeTone } from 'ui';
 
 /** API віддає числа як `number | string` (int64); для відображення й порівнянь. */
@@ -13,6 +14,9 @@ export const CHECKPOINT_TONE: Record<string, UiBadgeTone> = { scheduled: 'neutra
 
 /** Справа відкрита (можна змінювати): до виходу, випробувальний термін, продовжений. */
 export const ACTIVE_CASE = ['preboarding', 'probation', 'extended'];
+
+/** Анкета вже має своє питання «Коментар» — друге таке саме поле не показуємо. */
+export const asksComment = (f: FormDto): boolean => f.questions.some((q) => q.key === 'comment');
 
 export function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('');

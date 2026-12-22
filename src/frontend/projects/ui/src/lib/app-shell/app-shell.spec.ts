@@ -53,5 +53,7 @@ describe('UiAppShell', () => {
     expect(await on('/dev/assess/5')).toEqual(['Оцінка']);
     expect(await on('/')).toEqual(['Головна']);
     expect(await on('/development')).toEqual([]);
+    f.componentRef.setInput('aliases', { '/me/plan': '/dev' });
+    expect(await on('/me/plan/7')).toEqual(['Розвиток']);
   });
 });

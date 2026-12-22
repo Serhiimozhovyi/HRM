@@ -45,7 +45,7 @@ type Dialog = 'resolve' | 'dismiss';
             @if (s !== c.task.stage) { <button uiButton type="button" [disabled]="busy()" (click)="stage(s)" [attr.data-test]="'act-stage-' + s">{{ 'hrControl.stages.' + s | transloco }}</button> }
           }
         }
-        @if (c.actions.canResolve) { <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="dialog.set('resolve')" data-test="act-resolve">{{ 'hrControl.actions.resolve' | transloco }}</button> }
+        @if (c.actions.canResolve) { <button uiButton [variant]="c.actions.canClaim && !c.task.assigneeUserId ? 'secondary' : 'primary'" type="button" [disabled]="busy()" (click)="dialog.set('resolve')" data-test="act-resolve">{{ 'hrControl.actions.resolve' | transloco }}</button> }
         @if (c.actions.canDismiss) { <button uiButton type="button" [disabled]="busy()" (click)="dialog.set('dismiss')" data-test="act-dismiss">{{ 'hrControl.actions.dismiss' | transloco }}</button> }
         @if (c.actions.canReopen) { <button uiButton type="button" [disabled]="busy()" (click)="reopen()" data-test="act-reopen">{{ 'hrControl.actions.reopen' | transloco }}</button> }
       </div>
@@ -93,7 +93,7 @@ type Dialog = 'resolve' | 'dismiss';
             <ul class="timeline" data-test="task-history">
               @for (h of c.history; track $index) {
                 <li><time class="ui-mono">{{ h.at | kyivDate: true }}</time>
-                  <span>{{ 'hrControl.events.' + h.kind | transloco }}@if (h.code) { : {{ codeLabel(h.code) }} }@if (h.actorName) { <span class="mute"> · {{ h.actorName }}</span> }</span></li>
+                  <span>{{ 'hrControl.events.' + h.kind | transloco }}@if (h.code) {{{ ': ' + codeLabel(h.kind, h.code) }}}@if (h.actorName) { <span class="mute"> · {{ h.actorName }}</span> }</span></li>
               }
             </ul>
           }
@@ -145,8 +145,9 @@ export class ControlTaskCard implements OnInit {
 
   protected state = (th: number) => stepState(this.card()?.steps ?? [], th);
 
-  protected codeLabel(code: string): string {
-    const key = `hrControl.resolutions.${code}`;
+  /** Код події історії словами: етап бронювання або рішення задачі. */
+  protected codeLabel(kind: string, code: string): string {
+    const key = `hrControl.${kind === 'staged' ? 'stages' : 'resolutions'}.${code}`;
     const text = this.i18n.translate(key);
     return text === key ? code : text;
   }
