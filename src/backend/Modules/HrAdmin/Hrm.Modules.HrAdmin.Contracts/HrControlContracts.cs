@@ -12,6 +12,9 @@ public static class HrControlFeatureKeys
     public const string Military = "hr-military";
     public const string MilitarySync = "hr-military.sync";
     public const string MilitaryManagerNotice = "hr-military.manager-notice";
+
+    /// <summary>Нагадування працівникам повідомляти кадрову службу про зміну облікових даних (ТЗ 3 §19, Q-309).</summary>
+    public const string PersonalDataReminder = "hr-personal-data-reminder";
 }
 
 public static class HrControlPermissionCodes
@@ -82,6 +85,13 @@ public sealed record HrMilitaryEvent(Guid TaskId) : IIntegrationEvent;
 [IntegrationEvent("hr-control.purged")]
 public sealed record HrControlPurged(IReadOnlyList<Guid> TaskIds, IReadOnlyList<Guid> DeadlineIds) : IIntegrationEvent;
 
+/// <summary>Працівнику час нагадати про зміну облікових даних (після прийому або річниця). Лише id: адресата Notifications бере через довідник.</summary>
+[IntegrationEvent("hr-control.personal-data-reminder")]
+public sealed record PersonalDataReminderDue(Guid ReminderId) : IIntegrationEvent;
+
+/// <summary>Кому надіслати нагадування: активний обліковий запис (застосунок і лист) або робочий email особи без облікового запису.</summary>
+public sealed record PersonalDataReminderRecipient(Guid? UserId, string? Email);
+
 /// <summary>
 /// Дані кроку для повідомлень: вид, підрозділ, дата й посилання; адресати — id користувачів за кодом адресата. Без ПІБ, статусу й реквізитів.
 /// </summary>
@@ -98,6 +108,9 @@ public interface IHrControlNoticeDirectory
     Task<HrControlStepNotice?> GetStep(Guid deadlineId, int threshold, CancellationToken ct = default);
 
     Task<HrControlTaskNotice?> GetTask(Guid taskId, CancellationToken ct = default);
+
+    /// <summary>Адресат нагадування про облікові дані; null — нагадування немає, особа вже не працює або написати їй нікуди.</summary>
+    Task<PersonalDataReminderRecipient?> GetPersonalDataReminder(Guid reminderId, CancellationToken ct = default);
 
     /// <summary>Скільки задач даних з'явилось за добу <paramref name="day"/> і видимих користувачу (для ранкового дайджесту).</summary>
     Task<int> CountOpenedTasks(Guid userId, DateOnly day, CancellationToken ct = default);

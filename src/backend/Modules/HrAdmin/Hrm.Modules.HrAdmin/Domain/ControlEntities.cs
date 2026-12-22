@@ -502,6 +502,7 @@ public static class CheckJobs
     public const string DataCheckMilitary = "data-check-military";
     public const string MilitarySync = "military-sync";
     public const string Retention = "retention";
+    public const string PersonalDataReminder = "personal-data-reminder";
 
     /// <summary>Кадрові події: прострочені кроки (TDD «hr-events-orders»).</summary>
     public const string HrEventsDaily = "hr-events-daily";
@@ -549,5 +550,44 @@ public sealed class CheckRun : Entity
         Closed = closed;
         Failed = failed;
         ErrorCode = errorCode;
+    }
+}
+
+/// <summary>
+/// Надіслане нагадування працівнику про зміну облікових даних (ТЗ 3 §19, Q-309): після прийому й щороку в дату прийому. Лише особа й дата,
+/// щоб не нагадати двічі; адреси й тексту тут немає.
+/// </summary>
+public sealed class PersonalDataReminder : Entity
+{
+    public Guid PersonId { get; private set; }
+    public DateOnly DueOn { get; private set; }
+
+    private PersonalDataReminder() { }
+
+    public PersonalDataReminder(Guid personId, DateOnly dueOn)
+    {
+        PersonId = personId;
+        DueOn = dueOn;
+        Raise(new PersonalDataReminderDue(Id));
+    }
+
+    /// <summary>Скільки днів назад наздоганяємо пропущене (джоба не працювала, тогл щойно ввімкнено): старіше не розсилаємо.</summary>
+    public const int CatchUpDays = 7;
+
+    /// <summary>Не частіше ніж раз на стільки днів: після переведення з новою датою початку людина не отримує нагадування вдруге поспіль.</summary>
+    public const int MinGapDays = 180;
+
+    /// <summary>
+    /// Дата нагадування у вікні [<paramref name="today"/> − <see cref="CatchUpDays"/>, <paramref name="today"/>]: день прийому або його річниця
+    /// (29 лютого — 28 лютого в невисокосний рік). null — сьогодні нагадувати нема про що.
+    /// </summary>
+    public static DateOnly? DueDate(DateOnly start, DateOnly today)
+    {
+        for (var years = Math.Max(0, today.Year - start.Year - 1); years <= today.Year - start.Year; years++)
+        {
+            var due = start.AddYears(years);
+            if (due <= today && due >= today.AddDays(-CatchUpDays)) return due;
+        }
+        return null;
     }
 }

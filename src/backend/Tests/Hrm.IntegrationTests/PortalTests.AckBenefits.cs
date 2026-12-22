@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Hrm.Platform.Security;
 
 namespace Hrm.IntegrationTests;
 
@@ -70,10 +71,20 @@ public sealed partial class PortalTests
         var draft = await f.S.Hr.Get($"{Api}/questionnaires/{f.Questionnaire}/personal-sheet");
         draft.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await draft.Content.ReadAsStringAsync()).ShouldNotContain(Benefits);
+        // Q-319: до надсилання кадровик бачить лише статус, СБ — нічого, документи не читаються.
+        var draftCard = await f.S.Hr.Read<JsonNode>(await f.S.Hr.Get($"{Api}/questionnaires/{f.Questionnaire}"));
+        draftCard["status"]!["status"]!.GetValue<string>().ShouldBe("opened");
+        draftCard["data"]!.AsObject().Count.ShouldBe(0);
+        draftCard["documents"]!.AsArray().Count.ShouldBe(0);
+        var security = fx.ClientFor(await fx.CreateUser("security", ScopeKind.All, null));
+        (await security.Get($"{Api}/questionnaires/{f.Questionnaire}/security")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var file = await fx.Sql<Guid>($"select file_id as \"Value\" from portal.questionnaire_document where questionnaire_id = '{f.Questionnaire}' limit 1");
+        (await f.S.Hr.Get($"/api/v1/files/{file}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         (await http.PostAsync($"{Pub}/submit", null)).EnsureSuccessStatusCode();
 
         var response = await f.S.Hr.Get($"{Api}/questionnaires/{f.Questionnaire}/personal-sheet");
         response.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        (await f.S.Hr.Get($"/api/v1/files/{file}")).StatusCode.ShouldBe(HttpStatusCode.OK);
         var sheet = await f.S.Hr.Read<JsonNode>(response);
         sheet["templateVersion"]!.GetValue<int>().ShouldBe(3);
         sheet["data"]!["personal"]!["marital_status"]!.GetValue<string>().ShouldBe("single");

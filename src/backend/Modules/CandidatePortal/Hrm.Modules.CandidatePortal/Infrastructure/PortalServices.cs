@@ -1,5 +1,6 @@
 using Hrm.Modules.CandidatePortal.Application;
 using Hrm.Modules.CandidatePortal.Contracts;
+using Hrm.Modules.CandidatePortal.Domain;
 using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Features;
@@ -22,6 +23,8 @@ internal sealed class QuestionnaireFileAccessPolicy(
     {
         if (!await toggles.IsEnabled(CandidatePortalModule.QuestionnairesFeature.Key, ct)) return false;
         var questionnaire = await db.Questionnaires.AsNoTracking().Where(q => q.Id == ownerId)
+            // Документи чернетки — лише після надсилання анкети (Q-319).
+            .Where(q => q.Status != QuestionnaireStatuses.Sent && q.Status != QuestionnaireStatuses.Opened)
             .Select(q => new { q.DepartmentId, q.CreatedBy }).FirstOrDefaultAsync(ct);
         if (questionnaire is null) return false;
         foreach (var permission in new[] { PortalPermissions.QuestionnaireRead, PortalPermissions.QuestionnaireSecurity })

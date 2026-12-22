@@ -45,6 +45,12 @@ public static class AccessActions
 
     /// <summary>ІПР (Development): картка плану з цілями, діями й переглядами для <c>development.idp.manage</c> (не <c>/me</c>).</summary>
     public const string IdpView = "idp_view";
+
+    /// <summary>Оцінка 360 (Development): картка оцінюваного — оцінювачі, результат, коментарі, висновок (не <c>/me</c>).</summary>
+    public const string AssessmentView = "assessment_view";
+
+    /// <summary>Оцінка 360 (Development): список результатів — по рядку на кожного показаного оцінюваного.</summary>
+    public const string AssessmentList = "assessment_list";
 }
 
 /// <summary>
