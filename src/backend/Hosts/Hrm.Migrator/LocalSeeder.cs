@@ -870,9 +870,14 @@ internal static class LocalSeeder
         var token = config["Token"];
         if (!AgentTokens.LooksLike(token, AgentTokens.AgentPrefix)) return;
         var hash = AgentTokens.Hash(token!);
-        if (await db.AgentClients.AnyAsync(c => c.TokenHash == hash, ct)) return;
-        db.AgentClients.Add(new AgentClient(config["Name"] ?? "local-fake-agent", hash, AgentTokens.PrefixOf(token!),
-            ["recruiting.resume-parse", "recruiting.shortlist", "recruiting.interview-questions", "recruiting.interview-review"], time.GetUtcNow().AddYears(1), null));
+        List<string> types = ["recruiting.resume-parse", "recruiting.shortlist", "recruiting.interview-questions", "recruiting.interview-review"];
+        if (await db.AgentClients.FirstOrDefaultAsync(c => c.TokenHash == hash, ct) is { } known)
+        {
+            // Стенд засіяли раніше, ніж з'явився новий тип: без цього агент його задач не бере.
+            if (types.Any(t => !known.AllowedTypes.Contains(t)))
+                db.Entry(known).Property(c => c.AllowedTypes).CurrentValue = [.. known.AllowedTypes.Union(types)];
+        }
+        else db.AgentClients.Add(new AgentClient(config["Name"] ?? "local-fake-agent", hash, AgentTokens.PrefixOf(token!), types, time.GetUtcNow().AddYears(1), null));
         await db.SaveChangesAsync(ct);
     }
 
