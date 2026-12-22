@@ -65,11 +65,36 @@ internal sealed class TrainingDashboard(DevelopmentDbContext db, LearningAccess 
         IEnumerable<LearningDashboardRowDto> ByText(Func<TrainingParticipation, string?> key) => rows.GroupBy(key).Select(g => Row(g.Key, g, 0, null));
     }
 
-    private sealed record NeedCount(Guid CourseId, Guid EnterpriseId, int Need, int Done);
+    internal sealed record NeedCount(Guid CourseId, Guid EnterpriseId, int Need, int Done);
 
-    private sealed record NeedTotals(DateTimeOffset? CalculatedAt, int People, IReadOnlyList<NeedCount> Rows);
+    internal sealed record NeedTotals(Guid CalcId, DateTimeOffset? CalculatedAt, int People, IReadOnlyList<NeedCount> Rows);
 
-    private async Task<NeedTotals?> Need(int year, DateOnly to, TrainingStatFilter f, DepartmentScope scope, CancellationToken ct)
+    /// <summary>Пара «людина × вид» з розрахунку; <c>Done</c> — навчання пройдено цього року або діє довше за рік.</summary>
+    internal sealed class NeedPair
+    {
+        public Guid PersonId { get; init; }
+        public Guid CourseId { get; init; }
+        public Guid EnterpriseId { get; init; }
+        public DateOnly? ValidUntil { get; init; }
+        public bool Done { get; init; }
+    }
+
+    internal static IQueryable<NeedPair> Pairs(DevelopmentDbContext db, IQueryable<NeedPerson> people, int year, DateOnly to)
+    {
+        var yearStart = new DateOnly(year, 1, 1);
+        var yearEnd = NeedRules.YearEnd(year);
+        return from p in people
+            join c in db.Courses on p.CourseId equals c.Id
+            select new NeedPair
+            {
+                PersonId = p.PersonId, CourseId = p.CourseId, EnterpriseId = p.EnterpriseId, ValidUntil = p.ValidUntil,
+                Done = db.Completions.Any(x => x.CourseId == p.CourseId && x.PersonId == p.PersonId && x.CompletedOn <= to
+                                               && (c.PeriodicityMonths == null || x.CompletedOn >= yearStart || x.CompletedOn.AddMonths(c.PeriodicityMonths.Value) > yearEnd))
+            };
+    }
+
+    /// <summary>Потреба року за останнім завершеним розрахунком у межах області; null — розрахунку ще немає. Прав не перевіряє.</summary>
+    internal async Task<NeedTotals?> Need(int year, DateOnly to, TrainingStatFilter f, DepartmentScope scope, CancellationToken ct)
     {
         var calc = await db.NeedCalcs.AsNoTracking().Where(c => c.Year == year && c.Status == NeedCalcStatuses.Done && (c.CourseId == null || c.CourseId == f.CourseId))
             .OrderByDescending(c => c.CalculatedAt).FirstOrDefaultAsync(ct);
@@ -86,24 +111,14 @@ internal sealed class TrainingDashboard(DevelopmentDbContext db, LearningAccess 
             var match = positions.Where(x => TrainingStats.Matches(f, x.Value?.Function, x.Value?.Category)).Select(x => x.Key).ToList();
             q = q.Where(p => match.Contains(p.PersonId));
         }
-        var yearStart = new DateOnly(year, 1, 1);
-        var yearEnd = NeedRules.YearEnd(year);
-        var rows = await (
-                from p in q
-                join c in db.Courses on p.CourseId equals c.Id
-                select new
-                {
-                    p.CourseId, p.EnterpriseId,
-                    Done = db.Completions.Any(x => x.CourseId == p.CourseId && x.PersonId == p.PersonId && x.CompletedOn <= to
-                                                   && (c.PeriodicityMonths == null || x.CompletedOn >= yearStart || x.CompletedOn.AddMonths(c.PeriodicityMonths.Value) > yearEnd))
-                })
+        var rows = await Pairs(db, q, year, to)
             .GroupBy(x => new { x.CourseId, x.EnterpriseId }).Select(g => new { g.Key.CourseId, g.Key.EnterpriseId, Need = g.Count(), Done = g.Count(x => x.Done) }).ToListAsync(ct);
         var needPeople = (await q.Select(p => p.PersonId).Distinct().ToListAsync(ct)).ToHashSet();
         var earlier = await DoneBefore(calc, year, to, f, scope, ct);
         needPeople.UnionWith(earlier.Select(x => x.PersonId));
         var counts = rows.Select(r => new NeedCount(r.CourseId, r.EnterpriseId, r.Need, r.Done))
             .Concat(earlier.GroupBy(x => (x.CourseId, x.EnterpriseId)).Select(g => new NeedCount(g.Key.CourseId, g.Key.EnterpriseId, g.Count(), g.Count(x => x.Done)))).ToList();
-        return new NeedTotals(calc.CalculatedAt, needPeople.Count, counts);
+        return new NeedTotals(calc.Id, calc.CalculatedAt, needPeople.Count, counts);
     }
 
     private sealed record EarlierDone(Guid PersonId, Guid CourseId, Guid EnterpriseId, bool Done);
@@ -151,7 +166,7 @@ internal sealed class TrainingDashboard(DevelopmentDbContext db, LearningAccess 
     }
 
     /// <summary>Округлення вниз: 100 % — лише коли виконано все.</summary>
-    private static int? Percent(IReadOnlyList<NeedCount> rows) => rows.Sum(r => r.Need) is var need and > 0 ? rows.Sum(r => r.Done) * 100 / need : null;
+    internal static int? Percent(IReadOnlyList<NeedCount> rows) => rows.Sum(r => r.Need) is var need and > 0 ? rows.Sum(r => r.Done) * 100 / need : null;
 
     private static List<LearningDashboardRowDto> Sorted(IEnumerable<LearningDashboardRowDto> rows) => rows.OrderBy(r => r.Name is null).ThenBy(r => r.Name, StringComparer.CurrentCulture).ToList();
 

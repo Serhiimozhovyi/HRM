@@ -111,6 +111,8 @@ import { getReserveNomination } from '../fn/development/get-reserve-nomination';
 import { GetReserveNomination$Params } from '../fn/development/get-reserve-nomination';
 import { getReserveSummary } from '../fn/development/get-reserve-summary';
 import { GetReserveSummary$Params } from '../fn/development/get-reserve-summary';
+import { getTeamMandatoryTraining } from '../fn/development/get-team-mandatory-training';
+import { GetTeamMandatoryTraining$Params } from '../fn/development/get-team-mandatory-training';
 import { getTrainingCalendar } from '../fn/development/get-training-calendar';
 import { GetTrainingCalendar$Params } from '../fn/development/get-training-calendar';
 import { getTrainingDashboard } from '../fn/development/get-training-dashboard';
@@ -173,6 +175,7 @@ import { LearningRequestPageDto } from '../models/learning-request-page-dto';
 import { LearningRuleApplicationPageDto } from '../models/learning-rule-application-page-dto';
 import { LearningRuleDto } from '../models/learning-rule-dto';
 import { LearningRulePageDto } from '../models/learning-rule-page-dto';
+import { LearningTeamMandatoryDto } from '../models/learning-team-mandatory-dto';
 import { LearningTeamPageDto } from '../models/learning-team-page-dto';
 import { LearningTeamSummaryDto } from '../models/learning-team-summary-dto';
 import { LearningTrainingTypeDto } from '../models/learning-training-type-dto';
@@ -1021,6 +1024,37 @@ export class DevelopmentService extends BaseService {
     const resp = this.updateTrainingType$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<LearningTrainingTypeDto>): LearningTrainingTypeDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getTeamMandatoryTraining()` */
+  static readonly GetTeamMandatoryTrainingPath = '/api/v1/development/team/mandatory';
+
+  /**
+   * Поточний рік у підрозділах області: потреба, пройшли, записані, строк сплив, ще не проходили — за видами, і до 10 найближчих заходів з кількістю своїх людей. Без ПІБ. Код: department_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getTeamMandatoryTraining()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTeamMandatoryTraining$Response(params?: GetTeamMandatoryTraining$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningTeamMandatoryDto>> {
+    const obs = getTeamMandatoryTraining(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Поточний рік у підрозділах області: потреба, пройшли, записані, строк сплив, ще не проходили — за видами, і до 10 найближчих заходів з кількістю своїх людей. Без ПІБ. Код: department_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getTeamMandatoryTraining$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTeamMandatoryTraining(params?: GetTeamMandatoryTraining$Params, context?: HttpContext): Observable<LearningTeamMandatoryDto> {
+    const resp = this.getTeamMandatoryTraining$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningTeamMandatoryDto>): LearningTeamMandatoryDto => r.body)
     );
   }
 

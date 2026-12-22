@@ -236,7 +236,8 @@ public sealed record LearningCompletionDto(
 
 public sealed record LearningMineDto(
     bool Linked, string? Name, string? Position, IReadOnlyList<LearningAssignmentDto> Mandatory, IReadOnlyList<LearningAssignmentDto> Recommended,
-    IReadOnlyList<LearningCompletionDto> Completed, int OverdueCount, IReadOnlyList<MyLearningProgramDto> Programs);
+    IReadOnlyList<LearningCompletionDto> Completed, int OverdueCount, IReadOnlyList<MyLearningProgramDto> Programs,
+    IReadOnlyList<LearningMyMandatoryDto> MandatoryTypes, LearningMyNextEventDto? NextEvent);
 
 public sealed record LearningAdminRowDto(
     Guid Id, Guid PersonId, string PersonName, string? DepartmentName, Guid CourseId, string CourseTitle, string Kind, string Status, string DisplayStatus, DateOnly? DueOn,

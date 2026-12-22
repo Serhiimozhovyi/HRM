@@ -617,6 +617,8 @@ export type { GetTrainingType$Params as GetTrainingType$Params } from './fn/deve
 export { getTrainingType as getTrainingType } from './fn/development/get-training-type';
 export type { UpdateTrainingType$Params as UpdateTrainingType$Params } from './fn/development/update-training-type';
 export { updateTrainingType as updateTrainingType } from './fn/development/update-training-type';
+export type { GetTeamMandatoryTraining$Params as GetTeamMandatoryTraining$Params } from './fn/development/get-team-mandatory-training';
+export { getTeamMandatoryTraining as getTeamMandatoryTraining } from './fn/development/get-team-mandatory-training';
 export type { ListNeedCalcs$Params as ListNeedCalcs$Params } from './fn/development/list-need-calcs';
 export { listNeedCalcs as listNeedCalcs } from './fn/development/list-need-calcs';
 export type { RequestNeedCalc$Params as RequestNeedCalc$Params } from './fn/development/request-need-calc';

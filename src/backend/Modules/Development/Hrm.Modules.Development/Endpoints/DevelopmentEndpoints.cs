@@ -89,6 +89,11 @@ internal static class DevelopmentEndpoints
             .WithName("updateTrainingType").RequirePermission(DevelopmentPermissionCodes.CatalogManage)
             .WithDescription("Повна заміна: ознака, періодичність, тривалість і всі чотири списки охоплення беруться з тіла цілком; пропущений або порожній список означає «усі», пропущена періодичність — «одноразово», пропущена тривалість очищає значення. version — версія з GET (xmin): без неї перевірки на паралельну зміну немає, з застарілою — 409. Коди: course_not_found (404); course_archived, concurrency (409); periodicity_invalid, duration_invalid, coverage_too_many, coverage_invalid (422).");
 
+        // ---- Аналітика керівника (зріз 3, ТЗ 8, БВ-22) ----
+        types.MapGet("/team/mandatory", (Guid? departmentId, LearningViews v, CancellationToken ct) => v.TeamMandatory(departmentId, ct))
+            .WithName("getTeamMandatoryTraining").RequirePermission(DevelopmentPermissionCodes.TeamRead)
+            .WithDescription("Поточний рік у підрозділах області: потреба, пройшли, записані, строк сплив, ще не проходили — за видами, і до 10 найближчих заходів з кількістю своїх людей. Без ПІБ. Код: department_not_found (404).");
+
         // ---- Річна потреба (зріз 3, ТЗ 8, БВ-10) ----
         types.MapPost("/needs", async (LearningNeedBody body, AnnualNeed n, CancellationToken ct) =>
             {

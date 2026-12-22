@@ -311,6 +311,8 @@ export type { LearningMonthlyReportListDto } from './models/learning-monthly-rep
 export type { LearningMonthlyTotalsDto } from './models/learning-monthly-totals-dto';
 export type { LearningMyEventDto } from './models/learning-my-event-dto';
 export type { LearningMyEventPersonDto } from './models/learning-my-event-person-dto';
+export type { LearningMyMandatoryDto } from './models/learning-my-mandatory-dto';
+export type { LearningMyNextEventDto } from './models/learning-my-next-event-dto';
 export type { LearningNeedBody } from './models/learning-need-body';
 export type { LearningNeedCalcDto } from './models/learning-need-calc-dto';
 export type { LearningNeedCalcListDto } from './models/learning-need-calc-list-dto';
@@ -343,6 +345,9 @@ export type { LearningRuleApplicationPageDto } from './models/learning-rule-appl
 export type { LearningRuleBody } from './models/learning-rule-body';
 export type { LearningRuleDto } from './models/learning-rule-dto';
 export type { LearningRulePageDto } from './models/learning-rule-page-dto';
+export type { LearningTeamEventDto } from './models/learning-team-event-dto';
+export type { LearningTeamMandatoryDto } from './models/learning-team-mandatory-dto';
+export type { LearningTeamMandatoryRowDto } from './models/learning-team-mandatory-row-dto';
 export type { LearningTeamPageDto } from './models/learning-team-page-dto';
 export type { LearningTeamRowDto } from './models/learning-team-row-dto';
 export type { LearningTeamSummaryDto } from './models/learning-team-summary-dto';

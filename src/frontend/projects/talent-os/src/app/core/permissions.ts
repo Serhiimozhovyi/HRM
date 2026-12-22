@@ -71,6 +71,8 @@ export const PERMISSIONS = {
   hrEventRead: 'hradmin.hr-event.read',
   hrEventHandle: 'hradmin.hr-event.handle',
   hrEventPay: 'hradmin.hr-event.pay',
+  learningSelf: 'development.learning.self',
+  learningTeamRead: 'development.team.read',
   learningRequestHandle: 'development.request.handle',
   learningRuleManage: 'development.rule.manage',
   learningIdpManage: 'development.idp.manage',

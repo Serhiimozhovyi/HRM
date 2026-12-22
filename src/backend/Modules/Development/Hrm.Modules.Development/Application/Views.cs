@@ -46,22 +46,24 @@ internal sealed class LearningOverview(LearningStats stats) : ILearningOverview
 /// <summary>«Моє навчання», навчання команди й картка працівника.</summary>
 internal sealed class LearningViews(
     DevelopmentDbContext db, LearningAccess access, LearningPeople people, LearningStats stats, CursorProtector cursors, IOrgOverview overview, IOrgDirectory org,
-    IEmployeeDirectory directory, IEmploymentFacts facts, IAccessLog accessLog, LearningPrograms programs, Hrm.Platform.Features.IFeatureToggles toggles, TimeProvider time)
+    IEmployeeDirectory directory, IEmploymentFacts facts, IAccessLog accessLog, LearningPrograms programs, MandatoryTraining mandatory, Hrm.Platform.Features.IFeatureToggles toggles, TimeProvider time)
 {
     private sealed record TeamCursor(string? Inner);
 
     public async Task<LearningMineDto> Mine(CancellationToken ct)
     {
-        if (access.Employee is not { } me) return new LearningMineDto(false, null, null, [], [], [], 0, []);
+        if (access.Employee is not { } me) return new LearningMineDto(false, null, null, [], [], [], 0, [], [], null);
         var today = Kyiv.Today(time);
         var rows = await db.Assignments.AsNoTracking().Where(a => a.PersonId == me && (a.Status == AssignmentStatuses.Assigned || a.Status == AssignmentStatuses.InProgress))
             .Join(db.Courses, a => a.CourseId, c => c.Id, (a, c) => new { a, c, Version = EF.Property<uint>(a, "xmin") }).OrderBy(x => x.a.DueOn).ThenBy(x => x.a.Id).ToListAsync(ct);
         var dtos = rows.Select(r => LearningAssignments.ToDto(r.a, r.c, today, r.Version)).ToList();
         var card = await directory.GetCard(me, ct);
+        var events = await toggles.IsEnabled(DevelopmentFeatureKeys.Events, ct);
         return new LearningMineDto(true, card?.FullName, card?.PositionName,
             dtos.Where(d => d.Kind == AssignmentKinds.Mandatory).ToList(), dtos.Where(d => d.Kind == AssignmentKinds.Recommended).ToList(),
             await Completions(me, ct), dtos.Count(d => d.DisplayStatus == AssignmentDeadlines.Overdue),
-            await toggles.IsEnabled(DevelopmentFeatureKeys.Rules, ct) ? await programs.Mine(me, ct) : []);
+            await toggles.IsEnabled(DevelopmentFeatureKeys.Rules, ct) ? await programs.Mine(me, ct) : [],
+            events ? await mandatory.Mine(me, ct) : [], events ? await mandatory.NextEvent(me, ct) : null);
     }
 
     /// <summary>
@@ -93,6 +95,14 @@ internal sealed class LearningViews(
         var inLearning = await stats.InLearning(ids, ct);
         return new LearningTeamSummaryDto(s.Employees, s.Assigned, s.InProgress, s.Completed, s.Overdue, s.Employees == 0 ? 0 : (int)Math.Round(100.0 * inLearning / s.Employees),
             s.MandatoryCompletionPercent);
+    }
+
+    /// <summary>Обов'язкове навчання області (БВ-22): лише кількості й найближчі заходи.</summary>
+    public async Task<LearningTeamMandatoryDto> TeamMandatory(Guid? departmentId, CancellationToken ct)
+    {
+        var scope = await access.Team(ct);
+        if (departmentId is not null || !scope.Unrestricted) scope = new DepartmentScope(false, (await Departments(scope, departmentId, ct)).ToHashSet(), false);
+        return await mandatory.Team(scope, ct);
     }
 
     public async Task<LearningTeamPageDto> Team(Guid? departmentId, string? status, string? q, string? cursor, CancellationToken ct)

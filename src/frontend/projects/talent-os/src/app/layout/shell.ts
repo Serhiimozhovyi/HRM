@@ -126,6 +126,7 @@ export class Shell {
         // Ті самі дозволи, що й у guard маршруту /development; hradmin із самим читанням заходів веде одразу на «Заходи».
         ...([PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead].some((p) => this.auth.hasPermission(p))
           ? [{ label: t('nav.items.development'), icon: 'graduation' as const, link: this.developmentLink() }] : [off('graduation', 'development')]),
+        ...slice('graduation', 'myLearning', '/me/learning', PERMISSIONS.learningSelf),
         // Психологічна служба: для працівника — «Підтримка» (запис), для психолога — робочий простір; пункти за тоглами ховаються.
         ...(this.psych.selfBookingOn() ? slice('heart', 'care', '/care', PERMISSIONS.psychBookingSelf) : []),
         ...(this.psych.workspaceOn() ? slice('heart', 'psychology', '/psych', PERMISSIONS.psychWorkspace) : []),

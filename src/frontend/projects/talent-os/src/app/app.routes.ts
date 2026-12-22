@@ -117,6 +117,11 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/development/my-event').then((m) => m.MyTrainingEvent),
       },
       {
+        path: 'me/learning',
+        canActivate: [permissionGuard(PERMISSIONS.learningSelf)],
+        loadComponent: () => import('./modules/development/my-learning').then((m) => m.MyLearning),
+      },
+      {
         path: 'development',
         canActivate: [anyPermissionGuard(PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningEventsRead)],
         loadChildren: () => import('./modules/development/development.routes').then((m) => m.DEVELOPMENT_ROUTES),

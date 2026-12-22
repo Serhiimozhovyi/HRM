@@ -27,12 +27,6 @@ public class DevelopmentNeedTests(HrmFixture fixture) : DevelopmentHarness(fixtu
         return course;
     }
 
-    private static async Task Completed(ApiClient admin, Guid course, Employee e, DateOnly on)
-    {
-        var r = await admin.Post($"{Api}/completions", new { courseId = course, personId = e.Person.Id, completedOn = on });
-        r.StatusCode.ShouldBe(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
-    }
-
     private async Task<int> RunNeed()
     {
         var jobs = Jobs(fx.Factory, out var scope);
