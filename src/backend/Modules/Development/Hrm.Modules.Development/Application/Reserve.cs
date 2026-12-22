@@ -23,10 +23,13 @@ public sealed record ReserveLearningDto(int CompletedYear, int Overdue);
 /// <summary>Виконано / усього дій активного ІПР особи (дії без вилучених); немає активного ІПР чи тогл <c>development.idp</c> вимкнено — поле <c>idp</c> null.</summary>
 public sealed record ReserveIdpDto(int Done, int Total);
 
+/// <summary>Остання завершена оціночна сесія (зріз 4): дата, загальна оцінка, рівнів шкали. Лише коли глядач має право на результати в області наступника.</summary>
+public sealed record ReserveAssessmentDto(DateOnly ClosedOn, decimal Average, int Levels);
+
 /// <summary>Наступник ключової посади. <c>Mentor</c> — лише для ролей ведення резерву (для керівника — null).</summary>
 public sealed record ReserveSuccessorDto(
     Guid NominationId, ReservePersonDto Person, string Readiness, ReservePersonDto? Mentor, ReserveLearningDto Learning, ReserveIdpDto? Idp, DateOnly LastReviewOn,
-    DateOnly NextReviewOn, bool ReviewOverdue);
+    DateOnly NextReviewOn, bool ReviewOverdue, ReserveAssessmentDto? Assessment);
 
 public sealed record ReserveKeyPositionDto(
     Guid Id, Guid PositionId, string PositionName, Guid DepartmentId, string DepartmentName, string Status, string? Note, int Successors, int ReadyNow,
@@ -136,7 +139,7 @@ internal sealed class ReserveViewers(DevelopmentDbContext db, LearningAccess acc
 /// </summary>
 internal sealed class LearningReserve(
     DevelopmentDbContext db, LearningAccess access, ReserveViewers viewers, LearningPeople people, LearningCrypto crypto, CursorProtector cursors, IOrgDirectory org,
-    IOrgOverview overview, IEmploymentFacts facts, IAccessDirectory users, IAccessLog accessLog, ISettings settings, PlanProgress plans, TimeProvider time, ILogger<LearningReserve> logger)
+    IOrgOverview overview, IEmploymentFacts facts, IAccessDirectory users, IAccessLog accessLog, ISettings settings, PlanProgress plans, AssessmentLatest assessments, TimeProvider time, ILogger<LearningReserve> logger)
 {
     public const string EntityType = "develop.nomination";
     private const int PageSize = 50;
@@ -258,13 +261,14 @@ internal sealed class LearningReserve(
         var cards = await people.Cards(persons, ct);
         var learning = await Learning(successors.Select(s => s.PersonId).ToList(), ct);
         var idps = await plans.Active(successors.Select(s => s.PersonId).ToList(), ct);
+        var assessed = await assessments.Of(successors.Select(s => s.PersonId), ct);
         var (depts, positions) = await Names([k], ct);
         var today = Kyiv.Today(time);
         var s = Stats(successors);
         var list = successors.OrderBy(n => ReserveReadiness.Rank(n.Readiness)).ThenBy(n => n.NextReviewOn).ThenBy(n => n.Id)
             .Select(n => new ReserveSuccessorDto(n.Id, Person(cards, n.PersonId), n.Readiness, manage && n.MentorPersonId is { } m ? Person(cards, m) : null,
                 learning.GetValueOrDefault(n.PersonId) ?? new ReserveLearningDto(0, 0), idps.GetValueOrDefault(n.PersonId), n.LastReviewOn, n.NextReviewOn,
-                n.NextReviewOn < today)).ToList();
+                n.NextReviewOn < today, assessed.GetValueOrDefault(n.PersonId))).ToList();
         var version = (await KeyVersions([k.Id], ct)).GetValueOrDefault(k.Id);
         return new ReserveKeyPositionDetailDto(k.Id, k.PositionId, positions.GetValueOrDefault(k.PositionId) ?? "", k.DepartmentId, depts.GetValueOrDefault(k.DepartmentId) ?? "",
             k.Status, k.Note, s.Successors, s.ReadyNow, s.Best, s.Coverage, s.NextReviewOn, manage, k.CreatedAt, version,

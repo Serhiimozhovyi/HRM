@@ -23,6 +23,9 @@ public static class DevelopmentFeatureKeys
 
     /// <summary>Зріз 3 (ТЗ 8): обов'язкове навчання — види й періодичність, потреба, заходи, нагадування, факт, інструктажі, звіт, дашборд. Потребує <c>development</c>.</summary>
     public const string Events = "development.events";
+
+    /// <summary>Зріз 4: моделі компетенцій, оціночні сесії й оцінка 360 (ADR-0029). Потребує <c>development</c>.</summary>
+    public const string Assessment = "development.assessment";
 }
 
 public static class DevelopmentPermissionCodes
@@ -66,6 +69,12 @@ public static class DevelopmentPermissionCodes
 
     /// <summary>Місцевий інструктаж у своєму підрозділі й піддереві — право в ролі керівника (зріз 3, Q-292).</summary>
     public const string BriefingRecord = "development.briefing.record";
+
+    /// <summary>Оціночні сесії: ведення в області оцінюваного (зріз 4); моделі компетенцій — лише область «все».</summary>
+    public const string AssessmentManage = "development.assessment.manage";
+
+    /// <summary>Результати завершених оцінювань працівників області без коментарів і переліку оцінювачів (зріз 4).</summary>
+    public const string AssessmentRead = "development.assessment.read";
 }
 
 public static class AssignmentKinds
@@ -110,6 +119,22 @@ public sealed record DevelopmentPlanReviewDue(Guid IdpId, Guid UserId, DateOnly 
 /// <summary>Ретенція видалила ІПР: Notifications видаляє повідомлення й листи про них.</summary>
 [IntegrationEvent("development.plans-purged")]
 public sealed record DevelopmentPlansPurged(IReadOnlyList<Guid> IdpIds) : IIntegrationEvent;
+
+/// <summary>Користувача просять оцінити людей у сесії: одне повідомлення на сесію, без ПІБ.</summary>
+[IntegrationEvent("development.assessment-requested")]
+public sealed record AssessmentRequested(Guid SessionId, Guid UserId) : IIntegrationEvent;
+
+/// <summary>Збір відповідей скоро завершиться, а користувач ще не відповів (раз на дату завершення).</summary>
+[IntegrationEvent("development.assessment-due")]
+public sealed record AssessmentDue(Guid SessionId, Guid UserId, DateOnly EndsOn) : IIntegrationEvent;
+
+/// <summary>Результат оцінювання відкрито працівнику.</summary>
+[IntegrationEvent("development.assessment-released")]
+public sealed record AssessmentReleased(Guid SubjectId) : IIntegrationEvent;
+
+/// <summary>Ретенція чи HR видалили оцінювання: Notifications видаляє повідомлення про них.</summary>
+[IntegrationEvent("development.assessments-purged")]
+public sealed record AssessmentsPurged(IReadOnlyList<Guid> SessionIds, IReadOnlyList<Guid> SubjectIds) : IIntegrationEvent;
 
 /// <summary>Крок нагадування про захід (<c>d7</c>, <c>d1</c>, <c>h1</c>) учаснику або відповідальному. <paramref name="Version"/> — кількість перенесень на момент кроку.</summary>
 [IntegrationEvent("development.event-reminder")]
@@ -160,6 +185,9 @@ public sealed record LearningPlanNotice(
     public bool IsActive => Status == "active";
 }
 
+/// <summary>Запрошення оцінити: скільки анкет ще не заповнено і до якої дати. Без ПІБ і назви сесії.</summary>
+public sealed record AssessmentInvitationNotice(Guid SessionId, int Pending, DateOnly EndsOn);
+
 /// <summary>
 /// Дані повідомлень про захід: вид навчання, час, місце, текст посилання, кількості. Без ПІБ, назви групи й причини скасування (вільний текст).
 /// </summary>
@@ -174,6 +202,12 @@ public sealed record TrainingEventRecipient(TrainingEventNotice Event, Guid? Use
 
 public interface ILearningNoticeDirectory
 {
+    /// <summary>Незаповнені анкети користувача в активній сесії; null — сесія не активна або анкет немає.</summary>
+    Task<AssessmentInvitationNotice?> AssessmentInvitation(Guid sessionId, Guid userId, CancellationToken ct = default);
+
+    /// <summary>Користувач, якому відкрито результат; null — результат не відкрито або облікового запису немає.</summary>
+    Task<Guid?> AssessmentResultUser(Guid subjectId, CancellationToken ct = default);
+
     /// <summary>Захід з усіма адресатами для <c>development.event-rescheduled</c> і <c>development.event-cancelled</c>; null — заходу немає.</summary>
     Task<TrainingEventAudience?> TrainingAudience(Guid eventId, CancellationToken ct = default);
 

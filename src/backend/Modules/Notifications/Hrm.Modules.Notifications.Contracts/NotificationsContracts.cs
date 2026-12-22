@@ -116,6 +116,15 @@ public static class DevelopmentTemplateCodes
     /// <summary>Наближається перегляд ІПР (власнику плану: email і в застосунку). Лише підрозділ і дата — без назви плану й ПІБ.</summary>
     public const string IdpReviewDue = "development.idp-review-due";
 
+    /// <summary>Просять оцінити людей (email і в застосунку): кількість анкет, дата, посилання — без ПІБ і назви сесії.</summary>
+    public const string AssessmentRequested = "development.assessment-requested";
+
+    /// <summary>Збір відповідей скоро завершиться (email і в застосунку): кількість анкет, дата, посилання.</summary>
+    public const string AssessmentDue = "development.assessment-due";
+
+    /// <summary>Результат оцінювання відкрито (працівнику: email і в застосунку). Лише посилання.</summary>
+    public const string AssessmentReleased = "development.assessment-released";
+
     /// <summary>Нагадування про захід учаснику (зріз 3, ТЗ 8): вид навчання, дата, час, місце, текст посилання.</summary>
     public const string EventReminder = "development.event-reminder";
 

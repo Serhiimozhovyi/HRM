@@ -113,6 +113,16 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/psych/psych.routes').then((m) => m.PSYCH_ROUTES),
       },
       {
+        // Окремо від `development`: керівник має лише результати оцінювань, без черг навчання.
+        path: 'development/assessments',
+        loadChildren: () => import('./modules/assessments/assessments.routes').then((m) => m.ASSESSMENT_ROUTES),
+      },
+      {
+        // Свої анкети й результати — кожному, хто ввійшов.
+        path: 'me/assessments',
+        loadComponent: () => import('./modules/assessments/my-assessments').then((m) => m.MyAssessments),
+      },
+      {
         // Відповідальним за захід може бути будь-хто, без ролі навчання: чужий захід сервер не віддає (404).
         // Факт вносить і відповідальний без ролі навчання: право перевіряє сервер.
         path: 'development/events/:id/fact',
