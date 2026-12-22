@@ -2,6 +2,7 @@ using Hrm.Modules.Access;
 using Hrm.Modules.AiTasks;
 using Hrm.Modules.Audit;
 using Hrm.Modules.CandidatePortal;
+using Hrm.Modules.Engagement;
 using Hrm.Modules.Files;
 using Hrm.Modules.Development;
 using Hrm.Modules.HrAdmin;
@@ -48,6 +49,8 @@ public static class ModuleCatalog
         // Veterans після Development: лише читає Org/Access/Audit; сповіщення йдуть подіями (Notifications → Veterans.Contracts).
         new VeteransModule(),
         new ManagerCabinetModule(),
+        // Engagement (ADR-0040): eNPS, КРІ й календар для вкладок кабінету; читає лише Org і Access.
+        new EngagementModule(),
         // Compensation після Org: оклади читає через ISalaryFacts; Reports бачить його лише через Contracts (сигнали для алертів).
         new CompensationModule(),
         // Reports після джерел фактів (Org, Onboarding, Recruiting, HR Admin): лише читає їх через Contracts і слухає org.imported.

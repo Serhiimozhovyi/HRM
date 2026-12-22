@@ -203,6 +203,9 @@ public interface IOnboardingJobs
     /// <summary>Знеособлює скасовані справи старші за <c>onboarding.retention-days</c>, видаляє файли задач. Повертає кількість.</summary>
     Task<int> PurgeCancelled(CancellationToken ct = default);
 
+    /// <summary>Видаляє звернення про намір звільнитися за строком (ADR-0041). Без перевірки тоглів: вимкнений модуль не скасовує строку зберігання.</summary>
+    Task<int> PurgeLeaveIntents(CancellationToken ct = default);
+
     /// <summary>
     /// Звільнення (джоба <c>offboarding-daily</c>, 00:15 за Києвом): <c>in_progress</c> → <c>separated</c> наступного дня після останнього
     /// дня, вимкнення облікового запису HRM (тогл), перепризначення пунктів працівника на керівника, звірка з Org, нагадування
@@ -231,6 +234,9 @@ public static class OnboardingFeatureKeys
     public const string ExitInterview = "offboarding.exit-interview";
     public const string DeactivateAccount = "offboarding.deactivate-account";
     public const string OrgReconcile = "offboarding.org-reconcile";
+
+    /// <summary>Конфіденційне звернення «маю намір звільнитися» до HRBP (ADR-0041).</summary>
+    public const string LeaveIntent = "offboarding.leave-intent";
 }
 
 /// <summary>Дозволи звільнення для споживачів Contracts (кабінет керівника перетинає свою область з <c>offboarding.case.read</c>).</summary>
@@ -346,6 +352,16 @@ public sealed record OffboardingCaseCancelled(Guid CaseId, Guid DepartmentId) : 
 /// <summary>Скасовану справу знеособлено (ретенція): Notifications видаляє її листи й повідомлення (ключі містять id справи й задач).</summary>
 [IntegrationEvent("offboarding.case-purged")]
 public sealed record OffboardingCasePurged(Guid CaseId, IReadOnlyList<Guid> TaskIds) : IIntegrationEvent;
+
+/// <summary>Працівник повідомив про намір звільнитися (ADR-0041): лише id звернення. Адресатів дає <see cref="ILeaveIntentAudience"/> у момент обробки.</summary>
+[IntegrationEvent("offboarding.intent-submitted")]
+public sealed record LeaveIntentSubmitted(Guid IntentId) : IIntegrationEvent;
+
+/// <summary>Хто має отримати сповіщення про звернення; порожньо, якщо його відкликано чи вже взято в роботу. Без імен, тексту й підрозділу.</summary>
+public interface ILeaveIntentAudience
+{
+    Task<IReadOnlyList<Guid>> Readers(Guid intentId, CancellationToken ct = default);
+}
 
 // ---- Звільнення: порт для Notifications ----
 

@@ -211,6 +211,18 @@ public static class CompensationTemplateCodes
     public const string RewardSent = "compensation.reward-sent";
 }
 
+/// <summary>eNPS, особистий календар і намір звільнитися (лише в застосунку, ADR-0040 і ADR-0041): без назв подій, імен і тексту звернень.</summary>
+public static class EngagementTemplateCodes
+{
+    public const string EnpsOpened = "engagement.enps-opened";
+    public const string EnpsReminder = "engagement.enps-reminder";
+    public const string AgendaReminder = "engagement.agenda-reminder";
+    public const string LeaveIntent = "offboarding.intent-submitted";
+
+    /// <summary>Повідомлення поза <c>audit.change_log</c>: його читають ті, хто не має знати про звернення, особистий календар чи участь в опитуванні (ADR-0040, ADR-0041).</summary>
+    public static readonly IReadOnlySet<string> Private = new HashSet<string>(StringComparer.Ordinal) { EnpsOpened, EnpsReminder, AgendaReminder, LeaveIntent };
+}
+
 public static class ReportsTemplateCodes
 {
     public const string Prefix = "reports.";

@@ -1,3 +1,4 @@
+using Hrm.Modules.Engagement.Contracts;
 using Hangfire;
 using Hrm.Modules.AiTasks;
 using Hrm.Modules.AiTasks.Contracts;
@@ -360,6 +361,9 @@ public sealed class OnboardingRetentionJob(IFeatureToggles toggles, IOnboardingJ
     [DisableConcurrentExecution(timeoutInSeconds: 300)]
     public async Task Run(CancellationToken ct)
     {
+        // Конфіденційні звернення видаляються за строком і з вимкненим модулем.
+        var intents = await jobs.PurgeLeaveIntents(ct);
+        if (intents > 0) log.LogInformation("Видалено звернень про намір звільнитися за строком: {Count}", intents);
         if (!await toggles.IsEnabled(OnboardingModule.ModuleFeature.Key, ct) || !await toggles.IsEnabled(OnboardingModule.RetentionFeature.Key, ct)) return;
         var count = await jobs.PurgeCancelled(ct);
         if (count > 0) log.LogInformation("Знеособлено справ адаптації: {Count}", count);
@@ -775,5 +779,16 @@ public sealed class ReportsRetentionJob(IReportsJobs jobs, ILogger<ReportsRetent
     {
         var count = await jobs.RunRetention(ct);
         if (count > 0) log.LogInformation("HR-метрики: ретенція {Count}", count);
+    }
+}
+
+/// <summary>Кожні 5 хвилин: завершення eNPS після останнього дня, нагадування про опитування й події особистого календаря, видалення старих записів календаря.</summary>
+public sealed class EngagementTickJob(IEngagementJobs jobs, ILogger<EngagementTickJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        var changed = await jobs.RunTick(ct);
+        if (changed > 0) log.LogInformation("eNPS і календар: оброблено {Count}", changed);
     }
 }

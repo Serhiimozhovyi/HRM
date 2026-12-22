@@ -163,6 +163,7 @@ flowchart LR
 | **Development** | `develop` | [people-development](../2026-12-people-development/brd.md) | Програма, призначення курсу, правило автопризначення, захід і відвідуваність, кадровий резерв, наступники, наставники |
 | **Psychology** | `psych` | [psychological-support](../2026-12-psychological-support/brd.md) | Консультація, психодіагностика кандидата, сеанс БСТ, тренінг, запис працівника, бібліотека матеріалів, звіти |
 | **Veterans** | `veterans` | [veterans-agent](../2026-12-veterans-agent/brd.md) | Джерело, знайдений матеріал, чернетка допису від агента, погодження, публікація в канали, аудиторія (служать / ветерани) |
+| **Engagement** | `engage` | [manager-cabinet](../2026-12-manager-cabinet/brd.md) | Опитування eNPS, план заходів, КРІ посад, особистий календар керівника (ADR-0040) |
 
 HR-метрики з BRD кадрової служби (укомплектованість, плинність, eNPS, алерти) рахуються в `reports` з даних Org і
 доменних модулів; HR Admin відповідає за правила розрахунку й алерти.
@@ -181,7 +182,7 @@ HR-метрики з BRD кадрової служби (укомплектова
    ADR-0017), Compensation (`ICompensationSignals`, лише лічильники без сум). Reports підписується на `org.imported`;
    на Reports посилається лише Notifications (події `reports.alert-*`, `IMetricAlertDirectory`). Компенсації
    (ADR-0021): Compensation → Org (`ISalaryFacts` — лише Compensation), Audit, AiTasks (ADR-0031, аналіз ФОП); на
-   Compensation посилається лише Reports.
+   Compensation посилається лише Reports. Engagement (ADR-0040) → Org, Access; на Engagement посилається лише Notifications.
 2. Модуль не читає й не пише чужу схему. Винятків два: область видимості (`subtree`) рахується через контракт Org
    `IOrgDirectory.GetSubtree`, а схема `reports` читає подання модулів окремою роллю БД (без `psych`).
 3. Реакції на події іншого модуля — через інтеграційні події: модуль записує подію в `platform.outbox_message` у тій

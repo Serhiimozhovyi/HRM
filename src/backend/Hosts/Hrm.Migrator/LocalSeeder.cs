@@ -132,6 +132,16 @@ internal static class LocalSeeder
         if (sales is { } exitRoot) await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), exitRoot, sp.GetRequiredService<TimeProvider>(), ct);
         await SeedCompensation(sp, ct);
         await SeedReports(sp, ct);
+        await SeedEngagement(sp, sales, poltava, ct);
+    }
+
+    /// <summary>eNPS, план заходів, КРІ й календар на вигаданих даних: зразок (керівник) і «Полтавський кластер» (HRBP і другий керівник).</summary>
+    private static async Task SeedEngagement(IServiceProvider sp, Guid? sales, Guid? poltava, CancellationToken ct)
+    {
+        var users = await sp.GetRequiredService<AccessDbContext>().Users.AsNoTracking().Where(u => u.KeycloakId == ManagerSubject || u.KeycloakId == HrbpSubject)
+            .ToDictionaryAsync(u => u.KeycloakId, u => u.Id, ct);
+        if (sales is { } a) await EngagementSeed.Run(sp, a, users.TryGetValue(ManagerSubject, out var m) ? m : null, ct);
+        if (poltava is { } b) await EngagementSeed.Run(sp, b, users.TryGetValue(HrbpSubject, out var h) ? h : null, ct);
     }
 
     /// <summary>

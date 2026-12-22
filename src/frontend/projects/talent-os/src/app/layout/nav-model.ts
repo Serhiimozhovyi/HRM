@@ -7,6 +7,7 @@ import { PERMISSIONS } from '../core/permissions';
 import { AssessmentFeatures } from '../modules/assessments/assessments-common';
 import { CONTROL_PERMISSIONS } from '../modules/hr-control/control-common';
 import { ControlFeatures } from '../modules/hr-control/control-features';
+import { EngagementFeatures } from '../modules/engagement/engagement-common';
 import { HrEventsFeatures } from '../modules/hr-events/hr-events-features';
 import { HrRequestsFeatures } from '../modules/hr-requests/hr-requests-features';
 import { InterviewsFeatures } from '../modules/recruiting/interviews/interviews-features';
@@ -50,12 +51,13 @@ export class NavModel {
   private readonly psych = inject(PsychFeatures);
   private readonly rewards = inject(RewardFeatures);
   private readonly interviews = inject(InterviewsFeatures);
+  private readonly engagement = inject(EngagementFeatures);
   private readonly manager = inject(ManagerScope);
   private readonly inbox = inject(ManagerInbox);
 
   /** Стан функцій (тогли) й доступності AI — один раз після входу. */
   load(): void {
-    for (const f of [this.ai, this.onboarding, this.offboarding, this.hrRequests, this.hrEvents, this.control, this.assessments, this.psych, this.payroll, this.interviews, this.rewards]) void f.load();
+    for (const f of [this.ai, this.onboarding, this.offboarding, this.hrRequests, this.hrEvents, this.control, this.assessments, this.psych, this.payroll, this.interviews, this.rewards, this.engagement]) void f.load();
     if (this.auth.hasPermission(PERMISSIONS.managerCabinetRead)) void this.manager.load();
   }
 
@@ -86,6 +88,9 @@ export class NavModel {
         it(this.psych.selfBookingOn() && has(P.psychBookingSelf), 'care', 'heart', '/care'),
         // Самозапис вимкнено, а бібліотека працює: той самий пункт веде одразу до матеріалів.
         it(!this.psych.selfBookingOn() && this.psych.materialsOn() && has(P.psychBookingSelf), 'care', 'heart', '/care/materials'),
+        // Опитування eNPS: пункт є, лише поки мене питають.
+        it(!!this.engagement.survey(), 'mySurvey', 'clipboard-check', '/me/survey'),
+        it(this.offboarding.intentOn(), 'leaveIntent', 'shield', '/me/leave-intent'),
         it(off && this.offboarding.hasMyExit() && has(P.offboardingMyExit), 'myExit', 'door-open', '/my-exit'),
       ),
       g('recruiting',
@@ -99,6 +104,7 @@ export class NavModel {
       g('staff',
         it(onb && has(P.onboardingCaseRead), 'onboarding', 'user-plus', '/onboarding'),
         it(off && has(P.offboardingCaseRead), 'offboarding', 'user-minus', '/offboarding'),
+        it(this.offboarding.intentOn() && has(P.offboardingIntentRead), 'leaveIntents', 'shield', '/offboarding/intents'),
         it(onb && has(P.onboardingTaskExecute), 'onboardingTasks', 'list-checks', '/onboarding/tasks'),
         it(onb && has(P.onboardingCaseManage), 'caseControl', 'clipboard-check', '/onboarding/control'),
         // Кадрові події: пункт лише з правом читання журналу й увімкненим тоглом.
@@ -116,6 +122,7 @@ export class NavModel {
         it(has(P.learningTeamRead) && !has(...DEVELOPMENT), 'teamLearning', 'book-open', '/development/team'),
         it(asm && has(P.assessmentManage), 'assessments', 'star', '/development/assessments'),
         it(asm && has(P.assessmentRead), 'teamAssessments', 'star', '/development/assessments/team'),
+        it(this.engagement.enpsOn() && has(P.engagementSurveyManage), 'enpsSurveys', 'chart', '/engagement/surveys'),
         it(this.psych.workspaceOn() && has(P.psychWorkspace), 'psychology', 'heart', '/psych'),
         it(has(P.veteransCaseRead, P.veteransCaseWrite, P.veteransCaseAssign, P.veteransSuggestionHandle, P.veteransPostReview, P.veteransMonitoringManage), 'veterans', 'medal', '/veterans'),
       ),

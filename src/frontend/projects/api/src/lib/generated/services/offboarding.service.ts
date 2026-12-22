@@ -22,6 +22,8 @@ import { cancelExitCase } from '../fn/offboarding/cancel-exit-case';
 import { CancelExitCase$Params } from '../fn/offboarding/cancel-exit-case';
 import { closeExitCase } from '../fn/offboarding/close-exit-case';
 import { CloseExitCase$Params } from '../fn/offboarding/close-exit-case';
+import { closeLeaveIntent } from '../fn/offboarding/close-leave-intent';
+import { CloseLeaveIntent$Params } from '../fn/offboarding/close-leave-intent';
 import { confirmExitByManager } from '../fn/offboarding/confirm-exit-by-manager';
 import { ConfirmExitByManager$Params } from '../fn/offboarding/confirm-exit-by-manager';
 import { createExitCase } from '../fn/offboarding/create-exit-case';
@@ -49,14 +51,23 @@ import { getExitInterviews } from '../fn/offboarding/get-exit-interviews';
 import { GetExitInterviews$Params } from '../fn/offboarding/get-exit-interviews';
 import { getExitReference } from '../fn/offboarding/get-exit-reference';
 import { GetExitReference$Params } from '../fn/offboarding/get-exit-reference';
+import { getLeaveIntent } from '../fn/offboarding/get-leave-intent';
+import { GetLeaveIntent$Params } from '../fn/offboarding/get-leave-intent';
 import { getMyExit } from '../fn/offboarding/get-my-exit';
 import { GetMyExit$Params } from '../fn/offboarding/get-my-exit';
+import { getMyLeaveIntent } from '../fn/offboarding/get-my-leave-intent';
+import { GetMyLeaveIntent$Params } from '../fn/offboarding/get-my-leave-intent';
 import { HistoryItemDto } from '../models/history-item-dto';
+import { LeaveIntentDto } from '../models/leave-intent-dto';
+import { LeaveIntentRowDto } from '../models/leave-intent-row-dto';
 import { listExitCases } from '../fn/offboarding/list-exit-cases';
 import { ListExitCases$Params } from '../fn/offboarding/list-exit-cases';
 import { listExitEmployments } from '../fn/offboarding/list-exit-employments';
 import { ListExitEmployments$Params } from '../fn/offboarding/list-exit-employments';
+import { listLeaveIntents } from '../fn/offboarding/list-leave-intents';
+import { ListLeaveIntents$Params } from '../fn/offboarding/list-leave-intents';
 import { MyExitDto } from '../models/my-exit-dto';
+import { MyLeaveIntentDto } from '../models/my-leave-intent-dto';
 import { PageOfExitListItemDto } from '../models/page-of-exit-list-item-dto';
 import { remindExitAssignees } from '../fn/offboarding/remind-exit-assignees';
 import { RemindExitAssignees$Params } from '../fn/offboarding/remind-exit-assignees';
@@ -66,11 +77,17 @@ import { setExitReason } from '../fn/offboarding/set-exit-reason';
 import { SetExitReason$Params } from '../fn/offboarding/set-exit-reason';
 import { submitExitInterview } from '../fn/offboarding/submit-exit-interview';
 import { SubmitExitInterview$Params } from '../fn/offboarding/submit-exit-interview';
+import { submitLeaveIntent } from '../fn/offboarding/submit-leave-intent';
+import { SubmitLeaveIntent$Params } from '../fn/offboarding/submit-leave-intent';
 import { submitMyExitInterview } from '../fn/offboarding/submit-my-exit-interview';
 import { SubmitMyExitInterview$Params } from '../fn/offboarding/submit-my-exit-interview';
+import { takeLeaveIntent } from '../fn/offboarding/take-leave-intent';
+import { TakeLeaveIntent$Params } from '../fn/offboarding/take-leave-intent';
 import { TaskDto } from '../models/task-dto';
 import { updateExitCase } from '../fn/offboarding/update-exit-case';
 import { UpdateExitCase$Params } from '../fn/offboarding/update-exit-case';
+import { withdrawLeaveIntent } from '../fn/offboarding/withdraw-leave-intent';
+import { WithdrawLeaveIntent$Params } from '../fn/offboarding/withdraw-leave-intent';
 
 @Injectable({ providedIn: 'root' })
 export class OffboardingService extends BaseService {
@@ -739,6 +756,203 @@ export class OffboardingService extends BaseService {
     const resp = this.listExitEmployments$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<Array<ExitEmploymentDto>>): Array<ExitEmploymentDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `getMyLeaveIntent()` */
+  static readonly GetMyLeaveIntentPath = '/api/v1/offboarding/my/intent';
+
+  /**
+   * Моє відкрите звернення й імена HR-партнерів, які його побачать.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getMyLeaveIntent()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyLeaveIntent$Response(params?: GetMyLeaveIntent$Params, context?: HttpContext): Observable<StrictHttpResponse<MyLeaveIntentDto>> {
+    const obs = getMyLeaveIntent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Моє відкрите звернення й імена HR-партнерів, які його побачать.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getMyLeaveIntent$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyLeaveIntent(params?: GetMyLeaveIntent$Params, context?: HttpContext): Observable<MyLeaveIntentDto> {
+    const resp = this.getMyLeaveIntent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MyLeaveIntentDto>): MyLeaveIntentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `submitLeaveIntent()` */
+  static readonly SubmitLeaveIntentPath = '/api/v1/offboarding/my/intent';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `submitLeaveIntent()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  submitLeaveIntent$Response(params: SubmitLeaveIntent$Params, context?: HttpContext): Observable<StrictHttpResponse<MyLeaveIntentDto>> {
+    const obs = submitLeaveIntent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `submitLeaveIntent$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  submitLeaveIntent(params: SubmitLeaveIntent$Params, context?: HttpContext): Observable<MyLeaveIntentDto> {
+    const resp = this.submitLeaveIntent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<MyLeaveIntentDto>): MyLeaveIntentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `withdrawLeaveIntent()` */
+  static readonly WithdrawLeaveIntentPath = '/api/v1/offboarding/my/intent/withdraw';
+
+  /**
+   * Відкликати: текст стирається, HR-партнер звернення більше не бачить.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `withdrawLeaveIntent()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  withdrawLeaveIntent$Response(params?: WithdrawLeaveIntent$Params, context?: HttpContext): Observable<StrictHttpResponse<void>> {
+    const obs = withdrawLeaveIntent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Відкликати: текст стирається, HR-партнер звернення більше не бачить.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `withdrawLeaveIntent$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  withdrawLeaveIntent(params?: WithdrawLeaveIntent$Params, context?: HttpContext): Observable<void> {
+    const resp = this.withdrawLeaveIntent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `listLeaveIntents()` */
+  static readonly ListLeaveIntentsPath = '/api/v1/offboarding/intents';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listLeaveIntents()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listLeaveIntents$Response(params?: ListLeaveIntents$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<LeaveIntentRowDto>>> {
+    const obs = listLeaveIntents(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listLeaveIntents$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listLeaveIntents(params?: ListLeaveIntents$Params, context?: HttpContext): Observable<Array<LeaveIntentRowDto>> {
+    const resp = this.listLeaveIntents$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<LeaveIntentRowDto>>): Array<LeaveIntentRowDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `getLeaveIntent()` */
+  static readonly GetLeaveIntentPath = '/api/v1/offboarding/intents/{id}';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getLeaveIntent()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getLeaveIntent$Response(params: GetLeaveIntent$Params, context?: HttpContext): Observable<StrictHttpResponse<LeaveIntentDto>> {
+    const obs = getLeaveIntent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getLeaveIntent$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getLeaveIntent(params: GetLeaveIntent$Params, context?: HttpContext): Observable<LeaveIntentDto> {
+    const resp = this.getLeaveIntent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LeaveIntentDto>): LeaveIntentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `takeLeaveIntent()` */
+  static readonly TakeLeaveIntentPath = '/api/v1/offboarding/intents/{id}/take';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `takeLeaveIntent()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  takeLeaveIntent$Response(params: TakeLeaveIntent$Params, context?: HttpContext): Observable<StrictHttpResponse<LeaveIntentDto>> {
+    const obs = takeLeaveIntent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `takeLeaveIntent$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  takeLeaveIntent(params: TakeLeaveIntent$Params, context?: HttpContext): Observable<LeaveIntentDto> {
+    const resp = this.takeLeaveIntent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LeaveIntentDto>): LeaveIntentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `closeLeaveIntent()` */
+  static readonly CloseLeaveIntentPath = '/api/v1/offboarding/intents/{id}/close';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `closeLeaveIntent()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  closeLeaveIntent$Response(params: CloseLeaveIntent$Params, context?: HttpContext): Observable<StrictHttpResponse<LeaveIntentDto>> {
+    const obs = closeLeaveIntent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `closeLeaveIntent$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  closeLeaveIntent(params: CloseLeaveIntent$Params, context?: HttpContext): Observable<LeaveIntentDto> {
+    const resp = this.closeLeaveIntent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LeaveIntentDto>): LeaveIntentDto => r.body)
     );
   }
 

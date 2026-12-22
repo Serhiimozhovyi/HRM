@@ -52,6 +52,7 @@ builder.Services.AddScoped<ReportsSnapshotJob>();
 builder.Services.AddScoped<ReportsRetentionJob>();
 builder.Services.AddScoped<CompSalarySnapshotJob>();
 builder.Services.AddScoped<CompRetentionJob>();
+builder.Services.AddScoped<EngagementTickJob>();
 builder.Services.AddScoped<RecruitingSlaJob>();
 builder.Services.AddScoped<RecruitingRecordingsJob>();
 builder.Services.AddScoped<RecruitingJobBoardsJob>();
