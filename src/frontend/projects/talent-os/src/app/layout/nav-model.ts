@@ -9,6 +9,7 @@ import { CONTROL_PERMISSIONS } from '../modules/hr-control/control-common';
 import { ControlFeatures } from '../modules/hr-control/control-features';
 import { HrEventsFeatures } from '../modules/hr-events/hr-events-features';
 import { HrRequestsFeatures } from '../modules/hr-requests/hr-requests-features';
+import { InterviewsFeatures } from '../modules/recruiting/interviews/interviews-features';
 import { ManagerInbox, ManagerScope } from '../modules/manager/manager-common';
 import { OffboardingFeatures } from '../modules/onboarding/offboarding/offboarding-features';
 import { OnboardingFeatures } from '../modules/onboarding/onboarding-features';
@@ -41,12 +42,13 @@ export class NavModel {
   private readonly payroll = inject(PayrollFeatures);
   private readonly assessments = inject(AssessmentFeatures);
   private readonly psych = inject(PsychFeatures);
+  private readonly interviews = inject(InterviewsFeatures);
   private readonly manager = inject(ManagerScope);
   private readonly inbox = inject(ManagerInbox);
 
   /** Стан функцій (тогли) й доступності AI — один раз після входу. */
   load(): void {
-    for (const f of [this.ai, this.onboarding, this.offboarding, this.hrRequests, this.hrEvents, this.control, this.assessments, this.psych, this.payroll]) void f.load();
+    for (const f of [this.ai, this.onboarding, this.offboarding, this.hrRequests, this.hrEvents, this.control, this.assessments, this.psych, this.payroll, this.interviews]) void f.load();
     if (this.auth.hasPermission(PERMISSIONS.managerCabinetRead)) void this.manager.load();
   }
 
@@ -79,6 +81,7 @@ export class NavModel {
         it(has(P.requisitionRead), 'requisitions', 'file-pen', '/recruiting/requisitions'),
         it(has(P.vacancyRead), 'vacancies', 'briefcase', '/recruiting/vacancies'),
         it(has(P.candidateRead), 'candidates', 'users', '/recruiting/candidates'),
+        it(this.interviews.moduleOn() && has(P.candidateRead), 'interviews', 'calendar', '/recruiting/interviews'),
         it(has(P.questionnaireRead), 'questionnaires', 'clipboard-check', '/portal/questionnaires'),
         it(has(P.questionnaireSecurity), 'securityQueue', 'shield', '/security/questionnaires'),
       ),

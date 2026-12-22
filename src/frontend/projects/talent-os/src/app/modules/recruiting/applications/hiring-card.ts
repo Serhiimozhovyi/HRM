@@ -16,6 +16,8 @@ import { InterviewQuestions } from '../ai/interview-questions';
 import { OnboardingCaseLink } from '../../onboarding/onboarding-case-link';
 import { PsychConclusionBlock } from './psych-conclusion-block';
 import { OfferBlock } from './offer-block';
+import { ApplicationInterviews } from '../interviews/application-interviews';
+import { InterviewsFeatures } from '../interviews/interviews-features';
 import { HttpErrorResponse } from '@angular/common/http';
 
 export const CRITERIA = ['professional', 'communication', 'motivation', 'culture'] as const;
@@ -39,7 +41,7 @@ export function requirementSections(fields: unknown): RequirementSection[] {
   selector: 'app-hiring-card',
   imports: [
     ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiFormField, UiStatusBadge, HasPermissionDirective,
-    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard, InterviewQuestions, UiIcon, UiTabs, OnboardingCaseLink, PsychConclusionBlock, OfferBlock,
+    KyivDatePipe, SlaBadge, MoveDialog, QuestionnaireCard, InterviewQuestions, UiIcon, UiTabs, OnboardingCaseLink, PsychConclusionBlock, OfferBlock, ApplicationInterviews,
   ],
   template: `
     @if (card(); as c) {
@@ -158,6 +160,12 @@ export function requirementSections(fields: unknown): RequirementSection[] {
 
           <app-interview-questions [vacancyId]="c.vacancy.id" [applicationId]="c.application.id" (saved)="loadCriteria()" />
           </div>
+          @if (interviewsOn()) {
+            <div class="pane" role="tabpanel" id="hc-panel-interviews" aria-labelledby="hc-tab-interviews" [hidden]="tab() !== 'interviews'">
+              <app-application-interviews [applicationId]="c.application.id" [candidateName]="c.candidate.fullName"
+                                          [active]="c.application.status === 'active'" (count)="interviewCount.set($event)" />
+            </div>
+          }
           @if (hasChecks()) {
             <div class="pane" role="tabpanel" id="hc-panel-checks" aria-labelledby="hc-tab-checks" [hidden]="tab() !== 'checks'">
             @if (c.psychConclusion; as pc) {
@@ -257,10 +265,14 @@ export class HiringCard implements OnInit {
   protected readonly canOffer = this.auth.hasPermission(PERMISSIONS.offerRead);
   /** «Перевірки»: висновок психолога (лише якщо сервер його віддав) і анкета з висновком СБ. */
   protected readonly hasChecks = computed(() => !!this.card()?.psychConclusion || this.auth.hasPermission(PERMISSIONS.questionnaireStatus));
+  private readonly interviews = inject(InterviewsFeatures);
+  protected readonly interviewsOn = computed(() => this.interviews.moduleOn() && this.auth.hasPermission(PERMISSIONS.candidateRead));
+  protected readonly interviewCount = signal<number | null>(null);
   private readonly wanted = signal(this.route.snapshot.queryParamMap.get('tab') ?? 'overview');
   protected readonly tabs = computed<UiTab[]>(() => [
     { key: 'overview', on: true, count: this.card()?.comments.length },
     { key: 'scores', on: true, count: this.card()?.scorecards.length },
+    { key: 'interviews', on: this.interviewsOn(), count: this.interviewCount() },
     { key: 'checks', on: this.hasChecks(), count: null },
     { key: 'offer', on: this.canOffer, count: null },
   ].filter((t) => t.on).map(({ key, count }) => ({ key, count, label: this.i18n.translate(`hiring.tabs.${key}`) })));
@@ -291,6 +303,7 @@ export class HiringCard implements OnInit {
   protected readonly decisionForm = new FormGroup({ comment: new FormControl('', { nonNullable: true }) });
 
   ngOnInit(): void {
+    void this.interviews.load();
     this.load();
     if (this.auth.hasPermission(PERMISSIONS.applicationMove)) {
       this.api.listStages().subscribe((s) => this.stages.set([...s].sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder))));

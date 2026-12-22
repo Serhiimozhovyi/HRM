@@ -230,6 +230,7 @@ internal static class RecruitingEndpoints
         g.MapGet("/interviews/{id:guid}/calendar", async (Guid id, IDispatcher d, CancellationToken ct) =>
                 TypedResults.File(System.Text.Encoding.UTF8.GetBytes(await d.Query(new InterviewCalendarQuery(id), ct)), "text/calendar; charset=utf-8", "interview.ics"))
             .WithName("getInterviewCalendar")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
             .RequirePermission(RecruitingPermissions.CandidateRead);
     }
 
