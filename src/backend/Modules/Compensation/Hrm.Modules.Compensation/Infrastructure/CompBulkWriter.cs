@@ -30,7 +30,7 @@ internal sealed class CompBulkWriter(CompensationDbContext db)
             await db.Database.ExecuteSqlAsync($"delete from comp.salary_month where month = {month}", ct);
             var connection = (NpgsqlConnection)db.Database.GetDbConnection();
             await using (var writer = await connection.BeginBinaryImportAsync(
-                             "COPY comp.salary_month (month, employment_id, person_id, department_id, enterprise_id, position_id, fte, salary_full_rate, range_min, below_range, closed, built_at) FROM STDIN (FORMAT BINARY)", ct))
+                             "COPY comp.salary_month (month, employment_id, person_id, department_id, enterprise_id, position_id, fte, salary_full_rate, range_min, below_range, long_absent, closed, built_at) FROM STDIN (FORMAT BINARY)", ct))
             {
                 foreach (var r in rows)
                 {
@@ -45,6 +45,7 @@ internal sealed class CompBulkWriter(CompensationDbContext db)
                     if (r.SalaryFullRate is { } salary) await writer.WriteAsync(salary, NpgsqlDbType.Numeric, ct); else await writer.WriteNullAsync(ct);
                     if (r.RangeMin is { } min) await writer.WriteAsync(min, NpgsqlDbType.Numeric, ct); else await writer.WriteNullAsync(ct);
                     await writer.WriteAsync(r.BelowRange, NpgsqlDbType.Boolean, ct);
+                    await writer.WriteAsync(r.LongAbsent, NpgsqlDbType.Boolean, ct);
                     await writer.WriteAsync(r.Closed, NpgsqlDbType.Boolean, ct);
                     await writer.WriteAsync(r.BuiltAt, NpgsqlDbType.TimestampTz, ct);
                 }
@@ -121,6 +122,38 @@ internal sealed class CompBulkWriter(CompensationDbContext db)
             """;
         return db.Database.ExecuteSqlRawAsync(sql, parameters, ct);
     }
+
+    /// <summary>
+    /// Замінює рядки ФОП частин (вид, місяць, підприємство) новими: delete + COPY. Викликається в транзакції імпорту під його замком.
+    /// </summary>
+    public async Task ReplacePayroll(IReadOnlyCollection<(string Kind, DateOnly Month, Guid EnterpriseId)> parts, IReadOnlyList<PayrollLine> rows, CancellationToken ct)
+    {
+        foreach (var (kind, month, enterprise) in parts)
+            await db.Database.ExecuteSqlAsync($"delete from comp.payroll_line where kind = {kind} and month = {month} and enterprise_id = {enterprise}", ct);
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        await using var writer = await connection.BeginBinaryImportAsync(
+            "COPY comp.payroll_line (id, kind, month, enterprise_id, department_id, position_id, article, amount, rate, people, import_id) FROM STDIN (FORMAT BINARY)", ct);
+        foreach (var r in rows)
+        {
+            await writer.StartRowAsync(ct);
+            await writer.WriteAsync(r.Id, NpgsqlDbType.Uuid, ct);
+            await writer.WriteAsync(r.Kind, NpgsqlDbType.Varchar, ct);
+            await writer.WriteAsync(r.Month, NpgsqlDbType.Date, ct);
+            await writer.WriteAsync(r.EnterpriseId, NpgsqlDbType.Uuid, ct);
+            await writer.WriteAsync(r.DepartmentId, NpgsqlDbType.Uuid, ct);
+            if (r.PositionId is { } position) await writer.WriteAsync(position, NpgsqlDbType.Uuid, ct); else await writer.WriteNullAsync(ct);
+            await writer.WriteAsync(r.Article, NpgsqlDbType.Varchar, ct);
+            await writer.WriteAsync(r.Amount, NpgsqlDbType.Numeric, ct);
+            if (r.Rate is { } rate) await writer.WriteAsync(rate, NpgsqlDbType.Numeric, ct); else await writer.WriteNullAsync(ct);
+            if (r.People is { } people) await writer.WriteAsync(people, NpgsqlDbType.Integer, ct); else await writer.WriteNullAsync(ct);
+            await writer.WriteAsync(r.ImportId, NpgsqlDbType.Uuid, ct);
+        }
+        await writer.CompleteAsync(ct);
+    }
+
+    /// <summary>Ретенція ФОП: рядки місяців до <paramref name="before"/> (виключно). Повертає кількість рядків.</summary>
+    public Task<int> PurgePayrollBefore(DateOnly before, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"delete from comp.payroll_line where month < {before}", ct);
 
     /// <summary>Ретенція знімка: місяці до <paramref name="before"/> (виключно). Повертає кількість місяців.</summary>
     public async Task<int> PurgeMonthsBefore(DateOnly before, CancellationToken ct)

@@ -33,7 +33,7 @@ public sealed class ReportsModule : ModuleBase
 
     public static readonly FeatureDefinition AlertsFeature = new(
         ReportsFeatureKeys.Alerts, "—", "Алерти HR-метрик",
-        "Вмикає нічну оцінку правил алертів (staffing-critical, early-turnover, turnover-above-avg, below-salary-range), API /reports/hr-metrics/alerts, " +
+        "Вмикає нічну оцінку правил алертів (staffing-critical, early-turnover, turnover-above-avg, below-salary-range, payroll-over-budget), API /reports/hr-metrics/alerts, " +
         "вхідні reports.alert і повідомлення в застосунку. Потребує reports і reports.hr-metrics. Вимкнено — ендпоінти алертів 404, оцінки й вхідних немає " +
         "(наявні алерти не закриваються).");
 
@@ -80,7 +80,9 @@ public sealed class ReportsModule : ModuleBase
         new(ReportsSettingKeys.AlertEarlyTurnoverPct, "Алерти: поріг ранньої плинності підприємства за 12 місяців, %", SettingValueType.Int, "5", 0, 100),
         new(ReportsSettingKeys.AlertTurnoverDeltaPp, "Алерти: на скільки п. п. плинність підрозділу вища за середню підприємства", SettingValueType.Int, "5", 0, 1000),
         new(ReportsSettingKeys.AlertTurnoverMinHeadcount, "Алерти: найменша середня чисельність підрозділу для turnover-above-avg", SettingValueType.Int, "10", 1, 100000),
-        new(ReportsSettingKeys.AlertDepartmentDepth, "Алерти: глибина підрозділів для turnover-above-avg (від кореня підприємства)", SettingValueType.Int, "2", 1, 20),
+        new(ReportsSettingKeys.AlertPayrollOverPct, "Алерти: на скільки % ФОП підрозділу за місяць вищий за бюджет, щоб сповістити (0 — будь-яке перевищення)", SettingValueType.Int, "0", 0, 1000,
+            Permission: SettingDefinition.HrPolicyPermission),
+        new(ReportsSettingKeys.AlertDepartmentDepth, "Алерти: глибина підрозділів для turnover-above-avg і payroll-over-budget (від кореня підприємства)", SettingValueType.Int, "2", 1, 20),
         new(ReportsSettingKeys.AlertDisabled, "Алерти: вимкнені правила (коди через кому)", SettingValueType.Text, "", MaxLength: 200),
         new(ReportsSettingKeys.AlertFixDays, "Алерти: строк реакції у вхідних, днів від першої появи", SettingValueType.Int, "14", 1, 365)
     ];

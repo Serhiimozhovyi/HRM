@@ -24,17 +24,26 @@ public static class HrAlertErrors
 /// <summary>
 /// Хто бачить алерт за дозволом: алерт підрозділу — область дозволу охоплює <c>department_id</c> за поточним деревом (<see cref="IDataScope"/>); алерт
 /// підприємства — лише область «все» або «підприємство» цього підприємства (піддерево, навіть з кореня підприємства, не дає нічого).
-/// <see cref="Required"/> — область додаткового дозволу (для алерту окладів — <c>comp.salary.read</c>), яка теж має охоплювати підрозділ.
+/// <see cref="Payroll"/> — підприємства, чий контроль ФОП видно (алерт ФОП). <see cref="Required"/> — область додаткового дозволу (для алерту окладів — <c>comp.salary.read</c>), яка теж має охоплювати підрозділ.
 /// </summary>
-internal sealed record AlertView(DepartmentScope Departments, bool AllEnterprises, IReadOnlySet<Guid> Enterprises, DepartmentScope? Required = null)
+internal sealed record AlertView(DepartmentScope Departments, bool AllEnterprises, IReadOnlySet<Guid> Enterprises, DepartmentScope? Required = null,
+    PayrollScope? Payroll = null)
 {
     public static readonly AlertView None = new(DepartmentScope.None, false, new HashSet<Guid>());
 
     public bool Sees(MetricAlert a) => HrMetricAlertCodes.IsEnterpriseLevel(a.Code)
         ? AllEnterprises || Enterprises.Contains(a.EnterpriseId)
-        : a.DepartmentId is { } d && Departments.Allows(d) && (Required?.Allows(d) ?? true);
+        : a.DepartmentId is { } d && Departments.Allows(d)
+          && (a.Code == HrMetricAlertCodes.PayrollOverBudget ? Payroll?.Allows(a.EnterpriseId) ?? false : Required?.Allows(d) ?? true);
 
-    public bool AllowsDepartment(Guid d) => Departments.Allows(d) && (Required?.Allows(d) ?? true);
+    public bool AllowsDepartment(Guid d) => Departments.Allows(d) && ((Required?.Allows(d) ?? true) || Payroll is { Any: true });
+}
+
+/// <summary>Підприємства, чий контроль ФОП бачить користувач (<c>comp.payroll.read</c> з областю «все» чи «підприємство», як на самій сторінці).</summary>
+internal sealed record PayrollScope(bool All, IReadOnlySet<Guid> Enterprises)
+{
+    public bool Any => All || Enterprises.Count > 0;
+    public bool Allows(Guid enterprise) => All || Enterprises.Contains(enterprise);
 }
 
 internal sealed class AlertAccess(ICurrentUser user, IDataScope dataScope, IMetricFacts metricFacts)
@@ -51,20 +60,27 @@ internal sealed class AlertAccess(ICurrentUser user, IDataScope dataScope, IMetr
         var view = AlertView.None;
         if (user.Has(permission))
         {
-            var grants = user.Grants.Where(g => g.Permissions.Contains(permission)).ToList();
-            var all = grants.Any(g => g.Scope == ScopeKind.All);
-            var roots = grants.Where(g => g.Scope == ScopeKind.Enterprise && g.RootDepartmentId is not null).Select(g => g.RootDepartmentId!.Value).ToHashSet();
-            var enterprises = new HashSet<Guid>();
-            if (!all && roots.Count > 0)
-                enterprises = (await metricFacts.ListDepartments(ct)).Where(d => roots.Contains(d.Id)).Select(d => d.EnterpriseId).ToHashSet();
+            var (all, enterprises) = await Enterprises(permission, ct);
             // reports.alert.pay сам по собі окладів не відкриває: алерт окладів бачить лише той, чия область comp.salary.read теж охоплює підрозділ.
             var required = permission == ReportsPermissionCodes.AlertPay
                 ? user.Has(CompensationPermissionCodes.SalaryRead) ? await dataScope.DepartmentIds(CompensationPermissionCodes.SalaryRead, ct) : DepartmentScope.None
                 : null;
-            view = new AlertView(await dataScope.DepartmentIds(permission, ct), all, enterprises, required);
+            // Так само алерт ФОП — лише разом із контролем ФОП цього підприємства.
+            var payroll = permission == ReportsPermissionCodes.AlertPay && await Enterprises(CompensationPermissionCodes.PayrollRead, ct) is var (payAll, payIds)
+                ? new PayrollScope(payAll, payIds)
+                : null;
+            view = new AlertView(await dataScope.DepartmentIds(permission, ct), all, enterprises, required, payroll);
         }
         _views[permission] = view;
         return view;
+    }
+
+    private async Task<(bool All, HashSet<Guid> Ids)> Enterprises(string permission, CancellationToken ct)
+    {
+        var grants = user.Grants.Where(g => g.Permissions.Contains(permission)).ToList();
+        if (grants.Any(g => g.Scope == ScopeKind.All)) return (true, []);
+        var roots = grants.Where(g => g.Scope == ScopeKind.Enterprise && g.RootDepartmentId is not null).Select(g => g.RootDepartmentId!.Value).ToHashSet();
+        return (false, roots.Count == 0 ? [] : (await metricFacts.ListDepartments(ct)).Where(d => roots.Contains(d.Id)).Select(d => d.EnterpriseId).ToHashSet());
     }
 
     /// <summary>Бачить алерт: дозвіл перегляду коду (<c>reports.alert.read</c> чи <c>reports.alert.pay</c>) з областю, що охоплює суб'єкт.</summary>
@@ -100,6 +116,7 @@ internal static class AlertTexts
         HrMetricAlertCodes.EarlyTurnover => "Рання плинність вище порогу",
         HrMetricAlertCodes.TurnoverAboveAverage => "Плинність підрозділу вища за середню підприємства",
         HrMetricAlertCodes.BelowSalaryRange => "Оклади нижче мінімуму діапазону",
+        HrMetricAlertCodes.PayrollOverBudget => "ФОП вище бюджету",
         _ => "Алерт HR-метрики"
     };
 
@@ -149,7 +166,7 @@ internal sealed class AlertService(ReportsDbContext db, AlertAccess access, Aler
             if (rows.Count == 0) break;
             foreach (var row in rows)
             {
-                if ((row.Code == HrMetricAlertCodes.BelowSalaryRange ? pay : read).Sees(row)) items.Add(row);
+                if ((HrMetricAlertCodes.IsPay(row.Code) ? pay : read).Sees(row)) items.Add(row);
                 if (items.Count > take) break;
             }
             after = rows[^1].Id;
@@ -226,7 +243,8 @@ internal sealed class MetricAlertDirectory(ReportsDbContext db, AlertLabels labe
             a.DepartmentId is { } d ? departments.GetValueOrDefault((a.Month, d)) ?? "—" : null,
             AlertDetails.Read(a.Details).GetValueOrDefault("function"), a.Value, a.Threshold, a.Month, AlertTexts.Link(a.Id))
         {
-            AlsoRequired = a.Code == HrMetricAlertCodes.BelowSalaryRange ? [CompensationPermissionCodes.SalaryRead] : []
+            AlsoRequired = a.Code == HrMetricAlertCodes.BelowSalaryRange ? [CompensationPermissionCodes.SalaryRead] : [],
+            AlsoRequiredForEnterprise = a.Code == HrMetricAlertCodes.PayrollOverBudget ? [CompensationPermissionCodes.PayrollRead] : []
         };
     }
 }

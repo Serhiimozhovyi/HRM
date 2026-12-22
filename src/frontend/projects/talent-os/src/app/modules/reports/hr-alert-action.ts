@@ -1,5 +1,6 @@
 import { HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { HrMetricAlertDto, ReportsService } from 'api';
 import { UiButton, UiStatusBadge, UiToastService } from 'ui';
@@ -18,6 +19,8 @@ export function alertMonth(month: string): string {
 
 /** Алерт окладів: агрегат (кількість), а не суми. */
 export const PAY_ALERT = 'below-salary-range';
+/** Алерт ФОП: відсоток понад бюджет місяця, без сум. */
+export const PAYROLL_ALERT = 'payroll-over-budget';
 
 /**
  * Панель алерту HR-метрики (F-110, F-303, F-304): показник, період, поріг, значення й основа розрахунку з `getHrMetricAlert`.
@@ -26,7 +29,7 @@ export const PAY_ALERT = 'below-salary-range';
  */
 @Component({
   selector: 'app-hr-alert',
-  imports: [TranslocoPipe, UiButton, UiStatusBadge, KyivDatePipe],
+  imports: [RouterLink, TranslocoPipe, UiButton, UiStatusBadge, KyivDatePipe],
   template: `
     <div class="act" data-test="alert-panel">
       @if (state() === 'loading') {
@@ -43,7 +46,8 @@ export const PAY_ALERT = 'below-salary-range';
           <dt>{{ 'reports.hrMetrics.alerts.period' | transloco }}</dt><dd class="ui-mono" data-test="alert-period">{{ month(a.month) }}</dd>
           <dt>{{ 'reports.hrMetrics.alerts.threshold' | transloco }}</dt><dd class="ui-mono" data-test="alert-threshold">{{ fmt(a.threshold) }}</dd>
           <dt>{{ 'reports.hrMetrics.alerts.value' | transloco }}</dt>
-          <dd class="ui-mono" data-test="alert-value">{{ fmt(a.value) }}@if (a.code === pay) { <span class="ui-mute"> {{ 'reports.hrMetrics.alerts.payAggregate' | transloco }}</span> }</dd>
+          <dd class="ui-mono" data-test="alert-value">{{ fmt(a.value) }}@if (a.code === pay) { <span class="ui-mute"> {{ 'reports.hrMetrics.alerts.payAggregate' | transloco }}</span> }
+            @if (a.code === payroll) { <span class="ui-mute"> {{ 'reports.hrMetrics.alerts.overBudget' | transloco }}</span> }</dd>
           <dt>{{ 'reports.hrMetrics.alerts.basis' | transloco }}</dt>
           <dd data-test="alert-basis">
             @if (a.function) { {{ a.function }} } @else { <span class="ui-mute" data-test="alert-basis-none">{{ 'reports.hrMetrics.alerts.basisNone' | transloco }}</span> }
@@ -52,6 +56,9 @@ export const PAY_ALERT = 'below-salary-range';
           <dt>{{ 'reports.hrMetrics.alerts.status' | transloco }}</dt>
           <dd><ui-status-badge [tone]="a.status === 'open' ? 'warn' : 'neutral'" data-test="alert-status">{{ 'reports.hrMetrics.alerts.statuses.' + a.status | transloco }}</ui-status-badge></dd>
         </dl>
+        @if (a.code === payroll) {
+          <a routerLink="/payroll" [queryParams]="{ month: a.month.slice(0, 7), department: a.subject.id }" data-test="alert-payroll">{{ 'reports.hrMetrics.alerts.openPayroll' | transloco }}</a>
+        }
         @if (a.status === 'open' && a.canAcknowledge) {
           @if (confirming()) {
             <p class="q">{{ 'reports.hrMetrics.alerts.acknowledge.confirm' | transloco }}</p>
@@ -85,6 +92,7 @@ export class HrAlertAction {
   private readonly toast = inject(UiToastService);
   private readonly i18n = inject(TranslocoService);
   protected readonly pay = PAY_ALERT;
+  protected readonly payroll = PAYROLL_ALERT;
   protected readonly month = alertMonth;
   protected readonly state = signal<'loading' | 'ready' | 'error' | 'forbidden'>('loading');
   protected readonly alert = signal<HrMetricAlertDto | null>(null);

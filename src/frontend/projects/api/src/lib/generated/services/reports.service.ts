@@ -267,7 +267,7 @@ export class ReportsService extends BaseService {
   static readonly ListHrMetricAlertsPath = '/api/v1/reports/hr-metrics/alerts';
 
   /**
-   * Алерти HR-метрик, нові першими. status: active (за замовчуванням: open і acknowledged), open, acknowledged, closed, all; code: staffing-critical, early-turnover, turnover-above-avg, below-salary-range. Видимість: алерти підрозділу — за областю reports.alert.read (below-salary-range — reports.alert.pay), алерти підприємства — лише з областю «все» чи «підприємство». Коди: hr_alert_filter_invalid (400), hr_metric_department_not_found (404, departmentId поза областю).
+   * Алерти HR-метрик, нові першими. status: active (за замовчуванням: open і acknowledged), open, acknowledged, closed, all; code: staffing-critical, early-turnover, turnover-above-avg, below-salary-range, payroll-over-budget. Видимість: алерти підрозділу — за областю reports.alert.read (below-salary-range — reports.alert.pay і comp.salary.read; payroll-over-budget — reports.alert.pay і comp.payroll.read на підприємство), алерти підприємства — лише з областю «все» чи «підприємство». Коди: hr_alert_filter_invalid (400), hr_metric_department_not_found (404, departmentId поза областю).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `listHrMetricAlerts()` instead.
@@ -280,7 +280,7 @@ export class ReportsService extends BaseService {
   }
 
   /**
-   * Алерти HR-метрик, нові першими. status: active (за замовчуванням: open і acknowledged), open, acknowledged, closed, all; code: staffing-critical, early-turnover, turnover-above-avg, below-salary-range. Видимість: алерти підрозділу — за областю reports.alert.read (below-salary-range — reports.alert.pay), алерти підприємства — лише з областю «все» чи «підприємство». Коди: hr_alert_filter_invalid (400), hr_metric_department_not_found (404, departmentId поза областю).
+   * Алерти HR-метрик, нові першими. status: active (за замовчуванням: open і acknowledged), open, acknowledged, closed, all; code: staffing-critical, early-turnover, turnover-above-avg, below-salary-range, payroll-over-budget. Видимість: алерти підрозділу — за областю reports.alert.read (below-salary-range — reports.alert.pay і comp.salary.read; payroll-over-budget — reports.alert.pay і comp.payroll.read на підприємство), алерти підприємства — лише з областю «все» чи «підприємство». Коди: hr_alert_filter_invalid (400), hr_metric_department_not_found (404, departmentId поза областю).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `listHrMetricAlerts$Response()` instead.
@@ -329,7 +329,7 @@ export class ReportsService extends BaseService {
   static readonly AcknowledgeHrMetricAlertPath = '/api/v1/reports/hr-metrics/alerts/{id}/acknowledge';
 
   /**
-   * «Узято до відома»: алерт лишається видимим, повідомлень і вхідної дії більше немає, доки умова не зникне. Повтор — та сама відповідь. Дозвіл reports.alert.handle (below-salary-range — reports.alert.pay) в області алерту. Коди: hr_alert_not_found (404), 403, hr_alert_closed (409), hr_alert_version_conflict (409, у відповіді version і alertStatus).
+   * «Узято до відома»: алерт лишається видимим, повідомлень і вхідної дії більше немає, доки умова не зникне. Повтор — та сама відповідь. Дозвіл reports.alert.handle (алерти оплати — reports.alert.pay) в області алерту. Коди: hr_alert_not_found (404), 403, hr_alert_closed (409), hr_alert_version_conflict (409, у відповіді version і alertStatus).
    *
    * This method provides access to the full `HttpResponse`, allowing access to response headers.
    * To access only the response body, use `acknowledgeHrMetricAlert()` instead.
@@ -342,7 +342,7 @@ export class ReportsService extends BaseService {
   }
 
   /**
-   * «Узято до відома»: алерт лишається видимим, повідомлень і вхідної дії більше немає, доки умова не зникне. Повтор — та сама відповідь. Дозвіл reports.alert.handle (below-salary-range — reports.alert.pay) в області алерту. Коди: hr_alert_not_found (404), 403, hr_alert_closed (409), hr_alert_version_conflict (409, у відповіді version і alertStatus).
+   * «Узято до відома»: алерт лишається видимим, повідомлень і вхідної дії більше немає, доки умова не зникне. Повтор — та сама відповідь. Дозвіл reports.alert.handle (алерти оплати — reports.alert.pay) в області алерту. Коди: hr_alert_not_found (404), 403, hr_alert_closed (409), hr_alert_version_conflict (409, у відповіді version і alertStatus).
    *
    * This method provides access only to the response body.
    * To access the full response (for headers, for example), `acknowledgeHrMetricAlert$Response()` instead.

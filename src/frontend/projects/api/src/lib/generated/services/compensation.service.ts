@@ -10,28 +10,397 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { analyzePayrollReport } from '../fn/compensation/analyze-payroll-report';
+import { AnalyzePayrollReport$Params } from '../fn/compensation/analyze-payroll-report';
 import { BelowSalaryRangePage } from '../models/below-salary-range-page';
+import { buildPayrollReport } from '../fn/compensation/build-payroll-report';
+import { BuildPayrollReport$Params } from '../fn/compensation/build-payroll-report';
+import { getPayrollControl } from '../fn/compensation/get-payroll-control';
+import { GetPayrollControl$Params } from '../fn/compensation/get-payroll-control';
+import { getPayrollImportTemplate } from '../fn/compensation/get-payroll-import-template';
+import { GetPayrollImportTemplate$Params } from '../fn/compensation/get-payroll-import-template';
+import { getPayrollReport } from '../fn/compensation/get-payroll-report';
+import { GetPayrollReport$Params } from '../fn/compensation/get-payroll-report';
 import { getSalaryRangeImportTemplate } from '../fn/compensation/get-salary-range-import-template';
 import { GetSalaryRangeImportTemplate$Params } from '../fn/compensation/get-salary-range-import-template';
 import { getSalaryStats } from '../fn/compensation/get-salary-stats';
 import { GetSalaryStats$Params } from '../fn/compensation/get-salary-stats';
+import { importPayroll } from '../fn/compensation/import-payroll';
+import { ImportPayroll$Params } from '../fn/compensation/import-payroll';
 import { importSalaryRanges } from '../fn/compensation/import-salary-ranges';
 import { ImportSalaryRanges$Params } from '../fn/compensation/import-salary-ranges';
 import { listBelowSalaryRange } from '../fn/compensation/list-below-salary-range';
 import { ListBelowSalaryRange$Params } from '../fn/compensation/list-below-salary-range';
+import { listPayrollImports } from '../fn/compensation/list-payroll-imports';
+import { ListPayrollImports$Params } from '../fn/compensation/list-payroll-imports';
+import { listPayrollMonths } from '../fn/compensation/list-payroll-months';
+import { ListPayrollMonths$Params } from '../fn/compensation/list-payroll-months';
+import { listPayrollReports } from '../fn/compensation/list-payroll-reports';
+import { ListPayrollReports$Params } from '../fn/compensation/list-payroll-reports';
 import { listSalaryRangeImports } from '../fn/compensation/list-salary-range-imports';
 import { ListSalaryRangeImports$Params } from '../fn/compensation/list-salary-range-imports';
 import { listSalaryRanges } from '../fn/compensation/list-salary-ranges';
 import { ListSalaryRanges$Params } from '../fn/compensation/list-salary-ranges';
+import { PayrollControlDto } from '../models/payroll-control-dto';
+import { PayrollImportReportDto } from '../models/payroll-import-report-dto';
+import { PayrollImportRunPage } from '../models/payroll-import-run-page';
+import { PayrollMonthsDto } from '../models/payroll-months-dto';
+import { PayrollReportDto } from '../models/payroll-report-dto';
+import { PayrollReportListDto } from '../models/payroll-report-list-dto';
+import { publishPayrollReport } from '../fn/compensation/publish-payroll-report';
+import { PublishPayrollReport$Params } from '../fn/compensation/publish-payroll-report';
 import { SalaryRangeImportReportDto } from '../models/salary-range-import-report-dto';
 import { SalaryRangeImportRunPage } from '../models/salary-range-import-run-page';
 import { SalaryRangePage } from '../models/salary-range-page';
 import { SalaryStatsResult } from '../models/salary-stats-result';
+import { updatePayrollReportSummary } from '../fn/compensation/update-payroll-report-summary';
+import { UpdatePayrollReportSummary$Params } from '../fn/compensation/update-payroll-report-summary';
 
 @Injectable({ providedIn: 'root' })
 export class CompensationService extends BaseService {
   constructor(config: ApiConfiguration, http: HttpClient) {
     super(config, http);
+  }
+
+  /** Path part for operation `listPayrollMonths()` */
+  static readonly ListPayrollMonthsPath = '/api/v1/compensation/payroll/months';
+
+  /**
+   * Місяці з бюджетом чи нарахуваннями (нові першими) й підприємства в області «все» або «підприємство»; інакше 403. testData — вигадані дані заглушки.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listPayrollMonths()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPayrollMonths$Response(params?: ListPayrollMonths$Params, context?: HttpContext): Observable<StrictHttpResponse<PayrollMonthsDto>> {
+    const obs = listPayrollMonths(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Місяці з бюджетом чи нарахуваннями (нові першими) й підприємства в області «все» або «підприємство»; інакше 403. testData — вигадані дані заглушки.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listPayrollMonths$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPayrollMonths(params?: ListPayrollMonths$Params, context?: HttpContext): Observable<PayrollMonthsDto> {
+    const resp = this.listPayrollMonths$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PayrollMonthsDto>): PayrollMonthsDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getPayrollControl()` */
+  static readonly GetPayrollControlPath = '/api/v1/compensation/payroll/control';
+
+  /**
+   * Бюджет, факт і відхилення ФОП місяця (YYYY-MM) з чинниками, що в сумі дають відхилення. Вузол — не більше одного з segment (порожній рядок — без сегмента), enterpriseId, departmentId; без них — уся компанія (область «підприємство» — її підприємства). cut=structure — дочірні вузли (рівень з єдиним вузлом пропускається); cut=position — посади підприємства (лише з enterpriseId). Групи, менші за platform.analytics-min-group, і ті, що їх дає віднімання, приховано. Перегляд — у журнал доступу (comp_payroll) до відповіді. Коди: comp_payroll_invalid (400), comp_payroll_node_not_found (404, чуже чи відсутнє), access_log_unavailable (503).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getPayrollControl()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPayrollControl$Response(params: GetPayrollControl$Params, context?: HttpContext): Observable<StrictHttpResponse<PayrollControlDto>> {
+    const obs = getPayrollControl(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Бюджет, факт і відхилення ФОП місяця (YYYY-MM) з чинниками, що в сумі дають відхилення. Вузол — не більше одного з segment (порожній рядок — без сегмента), enterpriseId, departmentId; без них — уся компанія (область «підприємство» — її підприємства). cut=structure — дочірні вузли (рівень з єдиним вузлом пропускається); cut=position — посади підприємства (лише з enterpriseId). Групи, менші за platform.analytics-min-group, і ті, що їх дає віднімання, приховано. Перегляд — у журнал доступу (comp_payroll) до відповіді. Коди: comp_payroll_invalid (400), comp_payroll_node_not_found (404, чуже чи відсутнє), access_log_unavailable (503).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getPayrollControl$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPayrollControl(params: GetPayrollControl$Params, context?: HttpContext): Observable<PayrollControlDto> {
+    const resp = this.getPayrollControl$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PayrollControlDto>): PayrollControlDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listPayrollImports()` */
+  static readonly ListPayrollImportsPath = '/api/v1/compensation/payroll/imports';
+
+  /**
+   * Журнал завантажень ФОП (нові першими): місяці, лічильники, помилки рядків без сум. Область «підприємство» бачить лише завантаження своїх підприємств.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listPayrollImports()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPayrollImports$Response(params?: ListPayrollImports$Params, context?: HttpContext): Observable<StrictHttpResponse<PayrollImportRunPage>> {
+    const obs = listPayrollImports(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Журнал завантажень ФОП (нові першими): місяці, лічильники, помилки рядків без сум. Область «підприємство» бачить лише завантаження своїх підприємств.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listPayrollImports$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPayrollImports(params?: ListPayrollImports$Params, context?: HttpContext): Observable<PayrollImportRunPage> {
+    const resp = this.listPayrollImports$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PayrollImportRunPage>): PayrollImportRunPage => r.body)
+    );
+  }
+
+  /** Path part for operation `importPayroll()` */
+  static readonly ImportPayrollPath = '/api/v1/compensation/payroll/imports';
+
+  /**
+   * Завантаження бюджету ФОП (аркуш budget) і зведених нарахувань (accruals; ПІБ немає, кількість отримувачів обов'язкова) з .xlsx чи .json. Файл повністю замінює свої місяці й підприємства, окремо для бюджету й нарахувань. Є помилки рядків — applied=false, нічого не змінено; dryRun — лише звіт. Коди: comp_import_bad_file, comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: зникає понад comp.delete-max-percent наявних рядків, повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `importPayroll()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  importPayroll$Response(params: ImportPayroll$Params, context?: HttpContext): Observable<StrictHttpResponse<PayrollImportReportDto>> {
+    const obs = importPayroll(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Завантаження бюджету ФОП (аркуш budget) і зведених нарахувань (accruals; ПІБ немає, кількість отримувачів обов'язкова) з .xlsx чи .json. Файл повністю замінює свої місяці й підприємства, окремо для бюджету й нарахувань. Є помилки рядків — applied=false, нічого не змінено; dryRun — лише звіт. Коди: comp_import_bad_file, comp_import_bad_source (400), 403 (область підрозділу), confirmation_required (409: зникає понад comp.delete-max-percent наявних рядків, повторіть з confirmDeletes=true; у відповіді lost, existing, maxPercent).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `importPayroll$Response()` instead.
+   *
+   * This method sends `multipart/form-data` and handles request body of type `multipart/form-data`.
+   */
+  importPayroll(params: ImportPayroll$Params, context?: HttpContext): Observable<PayrollImportReportDto> {
+    const resp = this.importPayroll$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PayrollImportReportDto>): PayrollImportReportDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getPayrollImportTemplate()` */
+  static readonly GetPayrollImportTemplatePath = '/api/v1/compensation/payroll/imports/template';
+
+  /**
+   * Порожній шаблон .xlsx: аркуші budget, accruals і «довідка» (без даних).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getPayrollImportTemplate()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPayrollImportTemplate$Response(params?: GetPayrollImportTemplate$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = getPayrollImportTemplate(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Порожній шаблон .xlsx: аркуші budget, accruals і «довідка» (без даних).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getPayrollImportTemplate$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPayrollImportTemplate(params?: GetPayrollImportTemplate$Params, context?: HttpContext): Observable<string> {
+    const resp = this.getPayrollImportTemplate$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
+    );
+  }
+
+  /** Path part for operation `listPayrollReports()` */
+  static readonly ListPayrollReportsPath = '/api/v1/compensation/payroll/reports';
+
+  /**
+   * Місячні звіти ФОП (до 200, нові першими), без сум: чернетки — лише з comp.payroll.review, опубліковані — усім з comp.payroll.read в області.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listPayrollReports()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPayrollReports$Response(params?: ListPayrollReports$Params, context?: HttpContext): Observable<StrictHttpResponse<PayrollReportListDto>> {
+    const obs = listPayrollReports(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Місячні звіти ФОП (до 200, нові першими), без сум: чернетки — лише з comp.payroll.review, опубліковані — усім з comp.payroll.read в області.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listPayrollReports$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listPayrollReports(params?: ListPayrollReports$Params, context?: HttpContext): Observable<PayrollReportListDto> {
+    const resp = this.listPayrollReports$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PayrollReportListDto>): PayrollReportListDto => r.body)
+    );
+  }
+
+  /** Path part for operation `buildPayrollReport()` */
+  static readonly BuildPayrollReportPath = '/api/v1/compensation/payroll/reports';
+
+  /**
+   * Чернетка звіту за нинішніми даними місяця: нова або та сама з новими цифрами (аналіз скидається, висновок людини лишається). Коди: comp_payroll_invalid (400), comp_enterprise_not_found (404), comp_payroll_no_data (409: потрібні і бюджет, і нарахування), comp_payroll_report_conflict (409).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `buildPayrollReport()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  buildPayrollReport$Response(params: BuildPayrollReport$Params, context?: HttpContext): Observable<StrictHttpResponse<PayrollReportDto>> {
+    const obs = buildPayrollReport(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Чернетка звіту за нинішніми даними місяця: нова або та сама з новими цифрами (аналіз скидається, висновок людини лишається). Коди: comp_payroll_invalid (400), comp_enterprise_not_found (404), comp_payroll_no_data (409: потрібні і бюджет, і нарахування), comp_payroll_report_conflict (409).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `buildPayrollReport$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  buildPayrollReport(params: BuildPayrollReport$Params, context?: HttpContext): Observable<PayrollReportDto> {
+    const resp = this.buildPayrollReport$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PayrollReportDto>): PayrollReportDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getPayrollReport()` */
+  static readonly GetPayrollReportPath = '/api/v1/compensation/payroll/reports/{id}';
+
+  /**
+   * Звіт: заморожені цифри, висновок; AI-аналіз — лише з comp.payroll.review. Чуже, чернетка для читача й відсутнє — 404 comp_payroll_report_not_found.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getPayrollReport()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPayrollReport$Response(params: GetPayrollReport$Params, context?: HttpContext): Observable<StrictHttpResponse<PayrollReportDto>> {
+    const obs = getPayrollReport(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Звіт: заморожені цифри, висновок; AI-аналіз — лише з comp.payroll.review. Чуже, чернетка для читача й відсутнє — 404 comp_payroll_report_not_found.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getPayrollReport$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getPayrollReport(params: GetPayrollReport$Params, context?: HttpContext): Observable<PayrollReportDto> {
+    const resp = this.getPayrollReport$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PayrollReportDto>): PayrollReportDto => r.body)
+    );
+  }
+
+  /** Path part for operation `updatePayrollReportSummary()` */
+  static readonly UpdatePayrollReportSummaryPath = '/api/v1/compensation/payroll/reports/{id}/summary';
+
+  /**
+   * Висновок чернетки (до 4000 символів). Тіло — з версією. Коди: comp_payroll_report_not_found (404), comp_payroll_report_published, comp_payroll_report_conflict (409).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updatePayrollReportSummary()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updatePayrollReportSummary$Response(params: UpdatePayrollReportSummary$Params, context?: HttpContext): Observable<StrictHttpResponse<PayrollReportDto>> {
+    const obs = updatePayrollReportSummary(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Висновок чернетки (до 4000 символів). Тіло — з версією. Коди: comp_payroll_report_not_found (404), comp_payroll_report_published, comp_payroll_report_conflict (409).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updatePayrollReportSummary$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updatePayrollReportSummary(params: UpdatePayrollReportSummary$Params, context?: HttpContext): Observable<PayrollReportDto> {
+    const resp = this.updatePayrollReportSummary$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PayrollReportDto>): PayrollReportDto => r.body)
+    );
+  }
+
+  /** Path part for operation `analyzePayrollReport()` */
+  static readonly AnalyzePayrollReportPath = '/api/v1/compensation/payroll/reports/{id}/analysis';
+
+  /**
+   * Ставить AI-аналіз чернетки (404 feature_disabled — AI вимкнено). Аналіз уже в черзі — без змін. Тіло — з версією. Коди: comp_payroll_report_not_found (404), comp_payroll_report_published, comp_payroll_report_conflict (409).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `analyzePayrollReport()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  analyzePayrollReport$Response(params: AnalyzePayrollReport$Params, context?: HttpContext): Observable<StrictHttpResponse<PayrollReportDto>> {
+    const obs = analyzePayrollReport(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Ставить AI-аналіз чернетки (404 feature_disabled — AI вимкнено). Аналіз уже в черзі — без змін. Тіло — з версією. Коди: comp_payroll_report_not_found (404), comp_payroll_report_published, comp_payroll_report_conflict (409).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `analyzePayrollReport$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  analyzePayrollReport(params: AnalyzePayrollReport$Params, context?: HttpContext): Observable<PayrollReportDto> {
+    const resp = this.analyzePayrollReport$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PayrollReportDto>): PayrollReportDto => r.body)
+    );
+  }
+
+  /** Path part for operation `publishPayrollReport()` */
+  static readonly PublishPayrollReportPath = '/api/v1/compensation/payroll/reports/{id}/publish';
+
+  /**
+   * Публікація: звіт бачать усі з comp.payroll.read в області, далі він не змінюється. Без висновку — 422 comp_payroll_summary_required. Тіло — з версією. Коди: comp_payroll_report_not_found (404), comp_payroll_report_published, comp_payroll_report_conflict (409).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `publishPayrollReport()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  publishPayrollReport$Response(params: PublishPayrollReport$Params, context?: HttpContext): Observable<StrictHttpResponse<PayrollReportDto>> {
+    const obs = publishPayrollReport(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Публікація: звіт бачать усі з comp.payroll.read в області, далі він не змінюється. Без висновку — 422 comp_payroll_summary_required. Тіло — з версією. Коди: comp_payroll_report_not_found (404), comp_payroll_report_published, comp_payroll_report_conflict (409).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `publishPayrollReport$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  publishPayrollReport(params: PublishPayrollReport$Params, context?: HttpContext): Observable<PayrollReportDto> {
+    const resp = this.publishPayrollReport$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PayrollReportDto>): PayrollReportDto => r.body)
+    );
   }
 
   /** Path part for operation `listSalaryRangeImports()` */

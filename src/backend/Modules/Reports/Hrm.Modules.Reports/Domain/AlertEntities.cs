@@ -49,7 +49,7 @@ public sealed class MetricAlert : Entity
         SubjectKey = c.SubjectKey;
         EnterpriseId = c.EnterpriseId;
         DepartmentId = c.DepartmentId;
-        Month = month;
+        Month = c.Month ?? month;
         Value = c.Value;
         Threshold = c.Threshold;
         Details = AlertDetails.Write(c.Details);
@@ -64,10 +64,10 @@ public sealed class MetricAlert : Entity
     public bool Refresh(AlertCandidate c, DateOnly month, DateOnly today)
     {
         var details = AlertDetails.Write(c.Details);
-        if (Value == c.Value && Threshold == c.Threshold && Month == month && LastSeenOn == today && Details == details) return false;
+        if (Value == c.Value && Threshold == c.Threshold && Month == (c.Month ?? month) && LastSeenOn == today && Details == details) return false;
         Value = c.Value;
         Threshold = c.Threshold;
-        Month = month;
+        Month = c.Month ?? month;
         Details = details;
         LastSeenOn = today;
         return true;

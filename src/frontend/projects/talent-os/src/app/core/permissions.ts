@@ -108,6 +108,9 @@ export const PERMISSIONS = {
   hrMetricAlertHandle: 'reports.alert.handle',
   hrMetricAlertPay: 'reports.alert.pay',
   salaryRead: 'comp.salary.read',
+  payrollRead: 'comp.payroll.read',
+  payrollImport: 'comp.payroll.import',
+  payrollReview: 'comp.payroll.review',
   /** Точний оклад у штатному розкладі; також черга «Заявки без вилки» (Q-282). */
   orgSalaryRead: 'org.salary.read',
   processRunManage: 'processes.run.manage',

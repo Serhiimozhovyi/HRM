@@ -702,7 +702,21 @@ public sealed class CompSalarySnapshotJob(ICompensationJobs jobs, ILogger<CompSa
     }
 }
 
-/// <summary>Щодня о 05:30 за Києвом: ретенція знімків окладів, замінених діапазонів і журналу імпортів. Працює й з вимкненим модулем.</summary>
+/// <summary>
+/// Щодня о 04:20 за Києвом, після знімка окладів: чернетки місячного звіту ФОП за новими даними й AI-аналіз (тогли comp, comp.payroll і comp.payroll-ai
+/// перевіряє модуль). Без нових даних нічого не робить.
+/// </summary>
+public sealed class CompPayrollReportJob(ICompensationJobs jobs, ILogger<CompPayrollReportJob> log)
+{
+    [DisableConcurrentExecution(timeoutInSeconds: 1800)]
+    public async Task Run(CancellationToken ct)
+    {
+        var built = await jobs.RunPayrollReports(ct);
+        if (built > 0) log.LogInformation("Контроль ФОП: побудовано чернеток звіту {Count}", built);
+    }
+}
+
+/// <summary>Щодня о 05:30 за Києвом: ретенція знімків окладів, замінених діапазонів, даних ФОП і журналів імпортів. Працює й з вимкненим модулем.</summary>
 public sealed class CompRetentionJob(ICompensationJobs jobs, ILogger<CompRetentionJob> log)
 {
     [DisableConcurrentExecution(timeoutInSeconds: 1800)]
