@@ -8,6 +8,7 @@ import { PERMISSIONS } from '../../core/permissions';
 import { HomeQueue } from '../home/home-queue';
 import { FULL_LIMIT } from '../home/home-queue';
 import { HomeSources } from '../home/home-sources';
+import { ADMIN_TABS } from './admin/admin-tabs';
 
 /** Будь-яке з прав робочих черг навчання. */
 export const LEARNING_WORK_PERMISSIONS = [PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningCatalogManage, PERMISSIONS.learningEventsManage, PERMISSIONS.learningEventsReport, PERMISSIONS.learningEventsRead];
@@ -28,6 +29,7 @@ export const LEARNING_WORK_PERMISSIONS = [PERMISSIONS.learningRequestHandle, PER
       @if (has(f.perm)) { <app-home-queue [config]="f.config" [persistTile]="true" /> }
     } @else {
       <ui-page-header [title]="'development.work.title' | transloco" [subtitle]="'development.work.subtitle' | transloco">
+        @if (adminLink; as link) { <a [routerLink]="link" data-test="dev-admin">{{ 'devAdmin.title' | transloco }}</a> }
         @if (has(perms.learningCatalogManage)) { <a routerLink="/development/training-types" data-test="dev-training-types">{{ 'development.types.open' | transloco }}</a> }
         @if (has(perms.learningEventsManage) || has(perms.learningEventsReport)) { <a routerLink="/development/needs" data-test="dev-needs">{{ 'development.need.open' | transloco }}</a> }
         @if (has(perms.learningEventsRead)) { <a routerLink="/development/events" data-test="dev-events">{{ 'development.events.open' | transloco }}</a> }
@@ -44,6 +46,8 @@ export class DevelopmentWork {
   private readonly auth = inject(AuthService);
   private readonly sources = inject(HomeSources);
   protected readonly perms = PERMISSIONS;
+  /** Перша доступна вкладка керування навчанням. */
+  protected readonly adminLink = ADMIN_TABS.filter((t) => this.auth.hasPermission(t.permission)).map((t) => `/development/${t.key}`)[0];
   protected readonly requests = this.sources.learningRequests();
   protected readonly runs = this.sources.learningRuns();
   protected readonly plans = this.sources.learningPlans();

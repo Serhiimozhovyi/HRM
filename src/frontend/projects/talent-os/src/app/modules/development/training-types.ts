@@ -25,6 +25,7 @@ interface Draft {
   template: `
     <ui-page-header [title]="'development.types.title' | transloco" [subtitle]="'development.types.subtitle' | transloco">
       <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
+      <a routerLink="/development/courses" data-test="tt-courses">{{ 'devAdmin.tab.courses' | transloco }}</a>
     </ui-page-header>
     @if (off()) {
       <ui-empty-state icon="graduation" [title]="'development.types.title' | transloco" [description]="'development.types.off' | transloco" data-test="tt-off" />

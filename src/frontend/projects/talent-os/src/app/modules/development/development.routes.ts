@@ -18,6 +18,17 @@ const queuesGuard = () => {
 export const DEVELOPMENT_ROUTES: Routes = [
   // Робочі черги — лише ролям навчання; з самим «читанням заходів» (hradmin, рішення 2026-12-14) — одразу на «Заходи».
   { path: '', pathMatch: 'full', canActivate: [queuesGuard], loadComponent: () => import('./development-work').then((m) => m.DevelopmentWork) },
+  // Керування навчанням: спільні вкладки, у кожної сторінки своя адреса й право, якого вимагає її список на сервері.
+  {
+    path: '', loadComponent: () => import('./admin/admin-hub').then((m) => m.AdminHub),
+    children: [
+      { path: 'courses', canActivate: [permissionGuard(PERMISSIONS.learningCatalogRead)], loadComponent: () => import('./catalog/courses').then((m) => m.Courses) },
+      { path: 'assignments', canActivate: [permissionGuard(PERMISSIONS.learningAssignmentManage)], loadComponent: () => import('./assignments/assignments').then((m) => m.Assignments) },
+      { path: 'programs', canActivate: [permissionGuard(PERMISSIONS.learningCatalogRead)], loadComponent: () => import('./programs/programs').then((m) => m.Programs) },
+      { path: 'rules', canActivate: [permissionGuard(PERMISSIONS.learningRuleManage)], loadComponent: () => import('./rules/rules').then((m) => m.Rules) },
+      { path: 'lms', canActivate: [permissionGuard(PERMISSIONS.learningLmsImport)], loadComponent: () => import('./lms/lms').then((m) => m.Lms) },
+    ],
+  },
   { path: 'training-types', canActivate: [permissionGuard(PERMISSIONS.learningCatalogManage)], loadComponent: () => import('./training-types').then((m) => m.TrainingTypes) },
   { path: 'needs', canActivate: [anyPermissionGuard(PERMISSIONS.learningEventsManage, PERMISSIONS.learningEventsReport)], loadComponent: () => import('./needs').then((m) => m.Needs) },
   { path: 'events', canActivate: [permissionGuard(PERMISSIONS.learningEventsRead)], loadComponent: () => import('./events').then((m) => m.TrainingEvents) },
