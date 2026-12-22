@@ -915,9 +915,22 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<string>("DeclineReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("decline_reason");
+
                     b.Property<Guid>("DepartmentId")
                         .HasColumnType("uuid")
                         .HasColumnName("department_id");
+
+                    b.Property<int>("LetterNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("letter_number");
 
                     b.Property<string>("PositionName")
                         .IsRequired()
@@ -933,6 +946,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("date")
                         .HasColumnName("respond_by");
 
+                    b.Property<DateTimeOffset?>("RespondedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("responded_at");
+
                     b.Property<decimal?>("SalaryAmount")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)")
@@ -944,6 +961,14 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("character varying(3)")
                         .HasColumnName("salary_currency");
 
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<Guid?>("SentBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sent_by");
+
                     b.Property<DateOnly?>("StartDate")
                         .HasColumnType("date")
                         .HasColumnName("start_date");
@@ -953,6 +978,14 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid?>("SubmittedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by");
 
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -980,6 +1013,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasDatabaseName("ux_offer_application_open")
                         .HasFilter("status not in ('returned', 'cancelled', 'declined', 'expired')");
 
+                    b.HasIndex("RespondBy")
+                        .HasDatabaseName("ix_offer_awaiting")
+                        .HasFilter("status = 'sent'");
+
                     b.HasIndex("ApplicationId", "Version")
                         .IsUnique()
                         .HasDatabaseName("ix_offer_application_id_version");
@@ -988,6 +1025,124 @@ namespace Hrm.Modules.Recruiting.Migrations
                         {
                             t.HasCheckConstraint("ck_offer_probation", "probation_months is null or probation_months between 0 and 6");
                         });
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.OfferApprovalStep", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("OfferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("offer_id");
+
+                    b.Property<Guid?>("ProcessRunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("process_run_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_offer_approval_step");
+
+                    b.HasIndex("Kind")
+                        .HasDatabaseName("ix_offer_approval_step_pending")
+                        .HasFilter("status = 'pending'");
+
+                    b.HasIndex("OfferId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("ix_offer_approval_step_offer_id_kind");
+
+                    b.ToTable("offer_approval_step", "recruit");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.OfferDepartmentRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("department_id");
+
+                    b.Property<bool>("HrbpApproval")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hrbp_approval");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_offer_department_rule");
+
+                    b.HasIndex("DepartmentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_offer_department_rule_department_id");
+
+                    b.ToTable("offer_department_rule", "recruit");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.PipelineStage", b =>
@@ -1560,6 +1715,10 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("hired_count");
 
+                    b.Property<bool>("OfferRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("offer_required");
+
                     b.Property<DateTimeOffset>("OpenedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("opened_at");
@@ -1931,6 +2090,16 @@ namespace Hrm.Modules.Recruiting.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_offer_application_application_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.OfferApprovalStep", b =>
+                {
+                    b.HasOne("Hrm.Modules.Recruiting.Domain.Offer", null)
+                        .WithMany()
+                        .HasForeignKey("OfferId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_offer_approval_step_offer_offer_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Recruiting.Domain.ReserveEntry", b =>
