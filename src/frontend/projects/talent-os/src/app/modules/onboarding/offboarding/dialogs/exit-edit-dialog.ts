@@ -1,22 +1,22 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, input, output, signal } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { ExitCardDto, OffboardingService } from 'api';
-import { UiButton, UiDialog, UiFormField } from 'ui';
+import { UiButton, UiDialog, UiFormField, UiDateInput } from 'ui';
 import { PersonPicker } from '../../person-picker';
 
 /** Зміна останнього дня, дати заяви, керівника й облікового запису працівника (з контролем версії). Зміна дня перераховує строки пунктів. */
 @Component({
   selector: 'app-exit-edit-dialog',
-  imports: [TranslocoPipe, UiDialog, UiButton, UiFormField, PersonPicker],
+  imports: [UiDateInput, TranslocoPipe, UiDialog, UiButton, UiFormField, PersonPicker],
   template: `
     <ui-dialog [title]="'offboarding.edit.title' | transloco" [closeLabel]="'app.close' | transloco" (closed)="closed.emit()">
       <div class="form">
         <ui-form-field #ld [label]="'offboarding.edit.lastDay' | transloco" [required]="true" [hint]="'offboarding.edit.lastDayHint' | transloco"
                        [error]="missing() ? ('app.required' | transloco) : ''">
-          <input [id]="ld.controlId" type="date" [value]="lastDay()" (input)="lastDay.set($any($event.target).value)" data-test="edit-last-day" />
+          <ui-date-input [inputId]="ld.controlId" [value]="lastDay()" (valueChange)="lastDay.set($event)" data-test="edit-last-day" />
         </ui-form-field>
         <ui-form-field #nd [label]="'offboarding.edit.noticeDate' | transloco">
-          <input [id]="nd.controlId" type="date" [value]="noticeDate()" (input)="noticeDate.set($any($event.target).value)" data-test="edit-notice" />
+          <ui-date-input [inputId]="nd.controlId" [value]="noticeDate()" (valueChange)="noticeDate.set($event)" data-test="edit-notice" />
         </ui-form-field>
         <app-person-picker [label]="'offboarding.edit.manager' | transloco" [hint]="'offboarding.edit.managerHint' | transloco"
                            [name]="card().managerName ?? ''" [(userId)]="managerUserId" />
