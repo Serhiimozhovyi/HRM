@@ -745,6 +745,14 @@ export type { ListTrainingEventDepartments$Params as ListTrainingEventDepartment
 export { listTrainingEventDepartments as listTrainingEventDepartments } from './fn/development/list-training-event-departments';
 export type { SearchTrainingEventPeople$Params as SearchTrainingEventPeople$Params } from './fn/development/search-training-event-people';
 export { searchTrainingEventPeople as searchTrainingEventPeople } from './fn/development/search-training-event-people';
+export type { ListMyTrainingRatings$Params as ListMyTrainingRatings$Params } from './fn/development/list-my-training-ratings';
+export { listMyTrainingRatings as listMyTrainingRatings } from './fn/development/list-my-training-ratings';
+export type { RateTrainingEvent$Params as RateTrainingEvent$Params } from './fn/development/rate-training-event';
+export { rateTrainingEvent as rateTrainingEvent } from './fn/development/rate-training-event';
+export type { ListTrainingRatings$Params as ListTrainingRatings$Params } from './fn/development/list-training-ratings';
+export { listTrainingRatings as listTrainingRatings } from './fn/development/list-training-ratings';
+export type { GetTrainingEventRating$Params as GetTrainingEventRating$Params } from './fn/development/get-training-event-rating';
+export { getTrainingEventRating as getTrainingEventRating } from './fn/development/get-training-event-rating';
 export type { ListLearningRequests$Params as ListLearningRequests$Params } from './fn/development/list-learning-requests';
 export { listLearningRequests as listLearningRequests } from './fn/development/list-learning-requests';
 export type { GetLearningRequest$Params as GetLearningRequest$Params } from './fn/development/get-learning-request';

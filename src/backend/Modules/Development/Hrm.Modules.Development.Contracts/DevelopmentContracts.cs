@@ -24,6 +24,9 @@ public static class DevelopmentFeatureKeys
     /// <summary>Зріз 3 (ТЗ 8): обов'язкове навчання — види й періодичність, потреба, заходи, нагадування, факт, інструктажі, звіт, дашборд. Потребує <c>development</c>.</summary>
     public const string Events = "development.events";
 
+    /// <summary>Оцінка проведених заходів учасниками (БВ-3).</summary>
+    public const string Rating = "development.rating";
+
     /// <summary>Зріз 4: моделі компетенцій, оціночні сесії й оцінка 360 (ADR-0029). Потребує <c>development</c>.</summary>
     public const string Assessment = "development.assessment";
 }
@@ -139,6 +142,10 @@ public sealed record AssessmentsPurged(IReadOnlyList<Guid> SessionIds, IReadOnly
 /// <summary>Крок нагадування про захід (<c>d7</c>, <c>d1</c>, <c>h1</c>) учаснику або відповідальному. <paramref name="Version"/> — кількість перенесень на момент кроку.</summary>
 [IntegrationEvent("development.event-reminder")]
 public sealed record TrainingEventReminder(Guid EventId, Guid PersonId, string Step, int Version) : IIntegrationEvent;
+
+/// <summary>Просять оцінити проведений захід (БВ-3): присутньому учаснику, один раз.</summary>
+[IntegrationEvent("development.rating-requested")]
+public sealed record TrainingRatingRequested(Guid EventId, Guid PersonId) : IIntegrationEvent;
 
 /// <summary>Захід перенесено: учасникам і відповідальному — нові дата й час.</summary>
 [IntegrationEvent("development.event-rescheduled")]

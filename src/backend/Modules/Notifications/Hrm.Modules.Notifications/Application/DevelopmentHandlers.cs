@@ -255,6 +255,22 @@ internal sealed class TrainingEventReminderHandler(NotificationsDbContext db, De
     }
 }
 
+/// <summary>Просять оцінити проведений захід: учаснику, раз на захід. Факт вилучили до доставки — не надсилається.</summary>
+internal sealed class TrainingRatingRequestedHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime) : IIntegrationEventHandler<TrainingRatingRequested>
+{
+    public async Task Handle(TrainingRatingRequested evt, CancellationToken ct)
+    {
+        if (await notifier.On(DevelopmentFeatureKeys.Module, DevelopmentFeatureKeys.Events, DevelopmentFeatureKeys.Reminders, DevelopmentFeatureKeys.Rating)
+            && await notifier.TrainingRecipient(evt.EventId, evt.PersonId, ct) is { UserId: { } user, Lead: false } r && r.Event.Status == "done")
+        {
+            var model = DevelopmentNotifier.EventModel(r.Event, "/me/learning");
+            await notifier.Send(await notifier.Users([user], ct), DevelopmentTemplateCodes.RatingRequested,
+                new Dictionary<string, string> { ["course"] = model["course"], ["date"] = model["date"], ["link"] = model["link"] }, $"development:event:{evt.EventId}:rate", ct);
+        }
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
 /// <summary>Захід перенесено: учасникам і відповідальному, раз на перенесення. Наступне перенесення чи скасування до доставки — це повідомлення зайве.</summary>
 internal sealed class TrainingEventRescheduledHandler(NotificationsDbContext db, DevelopmentNotifier notifier, IRealtimePublisher realtime) : IIntegrationEventHandler<TrainingEventRescheduled>
 {

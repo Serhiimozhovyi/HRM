@@ -40,6 +40,7 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     public DbSet<Briefing> Briefings => Set<Briefing>();
     public DbSet<BriefingParticipant> BriefingParticipants => Set<BriefingParticipant>();
     public DbSet<EventReminder> EventReminders => Set<EventReminder>();
+    public DbSet<EventRating> EventRatings => Set<EventRating>();
     public DbSet<MonthlyReport> MonthlyReports => Set<MonthlyReport>();
     public DbSet<MonthlyReportFile> MonthlyReportFiles => Set<MonthlyReportFile>();
     public DbSet<MonthlyReportChange> MonthlyReportChanges => Set<MonthlyReportChange>();
@@ -65,7 +66,7 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     /// Оціночні сесії (ADR-0029): кого й хто оцінює, результат — кадрова оцінка; відповіді колег анонімні, тож ні оцінювач, ні відповідь у журнал змін не йдуть.
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) =>
-        entry.Entity is not (NeedRow or NeedPerson or EventReminder or TriggerEvent or KeyPosition or Nomination or NominationReview or Idp or IdpGoal or IdpAction or IdpReview
+        entry.Entity is not (NeedRow or NeedPerson or EventReminder or EventRating or TriggerEvent or KeyPosition or Nomination or NominationReview or Idp or IdpGoal or IdpAction or IdpReview
             or AssessmentSubject or AssessmentRater or AssessmentAnswerQueueRow or AssessmentAnswerRow);
 
     /// <summary>Примушує UPDATE з перевіркою xmin, навіть якщо полів не змінено.</summary>
@@ -415,6 +416,13 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
             b.HasOne<TrainingEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Cascade);
             b.HasIndex(x => new { x.EventId, x.PersonId, x.Step, x.Version }).IsUnique();
             b.HasIndex(x => x.At);
+        });
+        modelBuilder.Entity<EventRating>(b =>
+        {
+            b.ToTable("event_rating", t => t.HasCheckConstraint("ck_event_rating_stars", "stars between 1 and 5"));
+            b.HasOne<TrainingEvent>().WithMany().HasForeignKey(x => x.EventId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => new { x.EventId, x.PersonId }).IsUnique();
+            b.HasIndex(x => x.RatedAt);
         });
         modelBuilder.Entity<MonthlyReport>(b =>
         {

@@ -346,7 +346,7 @@ public class ModuleGraphRules
             .ShouldBe(["development.assessment-due", "development.assessment-released", "development.assessment-requested", "development.assessments-purged",
                 "development.assigned", "development.due-soon", "development.event-cancelled", "development.event-reminder", "development.event-rescheduled",
                 "development.idp-activated", "development.idp-review-due", "development.idp-updated", "development.monthly-report-ready", "development.overdue",
-                "development.plans-purged", "development.program-assigned", "development.purged", "development.request-received", "development.team-digest"]);
+                "development.plans-purged", "development.program-assigned", "development.purged", "development.rating-requested", "development.request-received", "development.team-digest"]);
         var allowed = new HashSet<string> { "Kind", "Week", "Step", "Version", "Month" };
         foreach (var e in events)
             e.GetProperties().Where(p => p.PropertyType == typeof(string) && !allowed.Contains(p.Name)).Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty();

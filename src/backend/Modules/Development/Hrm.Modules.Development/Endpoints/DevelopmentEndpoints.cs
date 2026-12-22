@@ -162,6 +162,21 @@ internal static class DevelopmentEndpoints
             .WithName("searchTrainingFactPeople").RequirePermission(SignedIn)
             .WithDescription("Пошук незапланованого учасника за ПІБ (від 3 символів, до 20): відповідальному — підприємство заходу, керівнику й адміністратору — їхня область. Коди — як у GET /fact.");
 
+        // ---- Оцінка навчання (БВ-3): автора оцінки не віддає жоден ендпоінт ----
+        var ratings = types.MapGroup("").RequireFeature(DevelopmentFeatureKeys.Rating);
+        ratings.MapGet("/me/ratings", (TrainingRatings r, CancellationToken ct) => r.Mine(ct))
+            .WithName("listMyTrainingRatings").RequirePermission(DevelopmentPermissionCodes.LearningSelf)
+            .WithDescription("Проведені заходи, де користувач був присутній і строк оцінювання ще не минув, з його власною оцінкою.");
+        ratings.MapPut("/me/ratings/{eventId:guid}", (Guid eventId, LearningRatingBody body, TrainingRatings r, CancellationToken ct) => r.Rate(eventId, body, ct))
+            .WithName("rateTrainingEvent").RequirePermission(DevelopmentPermissionCodes.LearningSelf)
+            .WithDescription("Оцінити захід або змінити свою оцінку: 1…5 і коментар до 1000 символів. Коди: event_not_found (404) — не був присутній, захід не проведено чи користувач за нього відповідає; rating_closed (409); stars_invalid, comment_too_long (422).");
+        ratings.MapGet("/ratings", (int? year, TrainingRatings r, CancellationToken ct) => r.Year(year, ct))
+            .WithName("listTrainingRatings").RequirePermission(manage)
+            .WithDescription("Оцінки за рік проведення за видами навчання й заходами області. average = null — оцінок замало. Код: year_invalid (422).");
+        ratings.MapGet("/events/{id:guid}/rating", (Guid id, TrainingRatings r, CancellationToken ct) => r.Event(id, ct))
+            .WithName("getTrainingEventRating").RequirePermission(manage)
+            .WithDescription("Кількість оцінок заходу; від порога — середнє й коментарі без авторів і дат. Код: event_not_found (404).");
+
         // ---- Місцеві інструктажі (PR 5, БВ-18) ----
         const string briefing = DevelopmentPermissionCodes.BriefingRecord;
         types.MapGet("/briefings", (DateOnly? from, DateOnly? to, Guid? departmentId, string? cursor, int? limit, Briefings b, CancellationToken ct) => b.List(from, to, departmentId, cursor, limit, ct))

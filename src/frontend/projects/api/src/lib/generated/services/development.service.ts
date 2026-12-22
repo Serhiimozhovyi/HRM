@@ -167,6 +167,8 @@ import { getTrainingEventFact } from '../fn/development/get-training-event-fact'
 import { GetTrainingEventFact$Params } from '../fn/development/get-training-event-fact';
 import { getTrainingEventFill } from '../fn/development/get-training-event-fill';
 import { GetTrainingEventFill$Params } from '../fn/development/get-training-event-fill';
+import { getTrainingEventRating } from '../fn/development/get-training-event-rating';
+import { GetTrainingEventRating$Params } from '../fn/development/get-training-event-rating';
 import { getTrainingType } from '../fn/development/get-training-type';
 import { GetTrainingType$Params } from '../fn/development/get-training-type';
 import { getTrainingTypeOptions } from '../fn/development/get-training-type-options';
@@ -193,6 +195,7 @@ import { LearningEventFillDto } from '../models/learning-event-fill-dto';
 import { LearningEventListDto } from '../models/learning-event-list-dto';
 import { LearningEventParticipantPageDto } from '../models/learning-event-participant-page-dto';
 import { LearningEventPersonHitDto } from '../models/learning-event-person-hit-dto';
+import { LearningEventRatingDto } from '../models/learning-event-rating-dto';
 import { LearningEventRescheduleDto } from '../models/learning-event-reschedule-dto';
 import { LearningExchangePageDto } from '../models/learning-exchange-page-dto';
 import { LearningImportReportDto } from '../models/learning-import-report-dto';
@@ -201,6 +204,7 @@ import { LearningMineDto } from '../models/learning-mine-dto';
 import { LearningMonthlyReportDto } from '../models/learning-monthly-report-dto';
 import { LearningMonthlyReportListDto } from '../models/learning-monthly-report-list-dto';
 import { LearningMyEventDto } from '../models/learning-my-event-dto';
+import { LearningMyRatingDto } from '../models/learning-my-rating-dto';
 import { LearningNeedCalcDto } from '../models/learning-need-calc-dto';
 import { LearningNeedCalcListDto } from '../models/learning-need-calc-list-dto';
 import { LearningNeedDto } from '../models/learning-need-dto';
@@ -213,6 +217,7 @@ import { LearningProgramEnrolmentDto } from '../models/learning-program-enrolmen
 import { LearningProgramEnrolmentPageDto } from '../models/learning-program-enrolment-page-dto';
 import { LearningProgramEnrolResultDto } from '../models/learning-program-enrol-result-dto';
 import { LearningProgramPageDto } from '../models/learning-program-page-dto';
+import { LearningRatingsDto } from '../models/learning-ratings-dto';
 import { LearningRecommendResultDto } from '../models/learning-recommend-result-dto';
 import { LearningRequestDto } from '../models/learning-request-dto';
 import { LearningRequestPageDto } from '../models/learning-request-page-dto';
@@ -276,6 +281,8 @@ import { listMonthlyTrainingReports } from '../fn/development/list-monthly-train
 import { ListMonthlyTrainingReports$Params } from '../fn/development/list-monthly-training-reports';
 import { listMyTrainingEvents } from '../fn/development/list-my-training-events';
 import { ListMyTrainingEvents$Params } from '../fn/development/list-my-training-events';
+import { listMyTrainingRatings } from '../fn/development/list-my-training-ratings';
+import { ListMyTrainingRatings$Params } from '../fn/development/list-my-training-ratings';
 import { listNeedCalcs } from '../fn/development/list-need-calcs';
 import { ListNeedCalcs$Params } from '../fn/development/list-need-calcs';
 import { listNeedPeople } from '../fn/development/list-need-people';
@@ -294,6 +301,8 @@ import { listTrainingEventReschedules } from '../fn/development/list-training-ev
 import { ListTrainingEventReschedules$Params } from '../fn/development/list-training-event-reschedules';
 import { listTrainingEvents } from '../fn/development/list-training-events';
 import { ListTrainingEvents$Params } from '../fn/development/list-training-events';
+import { listTrainingRatings } from '../fn/development/list-training-ratings';
+import { ListTrainingRatings$Params } from '../fn/development/list-training-ratings';
 import { listTrainingTypes } from '../fn/development/list-training-types';
 import { ListTrainingTypes$Params } from '../fn/development/list-training-types';
 import { markLmsEnrolmentsDone } from '../fn/development/mark-lms-enrolments-done';
@@ -308,6 +317,8 @@ import { previewLearningBulk } from '../fn/development/preview-learning-bulk';
 import { PreviewLearningBulk$Params } from '../fn/development/preview-learning-bulk';
 import { pullLms } from '../fn/development/pull-lms';
 import { PullLms$Params } from '../fn/development/pull-lms';
+import { rateTrainingEvent } from '../fn/development/rate-training-event';
+import { RateTrainingEvent$Params } from '../fn/development/rate-training-event';
 import { recommendLearning } from '../fn/development/recommend-learning';
 import { RecommendLearning$Params } from '../fn/development/recommend-learning';
 import { recordBriefing } from '../fn/development/record-briefing';
@@ -2182,6 +2193,130 @@ export class DevelopmentService extends BaseService {
     const resp = this.searchTrainingEventPeople$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<Array<LearningEventPersonHitDto>>): Array<LearningEventPersonHitDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `listMyTrainingRatings()` */
+  static readonly ListMyTrainingRatingsPath = '/api/v1/development/me/ratings';
+
+  /**
+   * Проведені заходи, де користувач був присутній і строк оцінювання ще не минув, з його власною оцінкою.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listMyTrainingRatings()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyTrainingRatings$Response(params?: ListMyTrainingRatings$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<LearningMyRatingDto>>> {
+    const obs = listMyTrainingRatings(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Проведені заходи, де користувач був присутній і строк оцінювання ще не минув, з його власною оцінкою.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listMyTrainingRatings$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMyTrainingRatings(params?: ListMyTrainingRatings$Params, context?: HttpContext): Observable<Array<LearningMyRatingDto>> {
+    const resp = this.listMyTrainingRatings$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<LearningMyRatingDto>>): Array<LearningMyRatingDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `rateTrainingEvent()` */
+  static readonly RateTrainingEventPath = '/api/v1/development/me/ratings/{eventId}';
+
+  /**
+   * Оцінити захід або змінити свою оцінку: 1…5 і коментар до 1000 символів. Коди: event_not_found (404) — не був присутній, захід не проведено чи користувач за нього відповідає; rating_closed (409); stars_invalid, comment_too_long (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `rateTrainingEvent()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  rateTrainingEvent$Response(params: RateTrainingEvent$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningMyRatingDto>> {
+    const obs = rateTrainingEvent(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Оцінити захід або змінити свою оцінку: 1…5 і коментар до 1000 символів. Коди: event_not_found (404) — не був присутній, захід не проведено чи користувач за нього відповідає; rating_closed (409); stars_invalid, comment_too_long (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `rateTrainingEvent$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  rateTrainingEvent(params: RateTrainingEvent$Params, context?: HttpContext): Observable<LearningMyRatingDto> {
+    const resp = this.rateTrainingEvent$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningMyRatingDto>): LearningMyRatingDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listTrainingRatings()` */
+  static readonly ListTrainingRatingsPath = '/api/v1/development/ratings';
+
+  /**
+   * Оцінки за рік проведення за видами навчання й заходами області. average = null — оцінок замало. Код: year_invalid (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listTrainingRatings()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTrainingRatings$Response(params?: ListTrainingRatings$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningRatingsDto>> {
+    const obs = listTrainingRatings(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Оцінки за рік проведення за видами навчання й заходами області. average = null — оцінок замало. Код: year_invalid (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listTrainingRatings$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listTrainingRatings(params?: ListTrainingRatings$Params, context?: HttpContext): Observable<LearningRatingsDto> {
+    const resp = this.listTrainingRatings$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningRatingsDto>): LearningRatingsDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getTrainingEventRating()` */
+  static readonly GetTrainingEventRatingPath = '/api/v1/development/events/{id}/rating';
+
+  /**
+   * Кількість оцінок заходу; від порога — середнє й коментарі без авторів і дат. Код: event_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getTrainingEventRating()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTrainingEventRating$Response(params: GetTrainingEventRating$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningEventRatingDto>> {
+    const obs = getTrainingEventRating(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Кількість оцінок заходу; від порога — середнє й коментарі без авторів і дат. Код: event_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getTrainingEventRating$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTrainingEventRating(params: GetTrainingEventRating$Params, context?: HttpContext): Observable<LearningEventRatingDto> {
+    const resp = this.getTrainingEventRating$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningEventRatingDto>): LearningEventRatingDto => r.body)
     );
   }
 

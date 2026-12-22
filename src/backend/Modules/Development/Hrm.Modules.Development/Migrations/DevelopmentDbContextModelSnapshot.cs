@@ -1146,6 +1146,72 @@ namespace Hrm.Modules.Development.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.EventRating", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Comment")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("person_id");
+
+                    b.Property<DateTimeOffset>("RatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rated_at");
+
+                    b.Property<int>("Stars")
+                        .HasColumnType("integer")
+                        .HasColumnName("stars");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_event_rating");
+
+                    b.HasIndex("RatedAt")
+                        .HasDatabaseName("ix_event_rating_rated_at");
+
+                    b.HasIndex("EventId", "PersonId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_event_rating_event_id_person_id");
+
+                    b.ToTable("event_rating", "develop", t =>
+                        {
+                            t.HasCheckConstraint("ck_event_rating_stars", "stars between 1 and 5");
+                        });
+                });
+
             modelBuilder.Entity("Hrm.Modules.Development.Domain.EventReminder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3548,6 +3614,16 @@ namespace Hrm.Modules.Development.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_completion_course_course_id");
+                });
+
+            modelBuilder.Entity("Hrm.Modules.Development.Domain.EventRating", b =>
+                {
+                    b.HasOne("Hrm.Modules.Development.Domain.TrainingEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_rating_training_event_event_id");
                 });
 
             modelBuilder.Entity("Hrm.Modules.Development.Domain.EventReminder", b =>

@@ -55,11 +55,22 @@ public sealed class DevelopmentModule : ModuleBase
         DevelopmentFeatureKeys.Assessment, "—", "Оцінка 360",
         "Зріз 4: моделі компетенцій, оціночні сесії, анкети оцінювачів (анонімні для колег і підлеглих), результати, висновок і показ працівнику. Потребує development. Вимкнено — ендпоінти 404, вхідних і повідомлень немає, збір не завершується автоматично; дані лишаються.");
 
+    public static readonly FeatureDefinition RatingFeature = new(
+        DevelopmentFeatureKeys.Rating, "—", "Оцінка навчання учасниками",
+        "Присутній на заході оцінює його від 1 до 5 і може додати коментар; один раз HRM про це нагадує. Координатор навчання бачить кількість оцінок, а середнє й коментарі лише коли оцінок достатньо, без імен. Потребує development.events. Вимкнено — оцінювання немає, зібране лишається.");
+
     public override string Name => "Development";
     public override string Schema => "develop";
     public override Type DbContextType => typeof(DevelopmentDbContext);
 
-    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature, ReserveFeature, IdpFeature, EventsFeature, AssessmentFeature];
+    public override IReadOnlyList<FeatureDefinition> Features => [ModuleFeature, HrRequestsFeature, RemindersFeature, LmsSyncFeature, RulesFeature, ReserveFeature, IdpFeature, EventsFeature, AssessmentFeature, RatingFeature];
+
+    public override IReadOnlyList<SettingDefinition> Settings =>
+    [
+        new(DevelopmentSettings.RatingWindowDays, "Навчання: скільки днів після проведення можна оцінити захід", SettingValueType.Int, "30", 1, 180, Permission: SettingDefinition.HrPolicyPermission),
+        new(DevelopmentSettings.RatingReminderDays, "Навчання: через скільки днів після проведення нагадати оцінити захід", SettingValueType.Int, "1", 0, 30, Permission: SettingDefinition.HrPolicyPermission),
+        new(DevelopmentSettings.RatingMinCount, "Навчання: від скількох оцінок показувати середнє й коментарі", SettingValueType.Int, "3", 3, 50, Permission: SettingDefinition.HrPolicyPermission)
+    ];
 
     public override IReadOnlyList<Permission> Permissions =>
     [
@@ -129,6 +140,7 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<TrainingEventWorker>();
         services.AddScoped<MyTrainingEvents>();
         services.AddScoped<TrainingFacts>();
+        services.AddScoped<TrainingRatings>();
         services.AddScoped<Briefings>();
         services.AddScoped<TrainingStats>();
         services.AddScoped<TrainingDashboard>();

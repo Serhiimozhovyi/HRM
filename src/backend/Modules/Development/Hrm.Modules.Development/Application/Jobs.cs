@@ -281,6 +281,16 @@ internal sealed class DevelopmentJobs(
         var soon = await db.TrainingEvents.AsNoTracking().Where(e => e.Status == TrainingEventStatuses.Planned && e.StartsAt > now && e.StartsAt <= edge)
             .OrderBy(e => e.StartsAt).ThenBy(e => e.Id).Select(e => e.Id).ToListAsync(ct);
         foreach (var id in soon) done += await EachEvent(id, (w, c) => w.Remind(id, steps, c), ct);
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Rating, ct)) return done;
+        var delay = await DevelopmentSettings.Bounded(settings, DevelopmentSettings.RatingReminderDays, DevelopmentSettings.DefaultRatingReminderDays, 0, 30, logger, ct);
+        var window = await TrainingRatings.WindowDays(settings, logger, ct);
+        var (since, until) = (now.AddDays(-window), now.AddDays(-delay));
+        var held = await db.TrainingEvents.AsNoTracking().Where(e => e.Status == TrainingEventStatuses.Done && e.FactAt >= since && e.FactAt <= until
+                && db.TrainingParticipants.Any(p => p.EventId == e.Id && p.Attended == true && p.PersonId != e.ResponsiblePersonId
+                    && !db.EventRatings.Any(r => r.EventId == e.Id && r.PersonId == p.PersonId)
+                    && !db.EventReminders.Any(r => r.EventId == e.Id && r.PersonId == p.PersonId && r.Step == EventReminderSteps.Rate)))
+            .OrderBy(e => e.FactAt).ThenBy(e => e.Id).Select(e => e.Id).ToListAsync(ct);
+        foreach (var id in held) done += await EachEvent(id, (w, c) => w.AskRating(id, c), ct);
         return done;
     }
 
@@ -781,6 +791,11 @@ internal sealed class DevelopmentWorker(
         {
             var cutoff = now.AddMonths(-13);
             db.EventReminders.RemoveRange(await db.EventReminders.Where(r => r.At < cutoff).OrderBy(r => r.At).Take(5000).ToListAsync(ct));
+        }, ct);
+        any |= await Purge("event-ratings", async () =>
+        {
+            var cutoff = now.AddYears(-DevelopmentSettings.RatingRetentionYears);
+            db.EventRatings.RemoveRange(await db.EventRatings.Where(r => r.RatedAt < cutoff).OrderBy(r => r.RatedAt).Take(5000).ToListAsync(ct));
         }, ct);
         any |= await Purge("triggers", () => PurgeTriggers(now, ct), ct);
         any |= await Purge("reserve", async () =>

@@ -356,6 +356,7 @@ export type { LearningEventParticipantDto } from './models/learning-event-partic
 export type { LearningEventParticipantPageDto } from './models/learning-event-participant-page-dto';
 export type { LearningEventParticipantsBody } from './models/learning-event-participants-body';
 export type { LearningEventPersonHitDto } from './models/learning-event-person-hit-dto';
+export type { LearningEventRatingDto } from './models/learning-event-rating-dto';
 export type { LearningEventRescheduleBody } from './models/learning-event-reschedule-body';
 export type { LearningEventRescheduleDto } from './models/learning-event-reschedule-dto';
 export type { LearningExchangeDto } from './models/learning-exchange-dto';
@@ -371,6 +372,7 @@ export type { LearningMyEventDto } from './models/learning-my-event-dto';
 export type { LearningMyEventPersonDto } from './models/learning-my-event-person-dto';
 export type { LearningMyMandatoryDto } from './models/learning-my-mandatory-dto';
 export type { LearningMyNextEventDto } from './models/learning-my-next-event-dto';
+export type { LearningMyRatingDto } from './models/learning-my-rating-dto';
 export type { LearningNeedBody } from './models/learning-need-body';
 export type { LearningNeedCalcDto } from './models/learning-need-calc-dto';
 export type { LearningNeedCalcListDto } from './models/learning-need-calc-list-dto';
@@ -391,6 +393,9 @@ export type { LearningProgramEnrolmentDto } from './models/learning-program-enro
 export type { LearningProgramEnrolmentPageDto } from './models/learning-program-enrolment-page-dto';
 export type { LearningProgramEnrolResultDto } from './models/learning-program-enrol-result-dto';
 export type { LearningProgramPageDto } from './models/learning-program-page-dto';
+export type { LearningRatedEventDto } from './models/learning-rated-event-dto';
+export type { LearningRatingBody } from './models/learning-rating-body';
+export type { LearningRatingsDto } from './models/learning-ratings-dto';
 export type { LearningRecommendBody } from './models/learning-recommend-body';
 export type { LearningRecommendResultDto } from './models/learning-recommend-result-dto';
 export type { LearningRefDto } from './models/learning-ref-dto';
@@ -419,6 +424,7 @@ export type { LearningTriggerEventDto } from './models/learning-trigger-event-dt
 export type { LearningTriggerEventPageDto } from './models/learning-trigger-event-page-dto';
 export type { LearningTriggerRunDto } from './models/learning-trigger-run-dto';
 export type { LearningTriggerRunPageDto } from './models/learning-trigger-run-page-dto';
+export type { LearningTypeRatingDto } from './models/learning-type-rating-dto';
 export type { LearningVersionBody } from './models/learning-version-body';
 export type { LeaseDto } from './models/lease-dto';
 export type { LegalGateDto } from './models/legal-gate-dto';
