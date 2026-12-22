@@ -210,10 +210,10 @@ public class HrRequestSalaryTests(HrmFixture fixture) : HrRequestHarness(fixture
         var byAmount = IdOf(await Sent(w.Manager, "allowance",
             new { kind = "combination", amount = 7351.25m, periodFrom = Today().AddDays(3), periodTo = Today().AddDays(30), justification = "Вигадане обґрунтування" }, e.Employment.Id));
         var byPercent = IdOf(await Sent(w.Manager, "allowance",
-            new { kind = "acting", percent = 37.5m, periodFrom = Today().AddDays(3), periodTo = Today().AddDays(30), justification = "Вигадане обґрунтування" }, e.Employment.Id));
+            new { kind = "acting", percent = 87.5m, periodFrom = Today().AddDays(3), periodTo = Today().AddDays(30), justification = "Вигадане обґрунтування" }, e.Employment.Id));
 
         (await Card(w.Manager, byAmount))["form"]!["amount"]!.GetValue<decimal>().ShouldBe(7351.25m);
-        (await Card(w.Manager, byPercent))["form"]!["percent"]!.GetValue<decimal>().ShouldBe(37.5m);
+        (await Card(w.Manager, byPercent))["form"]!["percent"]!.GetValue<decimal>().ShouldBe(87.5m);
 
         foreach (var reader in new[] { plain, foreignPay })
         {
@@ -223,12 +223,13 @@ public class HrRequestSalaryTests(HrmFixture fixture) : HrRequestHarness(fixture
             a.ToJsonString().ShouldNotContain("7351");
             var p = await Card(reader, byPercent);
             p["form"]!.AsObject().ContainsKey("percent").ShouldBeFalse();
-            p.ToJsonString().ShouldNotContain("37.5");
+            // Відсоток понад 59: рядок не збігається із секундами в мітках часу картки («…:37.5…»).
+            p.ToJsonString().ShouldNotContain("87.5");
         }
         (await SalaryViews(byAmount)).ShouldBe(0);
 
         (await Card(pay, byAmount))["form"]!["amount"]!.GetValue<decimal>().ShouldBe(7351.25m);
-        (await Card(pay, byPercent))["form"]!["percent"]!.GetValue<decimal>().ShouldBe(37.5m);
+        (await Card(pay, byPercent))["form"]!["percent"]!.GetValue<decimal>().ShouldBe(87.5m);
         (await SalaryViews(byAmount)).ShouldBe(1);
 
         foreach (var client in new[] { w.Hr, plain, pay })
