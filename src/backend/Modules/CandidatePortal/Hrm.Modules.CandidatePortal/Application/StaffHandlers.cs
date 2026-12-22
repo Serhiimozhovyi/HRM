@@ -72,6 +72,9 @@ internal static class StaffMapping
     public static async Task<QuestionnaireContentDto> Content(
         this Questionnaire q, PortalDbContext db, IFileStore files, IFieldProtector protector, bool seesSecurity, CancellationToken ct)
     {
+        // Чернетку, яку кандидат ще заповнює (без підпису й згоди), працівники не бачать: лише статус (Q-319, робоче припущення).
+        if (q.IsDraft)
+            return new QuestionnaireContentDto(q.ToStatus(), q.TemplateVersion, new JsonObject().ToElement(), [], [], q.FuturePersonId, q.FuturePersonConflict, seesSecurity);
         var include = StaffSections(seesSecurity);
         var template = QuestionnaireTemplate.For(q.TemplateVersion);
         var hidden = template.Sections.Where(s => !include(s)).Select(s => s.Id + ".").ToList();
@@ -204,7 +207,7 @@ internal sealed class GetPersonalSheetHandler(QuestionnaireAccess access, IField
     {
         var questionnaire = await access.Load(query.Id, PortalPermissions.QuestionnaireRead, ct);
         // Листок — лише з надісланої анкети: чернетку кандидат ще не підписав (згоди на обробку даних немає).
-        if (questionnaire.Status is QuestionnaireStatuses.Sent or QuestionnaireStatuses.Opened)
+        if (questionnaire.IsDraft)
             throw new AppException("questionnaire_not_submitted", "Особовий листок доступний після надсилання анкети кандидатом.", 409);
         var template = QuestionnaireTemplate.For(questionnaire.TemplateVersion);
         var stored = QuestionnaireData.Parse(questionnaire.DataJson);
@@ -226,6 +229,8 @@ internal sealed class GetSecuritySectionHandler(
     public async Task<SecuritySectionDto> Handle(GetSecuritySectionQuery query, CancellationToken ct)
     {
         var questionnaire = await access.Load(query.Id, PortalPermissions.QuestionnaireSecurity, ct);
+        if (questionnaire.IsDraft)
+            throw new AppException("questionnaire_not_submitted", "Розділ доступний після надсилання анкети кандидатом.", 409);
         var section = QuestionnaireTemplate.For(questionnaire.TemplateVersion).Sections.First(s => s.SecurityOnly);
         var stored = QuestionnaireData.Parse(questionnaire.DataJson)[section.Id] as JsonObject ?? new JsonObject();
         var data = QuestionnaireData.RevealSection(section, stored, protector, questionnaire.Id);
