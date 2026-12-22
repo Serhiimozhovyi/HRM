@@ -105,6 +105,39 @@ public class PsychBookingTests(HrmFixture fx)
     }
 
     [Fact]
+    public async Task Calendar_file_is_neutral_own_only_and_keeps_its_uid_after_reschedule()
+    {
+        var p = await _psych.NewPsychologist();
+        var (user, e) = await _psych.NewEmployee();
+        var (_, stranger) = await _psych.NewEmployee();
+        var first = await _psych.BookOk(e, await _psych.Slot(p, 165));
+        var url = $"{PsychHarness.Base}/my/bookings/{first}/calendar";
+        (await p.Client.Put($"{PsychHarness.Base}/bookings/{first}/meeting-link", new { link = "https://meet.example.test/private" })).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        var response = await e.Get(url);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("text/calendar");
+        response.Content.Headers.ContentDisposition!.FileName.ShouldBe("zustrich.ics");
+        var ics = (await response.Content.ReadAsStringAsync()).Replace("\r\n ", "");
+        ics.ShouldContain("SUMMARY:Зустріч\r\n");
+        ics.ShouldContain("CLASS:PRIVATE\r\n");
+        ics.ShouldNotContain("сихолог", Case.Insensitive);
+        ics.ShouldNotContain("psych", Case.Insensitive);
+        foreach (var hidden in new[] { p.Name, user.Name, PsychHarness.RequestText, "meet.example.test", first.ToString() }) ics.ShouldNotContain(hidden);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.access_log where action = 'export' and staff_kind = 'client' and user_id is null and '{first}' = any(entity_ids)")).ShouldBe(1);
+
+        (await stranger.Get(url)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        var moved = await e.Read<JsonNode>(await e.Post($"{PsychHarness.Base}/my/bookings/{first}/reschedule", new { slotId = await _psych.Slot(p, 166) }));
+        (await (await e.Get(url)).Code()).ShouldBe("booking_not_active");
+        var second = (await (await e.Get($"{PsychHarness.Base}/my/bookings/{moved["id"]!.GetValue<Guid>()}/calendar")).Content.ReadAsStringAsync()).Replace("\r\n ", "");
+        Line(second, "UID:").ShouldBe(Line(ics, "UID:"));
+        Line(second, "DTSTART:").ShouldNotBe(Line(ics, "DTSTART:"));
+
+        static string Line(string text, string prefix) => text.Split("\r\n").Single(l => l.StartsWith(prefix, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Schedule_pattern_slots_and_staff_actions()
     {
         var p = await _psych.NewPsychologist();
@@ -246,6 +279,6 @@ public class PsychBookingTests(HrmFixture fx)
         await _psych.DispatchPsych();
 
         (await _psych.Inbox(user.Id, later, "reminder-day")).ShouldBe(1);
-        (await fx.Sql<int>("select count(*)::int as \"Value\" from psych.booking where status = 'booked' and starts_at < now() + interval '2 hours' and (reminded_day_at is not null or reminded2h_at is not null)")).ShouldBe(0);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from psych.booking where staff_id = '{p.StaffId}' and status = 'booked' and starts_at < now() + interval '2 hours' and (reminded_day_at is not null or reminded2h_at is not null)")).ShouldBe(0);
     }
 }

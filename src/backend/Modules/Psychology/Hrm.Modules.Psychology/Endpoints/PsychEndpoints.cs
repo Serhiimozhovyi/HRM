@@ -81,6 +81,9 @@ internal static class PsychEndpoints
 
     private static IResult File(ReportFile file) => Results.File(file.Content, file.ContentType, file.Name);
 
+    private static IResult Calendar(string ics) =>
+        Results.File(System.Text.Encoding.UTF8.GetBytes(ics), Hrm.Platform.Calendar.CalendarFile.ContentType, CareCalendar.FileName);
+
     private static void MapSelf(RouteGroupBuilder g)
     {
         const string perm = PsychologyPermissions.BookingSelf;
@@ -109,6 +112,14 @@ internal static class PsychEndpoints
                 return TypedResults.NoContent();
             })
             .WithName("cancelMyPsychBooking").RequirePermission(perm).RequirePsych(self);
+        const string calendar = "Файл календаря (.ics) з нейтральною назвою: лише час, без слів про службу, назви, місця й посилання. Рядок журналу (дія клієнта) " +
+                                "зберігається до відповіді: збій — 503 access_log_unavailable. ";
+        g.MapGet("/bookings/{id:guid}/calendar", async (Guid id, SelfBookingService s, CancellationToken ct) => Calendar(await s.Calendar(id, ct)))
+            .WithName("getMyPsychBookingCalendar")
+            .WithDescription(calendar + "404 — чужий запис; 409 booking_not_active.")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequirePermission(perm).RequirePsych(self);
 
         // Самозапис на групові заходи (TDD «Психологія, зріз 3», PR 3): тогли psych.groups і psych.groups.self-registration.
         var groups = new[] { PsychologyModule.Groups.Key, PsychologyModule.GroupsSelfRegistration.Key };
@@ -136,6 +147,12 @@ internal static class PsychEndpoints
             .WithName("cancelMyPsychGroup")
             .WithDescription("Скасувати власний самозапис, вийти з листа очікування чи відмовитися від запропонованого місця (місце — наступному в черзі). " +
                              "404 — немає участі; 409 group_closed, participation_not_cancellable; 422 added_by_staff (участь додав психолог), too_late_to_change (пізніше psych.groups.cancel-min-hours до початку).")
+            .RequirePermission(perm).RequirePsych(groups);
+        g.MapGet("/groups/{id:guid}/calendar", async (Guid id, SelfGroupService s, CancellationToken ct) => Calendar(await s.Calendar(id, ct)))
+            .WithName("getMyPsychGroupCalendar")
+            .WithDescription(calendar + "404 — немає підтвердженого місця; 409 group_closed.")
+            .Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream")
+            .ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .RequirePermission(perm).RequirePsych(groups);
         g.MapPost("/groups/{id:guid}/accept-offer", (Guid id, SelfGroupService s, CancellationToken ct) => s.AcceptOffer(id, ct))
             .WithName("acceptMyPsychGroupOffer")

@@ -4930,6 +4930,59 @@
         }
       }
     },
+    "/api/v1/psych/my/bookings/{id}/calendar": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Файл календаря (.ics) з нейтральною назвою: лише час, без слів про службу, назви, місця й посилання. Рядок журналу (дія клієнта) зберігається до відповіді: збій — 503 access_log_unavailable. 404 — чужий запис; 409 booking_not_active.",
+        "operationId": "getMyPsychBookingCalendar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/psych/my/groups": {
       "get": {
         "tags": [
@@ -5027,6 +5080,59 @@
         "responses": {
           "204": {
             "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/psych/my/groups/{id}/calendar": {
+      "get": {
+        "tags": [
+          "Psychology"
+        ],
+        "description": "Файл календаря (.ics) з нейтральною назвою: лише час, без слів про службу, назви, місця й посилання. Рядок журналу (дія клієнта) зберігається до відповіді: збій — 503 access_log_unavailable. 404 — немає підтвердженого місця; 409 group_closed.",
+        "operationId": "getMyPsychGroupCalendar",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }

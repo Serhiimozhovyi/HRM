@@ -67,6 +67,10 @@ import { FinalizePsychAssessment$Params } from '../fn/psychology/finalize-psych-
 import { finalizePsychConsultation } from '../fn/psychology/finalize-psych-consultation';
 import { FinalizePsychConsultation$Params } from '../fn/psychology/finalize-psych-consultation';
 import { FreeSlotDto } from '../models/free-slot-dto';
+import { getMyPsychBookingCalendar } from '../fn/psychology/get-my-psych-booking-calendar';
+import { GetMyPsychBookingCalendar$Params } from '../fn/psychology/get-my-psych-booking-calendar';
+import { getMyPsychGroupCalendar } from '../fn/psychology/get-my-psych-group-calendar';
+import { GetMyPsychGroupCalendar$Params } from '../fn/psychology/get-my-psych-group-calendar';
 import { getMyPsychProfile } from '../fn/psychology/get-my-psych-profile';
 import { GetMyPsychProfile$Params } from '../fn/psychology/get-my-psych-profile';
 import { getPsychAssessment } from '../fn/psychology/get-psych-assessment';
@@ -387,6 +391,37 @@ export class PsychologyService extends BaseService {
     );
   }
 
+  /** Path part for operation `getMyPsychBookingCalendar()` */
+  static readonly GetMyPsychBookingCalendarPath = '/api/v1/psych/my/bookings/{id}/calendar';
+
+  /**
+   * Файл календаря (.ics) з нейтральною назвою: лише час, без слів про службу, назви, місця й посилання. Рядок журналу (дія клієнта) зберігається до відповіді: збій — 503 access_log_unavailable. 404 — чужий запис; 409 booking_not_active.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getMyPsychBookingCalendar()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyPsychBookingCalendar$Response(params: GetMyPsychBookingCalendar$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = getMyPsychBookingCalendar(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Файл календаря (.ics) з нейтральною назвою: лише час, без слів про службу, назви, місця й посилання. Рядок журналу (дія клієнта) зберігається до відповіді: збій — 503 access_log_unavailable. 404 — чужий запис; 409 booking_not_active.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getMyPsychBookingCalendar$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyPsychBookingCalendar(params: GetMyPsychBookingCalendar$Params, context?: HttpContext): Observable<string> {
+    const resp = this.getMyPsychBookingCalendar$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
+    );
+  }
+
   /** Path part for operation `listMyPsychGroups()` */
   static readonly ListMyPsychGroupsPath = '/api/v1/psych/my/groups';
 
@@ -477,6 +512,37 @@ export class PsychologyService extends BaseService {
     const resp = this.cancelMyPsychGroup$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<void>): void => r.body)
+    );
+  }
+
+  /** Path part for operation `getMyPsychGroupCalendar()` */
+  static readonly GetMyPsychGroupCalendarPath = '/api/v1/psych/my/groups/{id}/calendar';
+
+  /**
+   * Файл календаря (.ics) з нейтральною назвою: лише час, без слів про службу, назви, місця й посилання. Рядок журналу (дія клієнта) зберігається до відповіді: збій — 503 access_log_unavailable. 404 — немає підтвердженого місця; 409 group_closed.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getMyPsychGroupCalendar()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyPsychGroupCalendar$Response(params: GetMyPsychGroupCalendar$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = getMyPsychGroupCalendar(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Файл календаря (.ics) з нейтральною назвою: лише час, без слів про службу, назви, місця й посилання. Рядок журналу (дія клієнта) зберігається до відповіді: збій — 503 access_log_unavailable. 404 — немає підтвердженого місця; 409 group_closed.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getMyPsychGroupCalendar$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getMyPsychGroupCalendar(params: GetMyPsychGroupCalendar$Params, context?: HttpContext): Observable<string> {
+    const resp = this.getMyPsychGroupCalendar$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
     );
   }
 

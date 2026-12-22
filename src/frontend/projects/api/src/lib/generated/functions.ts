@@ -335,12 +335,16 @@ export type { ReschedulePsychBooking$Params as ReschedulePsychBooking$Params } f
 export { reschedulePsychBooking as reschedulePsychBooking } from './fn/psychology/reschedule-psych-booking';
 export type { CancelMyPsychBooking$Params as CancelMyPsychBooking$Params } from './fn/psychology/cancel-my-psych-booking';
 export { cancelMyPsychBooking as cancelMyPsychBooking } from './fn/psychology/cancel-my-psych-booking';
+export type { GetMyPsychBookingCalendar$Params as GetMyPsychBookingCalendar$Params } from './fn/psychology/get-my-psych-booking-calendar';
+export { getMyPsychBookingCalendar as getMyPsychBookingCalendar } from './fn/psychology/get-my-psych-booking-calendar';
 export type { ListMyPsychGroups$Params as ListMyPsychGroups$Params } from './fn/psychology/list-my-psych-groups';
 export { listMyPsychGroups as listMyPsychGroups } from './fn/psychology/list-my-psych-groups';
 export type { RegisterMyPsychGroup$Params as RegisterMyPsychGroup$Params } from './fn/psychology/register-my-psych-group';
 export { registerMyPsychGroup as registerMyPsychGroup } from './fn/psychology/register-my-psych-group';
 export type { CancelMyPsychGroup$Params as CancelMyPsychGroup$Params } from './fn/psychology/cancel-my-psych-group';
 export { cancelMyPsychGroup as cancelMyPsychGroup } from './fn/psychology/cancel-my-psych-group';
+export type { GetMyPsychGroupCalendar$Params as GetMyPsychGroupCalendar$Params } from './fn/psychology/get-my-psych-group-calendar';
+export { getMyPsychGroupCalendar as getMyPsychGroupCalendar } from './fn/psychology/get-my-psych-group-calendar';
 export type { AcceptMyPsychGroupOffer$Params as AcceptMyPsychGroupOffer$Params } from './fn/psychology/accept-my-psych-group-offer';
 export { acceptMyPsychGroupOffer as acceptMyPsychGroupOffer } from './fn/psychology/accept-my-psych-group-offer';
 export type { ListMyPsychGroupFeedback$Params as ListMyPsychGroupFeedback$Params } from './fn/psychology/list-my-psych-group-feedback';
