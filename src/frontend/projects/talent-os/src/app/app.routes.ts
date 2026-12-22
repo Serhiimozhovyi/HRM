@@ -83,6 +83,12 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/hr-requests/hr-requests.routes').then((m) => m.HR_REQUEST_ROUTES),
       },
       {
+        // Задачі ІТ після переведення: окремий дозвіл, журналу подій ІТ не бачить.
+        path: 'hr-events/access',
+        canActivate: [permissionGuard(PERMISSIONS.accessAssignmentWrite)],
+        loadComponent: () => import('./modules/hr-events/access-changes').then((m) => m.AccessChanges),
+      },
+      {
         path: 'hr-events',
         canActivate: [permissionGuard(PERMISSIONS.hrEventRead)],
         loadChildren: () => import('./modules/hr-events/hr-events.routes').then((m) => m.HR_EVENT_ROUTES),

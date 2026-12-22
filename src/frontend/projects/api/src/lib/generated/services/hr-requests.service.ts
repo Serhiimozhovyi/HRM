@@ -42,6 +42,8 @@ import { listHrRequests } from '../fn/hr-requests/list-hr-requests';
 import { ListHrRequests$Params } from '../fn/hr-requests/list-hr-requests';
 import { listHrRequestTypes } from '../fn/hr-requests/list-hr-request-types';
 import { ListHrRequestTypes$Params } from '../fn/hr-requests/list-hr-request-types';
+import { reviewHrRequestPay } from '../fn/hr-requests/review-hr-request-pay';
+import { ReviewHrRequestPay$Params } from '../fn/hr-requests/review-hr-request-pay';
 import { submitHrRequest } from '../fn/hr-requests/submit-hr-request';
 import { SubmitHrRequest$Params } from '../fn/hr-requests/submit-hr-request';
 import { updateHrRequest } from '../fn/hr-requests/update-hr-request';
@@ -351,6 +353,37 @@ export class HrRequestsService extends BaseService {
    */
   decideHrRequest(params: DecideHrRequest$Params, context?: HttpContext): Observable<HrRequestCardDto> {
     const resp = this.decideHrRequest$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<HrRequestCardDto>): HrRequestCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `reviewHrRequestPay()` */
+  static readonly ReviewHrRequestPayPath = '/api/v1/hr-requests/{id}/pay-review';
+
+  /**
+   * Крок C&B у переведенні з новим окладом: підтвердити оклад або не погодитися (коментар обов'язковий). Без підтвердження рішення «погодити» дає 409 pay_review_required чи pay_review_declined; погодити має інша людина (409 pay_review_same_person). 404 — тогл hr-requests.pay-review вимкнено.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `reviewHrRequestPay()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  reviewHrRequestPay$Response(params: ReviewHrRequestPay$Params, context?: HttpContext): Observable<StrictHttpResponse<HrRequestCardDto>> {
+    const obs = reviewHrRequestPay(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Крок C&B у переведенні з новим окладом: підтвердити оклад або не погодитися (коментар обов'язковий). Без підтвердження рішення «погодити» дає 409 pay_review_required чи pay_review_declined; погодити має інша людина (409 pay_review_same_person). 404 — тогл hr-requests.pay-review вимкнено.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `reviewHrRequestPay$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  reviewHrRequestPay(params: ReviewHrRequestPay$Params, context?: HttpContext): Observable<HrRequestCardDto> {
+    const resp = this.reviewHrRequestPay$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<HrRequestCardDto>): HrRequestCardDto => r.body)
     );

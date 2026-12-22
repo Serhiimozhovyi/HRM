@@ -68,6 +68,14 @@ internal static class HrRequestEndpoints
                 d.Send(new DecideRequestCommand(id, body.Approve, body.Comment), ct))
             .WithName("decideHrRequest").RequirePermission(HrAdminPermissionCodes.RequestRead);
 
+        g.MapPost("/{id:guid}/pay-review", (Guid id, HrRequestPayReviewBody body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new ReviewRequestPayCommand(id, body.Confirm, body.Comment), ct))
+            .WithName("reviewHrRequestPay")
+            .WithDescription("Крок C&B у переведенні з новим окладом: підтвердити оклад або не погодитися (коментар обов'язковий). Без підтвердження рішення " +
+                             "«погодити» дає 409 pay_review_required чи pay_review_declined; погодити має інша людина (409 pay_review_same_person). " +
+                             "404 — тогл hr-requests.pay-review вимкнено.")
+            .RequirePermission(HrControlPermissionCodes.DataCheckPay);
+
         g.MapPost("/{id:guid}/done", (Guid id, HrRequestDoneBody body, IDispatcher d, CancellationToken ct) =>
                 d.Send(new DoneRequestCommand(id, body.Note, body.FileIds), ct))
             .WithName("completeHrRequest")

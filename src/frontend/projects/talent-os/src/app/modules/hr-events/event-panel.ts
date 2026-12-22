@@ -128,6 +128,11 @@ export type PanelTab = 'steps' | 'reconcile' | 'exchanges';
               }
             </ol>
 
+            @if (c.accessChange; as a) {
+              <p class="small" data-test="access-change">{{ 'hrEvents.access.' + a.status | transloco: { date: ((a.status === 'done' ? a.doneAt : a.dueOn) | kyivDate), name: a.doneByName ?? '' } }}
+                @if (a.overdue) { <ui-status-badge tone="bad">{{ 'hrEvents.overdue' | transloco }}</ui-status-badge> }</p>
+            }
+
             @if (!canHandle()) {
               <div class="notice" data-test="readonly">{{ 'hrEvents.panel.readonly' | transloco }}</div>
             } @else {

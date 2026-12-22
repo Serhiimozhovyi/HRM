@@ -8019,6 +8019,48 @@
         }
       }
     },
+    "/api/v1/hr-requests/{id}/pay-review": {
+      "post": {
+        "tags": [
+          "HrRequests"
+        ],
+        "description": "Крок C&B у переведенні з новим окладом: підтвердити оклад або не погодитися (коментар обов'язковий). Без підтвердження рішення «погодити» дає 409 pay_review_required чи pay_review_declined; погодити має інша людина (409 pay_review_same_person). 404 — тогл hr-requests.pay-review вимкнено.",
+        "operationId": "reviewHrRequestPay",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HrRequestPayReviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HrRequestCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/hr-requests/{id}/done": {
       "post": {
         "tags": [
@@ -9279,6 +9321,97 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MilitaryImportPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-changes": {
+      "get": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Задачі ІТ «змінити доступи» після зареєстрованого наказу про переведення. status: open (за замовчуванням, від найближчого строку) або done. Область — підрозділ, з якого чи в який переводять.",
+        "operationId": "listAccessChanges",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessChangePage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access-changes/{id}/done": {
+      "post": {
+        "tags": [
+          "HrEvents"
+        ],
+        "description": "Позначити, що доступи змінено. 404 access_change_not_found; 409 access_change_closed, version_conflict; 422 validation (без version).",
+        "operationId": "completeAccessChange",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HrEventVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessChangeItemDto"
                 }
               }
             }
@@ -23072,6 +23205,124 @@
           }
         }
       },
+      "AccessChangeItemDto": {
+        "required": [
+          "id",
+          "number",
+          "personName",
+          "departmentName",
+          "targetDepartmentName",
+          "targetPositionName",
+          "effectiveDate",
+          "temporaryUntil",
+          "status",
+          "dueOn",
+          "overdue",
+          "doneAt",
+          "doneByName",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string"
+          },
+          "personName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "departmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetDepartmentName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "targetPositionName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "temporaryUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "dueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "doneAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "doneByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
+          }
+        }
+      },
+      "AccessChangePage": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessChangeItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "AccessLogDto": {
         "required": [
           "id",
@@ -33582,6 +33833,44 @@
           }
         }
       },
+      "HrEventAccessChangeDto": {
+        "required": [
+          "status",
+          "dueOn",
+          "overdue",
+          "doneAt",
+          "doneByName"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "dueOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "doneAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "doneByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "HrEventActionsDto": {
         "required": [
           "canClaim",
@@ -33786,7 +34075,8 @@
           "sourceStatus",
           "sourceSyncedAt",
           "sourceAttachedAt",
-          "request"
+          "request",
+          "accessChange"
         ],
         "type": "object",
         "properties": {
@@ -33897,6 +34187,16 @@
               },
               {
                 "$ref": "#/components/schemas/HrEventSourceRequestDto"
+              }
+            ]
+          },
+          "accessChange": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HrEventAccessChangeDto"
               }
             ]
           }
@@ -35314,7 +35614,8 @@
           "history",
           "comments",
           "actions",
-          "hrEvent"
+          "hrEvent",
+          "payReview"
         ],
         "type": "object",
         "properties": {
@@ -35547,6 +35848,16 @@
               },
               {
                 "$ref": "#/components/schemas/HrRequestHrEventDto"
+              }
+            ]
+          },
+          "payReview": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/HrRequestPayReviewDto"
               }
             ]
           }
@@ -35962,6 +36273,61 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "HrRequestPayReviewBody": {
+        "required": [
+          "confirm",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "type": "boolean"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "HrRequestPayReviewDto": {
+        "required": [
+          "state",
+          "byName",
+          "at",
+          "comment",
+          "canReview"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "byName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canReview": {
+            "type": "boolean"
           }
         }
       },

@@ -171,13 +171,14 @@ public class HrRequestSalaryTests(HrmFixture fixture) : HrRequestHarness(fixture
         var plain = await DeciderWithoutPay(w);
         var pay = await DeciderWithPay(w, w.Dept.Id);
         var id = IdOf(await Sent(w.Manager, "transfer", TransferForm(w), e.Employment.Id));
+        var before = await SalaryViews(id); // перегляд C&B на його кроці теж у журналі
         (await Card(w.Manager, id))["form"]!["newSalary"]!.GetValue<decimal>().ShouldBe(42000.5m);
         var hidden = await Card(plain, id);
         HasSalary(hidden).ShouldBeFalse();
         hidden["form"]!["targetDepartmentId"]!.GetValue<Guid>().ShouldBe(w.Other.Id);
-        (await SalaryViews(id)).ShouldBe(0);
+        (await SalaryViews(id)).ShouldBe(before);
         (await Card(pay, id))["form"]!["newSalary"]!.GetValue<decimal>().ShouldBe(42000.5m);
-        (await SalaryViews(id)).ShouldBe(1);
+        (await SalaryViews(id)).ShouldBe(before + 1);
     }
 
     [Fact]

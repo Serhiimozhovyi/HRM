@@ -499,6 +499,8 @@ export type { ClaimHrRequest$Params as ClaimHrRequest$Params } from './fn/hr-req
 export { claimHrRequest as claimHrRequest } from './fn/hr-requests/claim-hr-request';
 export type { DecideHrRequest$Params as DecideHrRequest$Params } from './fn/hr-requests/decide-hr-request';
 export { decideHrRequest as decideHrRequest } from './fn/hr-requests/decide-hr-request';
+export type { ReviewHrRequestPay$Params as ReviewHrRequestPay$Params } from './fn/hr-requests/review-hr-request-pay';
+export { reviewHrRequestPay as reviewHrRequestPay } from './fn/hr-requests/review-hr-request-pay';
 export type { CompleteHrRequest$Params as CompleteHrRequest$Params } from './fn/hr-requests/complete-hr-request';
 export { completeHrRequest as completeHrRequest } from './fn/hr-requests/complete-hr-request';
 export type { CancelHrRequest$Params as CancelHrRequest$Params } from './fn/hr-requests/cancel-hr-request';
@@ -555,6 +557,10 @@ export type { ImportMilitary$Params as ImportMilitary$Params } from './fn/milita
 export { importMilitary as importMilitary } from './fn/military/import-military';
 export type { ListMilitaryImports$Params as ListMilitaryImports$Params } from './fn/military/list-military-imports';
 export { listMilitaryImports as listMilitaryImports } from './fn/military/list-military-imports';
+export type { ListAccessChanges$Params as ListAccessChanges$Params } from './fn/hr-events/list-access-changes';
+export { listAccessChanges as listAccessChanges } from './fn/hr-events/list-access-changes';
+export type { CompleteAccessChange$Params as CompleteAccessChange$Params } from './fn/hr-events/complete-access-change';
+export { completeAccessChange as completeAccessChange } from './fn/hr-events/complete-access-change';
 export type { GetHrEventsSummary$Params as GetHrEventsSummary$Params } from './fn/hr-events/get-hr-events-summary';
 export { getHrEventsSummary as getHrEventsSummary } from './fn/hr-events/get-hr-events-summary';
 export type { ListHrEvents$Params as ListHrEvents$Params } from './fn/hr-events/list-hr-events';

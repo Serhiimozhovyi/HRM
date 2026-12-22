@@ -21,6 +21,10 @@ export function showProblem(toast: UiToastService, i18n: TranslocoService, e: un
   toast.error(body?.title || i18n.translate(key), body?.detail);
 }
 
+/** Відмова через перевірку окладу C&B (409 `pay_review_…`): стан запиту не застарів, тож показуємо пояснення сервера, а не «запит змінився». */
+export const isPayReviewProblem = (e: unknown): boolean =>
+  e instanceof HttpErrorResponse && String((e.error as { code?: string } | null)?.code ?? '').startsWith('pay_review_');
+
 export const REQUEST_STATUSES = ['draft', 'submitted', 'in_approval', 'approved', 'rejected', 'done', 'cancelled'] as const;
 export const REQUEST_STATUS_TONE: Record<string, UiBadgeTone> = {
   draft: 'neutral', submitted: 'accent', in_approval: 'warn', approved: 'ok', rejected: 'bad', done: 'ok', cancelled: 'neutral',

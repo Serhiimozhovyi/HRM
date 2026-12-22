@@ -84,7 +84,8 @@ public sealed record DecideRequestCommand(Guid Id, bool Approve, string? Comment
 /// (<see cref="RequestWorkflow.Apply"/>). Збій між двома збереженнями довершує подія <c>processes.completed</c> чи джоба.
 /// </summary>
 internal sealed class DecideRequestHandler(
-    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestWorkflow workflow, IProcessEngine engine, IManualApprovals manual, TimeProvider time)
+    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestWorkflow workflow, IProcessEngine engine, IManualApprovals manual,
+    RequestAvailability availability, TimeProvider time)
     : ICommandHandler<DecideRequestCommand, HrRequestCardDto>
 {
     public async Task<HrRequestCardDto> Handle(DecideRequestCommand command, CancellationToken ct)
@@ -102,6 +103,8 @@ internal sealed class DecideRequestHandler(
         var run = await DecisionRules.Run(engine, r, ct);
         if (run is null || run.Engine != ProcessEngines.Manual)
             throw new AppException("external_process", "Запит погоджується в AI BPMS: рішення приймається там.", 409);
+        // Крок C&B (БВ-2): переведення з новим окладом погоджують після його перевірки; відхилити можна без неї.
+        if (command.Approve && r.PayReview is not null && await availability.PayReviewOn(ct) && r.ApprovalProblem(s.Me) is { } problem) throw problem;
         // Погоджене звільнення одразу стає справою в Onboarding: без процесу звільнення погодження не приймаємо (запуск лишається відкритим).
         var type = s.Types[r.TypeCode];
         if (await workflow.ApprovalBlocked(type, command.Approve ? ProcessOutcomes.Approved : ProcessOutcomes.Rejected, ct)) throw RequestWorkflow.OffboardingUnavailable();
@@ -117,6 +120,36 @@ internal sealed class DecideRequestHandler(
             db.Touch(r);
             if (!await DecisionRules.TrySave(db, ct)) (r, s) = await access.Load(command.Id, ct);
         }
+        return await views.Card(r, s, ct);
+    }
+}
+
+// ---- Перевірка окладу C&B ----
+
+public sealed record ReviewRequestPayCommand(Guid Id, bool Confirm, string? Comment) : ICommand<HrRequestCardDto>;
+
+/// <summary>
+/// Крок C&amp;B (БВ-2): підтвердити новий оклад переведення чи не погодитися з ним (коментар обов'язковий, шифр, ініціатор його не бачить).
+/// Самого рішення по запиту не змінює: його потім приймає інша людина.
+/// </summary>
+internal sealed class ReviewRequestPayHandler(
+    HrAdminDbContext db, RequestAccess access, RequestViews views, RequestCrypto crypto, RequestAvailability availability, TimeProvider time)
+    : ICommandHandler<ReviewRequestPayCommand, HrRequestCardDto>
+{
+    public async Task<HrRequestCardDto> Handle(ReviewRequestPayCommand command, CancellationToken ct)
+    {
+        if (!await availability.PayReviewOn(ct)) throw RequestAccess.NotFound();
+        var (r, s) = await access.Load(command.Id, ct);
+        if (s.IsInitiator(r)) throw new AppException("self_approval", "Власний запит перевіряти не можна: це має зробити інша людина.", 409);
+        if (!s.IsHr(r) || !s.PayReview.Allows(r.DepartmentId)) throw new ForbiddenException();
+        var comment = command.Comment?.Trim();
+        if (comment is { Length: > 2000 }) throw new AppException("comment_too_long", "Коментар не довший за 2000 символів.", 400);
+        if (!command.Confirm && string.IsNullOrEmpty(comment)) throw new AppException("comment_required", "Поясніть, чому оклад не погоджено.");
+        var now = time.GetUtcNow();
+        r.ReviewPay(command.Confirm, s.Me, now, crypto.Protect(r.Id, "pay_review_comment", comment));
+        db.Events.Add(new HrRequestEvent(r.Id, command.Confirm ? RequestEventKinds.PayConfirmed : RequestEventKinds.PayDeclined, r.Status, r.Status, s.Me, now));
+        db.Touch(r);
+        await RequestRules.Concurrent(db, () => db.SaveChangesAsync(ct));
         return await views.Card(r, s, ct);
     }
 }

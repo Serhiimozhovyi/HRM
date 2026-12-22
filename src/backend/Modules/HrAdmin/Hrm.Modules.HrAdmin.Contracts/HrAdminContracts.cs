@@ -44,6 +44,9 @@ public static class HrAdminFeatureKeys
     public const string Module = "hr-requests";
     public const string Pay = "hr-requests.pay";
     public const string Dismissal = "hr-requests.dismissal";
+
+    /// <summary>Переведення з новим окладом погоджують лише після перевірки окладу C&amp;B (БВ-2).</summary>
+    public const string PayReview = "hr-requests.pay-review";
 }
 
 public static class HrAdminPermissionCodes

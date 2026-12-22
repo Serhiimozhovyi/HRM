@@ -73,7 +73,8 @@ internal sealed class RequestCrypto(IFieldProtector protector)
 /// <summary>Області користувача за дозволами запитів (рахуються один раз на запит API).</summary>
 internal sealed record RequestScopes(
     Guid Me, Guid? Employee, IReadOnlyDictionary<string, RequestType> Types,
-    DepartmentScope Create, DepartmentScope Read, DepartmentScope Handle, DepartmentScope Decide, DepartmentScope DecidePay, DepartmentScope DecideDevelopment)
+    DepartmentScope Create, DepartmentScope Read, DepartmentScope Handle, DepartmentScope Decide, DepartmentScope DecidePay, DepartmentScope DecideDevelopment,
+    DepartmentScope PayReview)
 {
     public DepartmentScope DecideScope(string permission) => permission switch
     {
@@ -122,7 +123,9 @@ internal sealed class RequestAccess(HrAdminDbContext db, IDataScope scope, ICurr
         async Task<DepartmentScope> Of(string permission) => user.Has(permission) ? await scope.DepartmentIds(permission, ct) : DepartmentScope.None;
         return new RequestScopes(me, user.EmployeeId, types,
             await Of(HrAdminPermissionCodes.RequestCreate), await Of(HrAdminPermissionCodes.RequestRead), await Of(HrAdminPermissionCodes.RequestHandle),
-            await Of(HrAdminPermissionCodes.RequestDecide), await Of(HrAdminPermissionCodes.RequestDecidePay), await Of(HrAdminPermissionCodes.RequestDecideDevelopment));
+            await Of(HrAdminPermissionCodes.RequestDecide), await Of(HrAdminPermissionCodes.RequestDecidePay), await Of(HrAdminPermissionCodes.RequestDecideDevelopment),
+            // Крок C&B: дозволу лише на нього немає, тож беремо найвужчий наявний дозвіл C&B щодо окладів (Q-363).
+            await Of(HrControlPermissionCodes.DataCheckPay));
     }
 
     /// <summary>Показ обмеженого запиту (номер, статус, картка) не ініціатору пишеться в <c>audit.access_log</c> (SDR-0001).</summary>
@@ -188,6 +191,7 @@ internal sealed class RequestAccess(HrAdminDbContext db, IDataScope scope, ICurr
 public sealed record HrRequestCreateBody(string? Type, Guid? SubjectEmploymentId, Guid? DepartmentId, JsonElement Form);
 public sealed record HrRequestUpdateBody(uint Version, Guid? SubjectEmploymentId, Guid? DepartmentId, JsonElement Form);
 public sealed record HrRequestDecisionBody(bool Approve, string? Comment);
+public sealed record HrRequestPayReviewBody(bool Confirm, string? Comment);
 public sealed record HrRequestDoneBody(string? Note, IReadOnlyList<Guid>? FileIds);
 public sealed record HrRequestCancelBody(string? Reason);
 public sealed record HrRequestCommentBody(string? Kind, string? Body, bool Internal);
@@ -215,6 +219,9 @@ public sealed record HrRequestCommentDto(Guid Id, Guid AuthorUserId, string? Aut
 public sealed record HrRequestProcessDto(
     Guid? RunId, string? Engine, string? Status, Guid? AssigneeUserId, string? AssigneeName, DateTimeOffset? ClaimedAt, bool EngineChanged);
 
+/// <summary>Крок C&amp;B щодо нового окладу: <c>pending</c>, <c>confirmed</c>, <c>declined</c>. Коментар бачить лише HR (ініціатору — null).</summary>
+public sealed record HrRequestPayReviewDto(string State, string? ByName, DateTimeOffset? At, string? Comment, bool CanReview);
+
 public sealed record HrRequestActionsDto(
     bool CanEdit, bool CanSubmit, bool CanDelete, bool CanCancel, bool CanClaim, bool CanDecide, bool CanDone, bool CanComment, bool CanCommentInternal,
     bool CanCopy, bool CanAttach);
@@ -226,7 +233,7 @@ public sealed record HrRequestCardDto(
     Guid? DecidedByUserId, string? DecidedByName, DateTimeOffset? DecidedAt, string? DecisionComment, DateTimeOffset? DoneAt, string? DoneNote,
     DateTimeOffset? CancelledAt, string? CancelReason, Guid? HandlerUserId, string? HandlerName, Guid? CopiedFromId, bool Purged, uint Version,
     HrRequestProcessDto Process, IReadOnlyList<HrRequestFileDto> Files, IReadOnlyList<HrRequestEventDto> History, IReadOnlyList<HrRequestCommentDto> Comments,
-    HrRequestActionsDto Actions, HrRequestHrEventDto? HrEvent);
+    HrRequestActionsDto Actions, HrRequestHrEventDto? HrEvent, HrRequestPayReviewDto? PayReview);
 
 /// <summary>
 /// Кадрова подія, у яку передано погоджений запит: номер, статус і активний крок з назвою (<c>HrEventCatalog.StepName</c>). Без кроків, строків,
