@@ -124,7 +124,8 @@ export class UiDateInput implements ControlValueAccessor, Validator {
   constructor() {
     effect(() => {
       const v = this.value();
-      if (v !== undefined) untracked(() => this.sync(v));
+      // Поки людина набирає, батьківське значення (наприклад типова дата замість '') не затирає недописане; див. blurred().
+      if (v !== undefined) untracked(() => { if (!this.bad() || document.activeElement !== this.field().nativeElement) this.sync(v); });
     });
   }
 
@@ -151,6 +152,7 @@ export class UiDateInput implements ControlValueAccessor, Validator {
 
   protected blurred(): void {
     this.left.set(true);
+    if (this.bad() && this.value()) this.sync(this.value()!); // екран лишив свою дату — показуємо її, а не недописане
     if (this.iso()) this.text.set(formatDate(this.iso()));
     // Сигнал міг не змінитися (`1.2.2026` уже показано як є), тож синхронізуємо поле напряму.
     this.field().nativeElement.value = this.text();
@@ -212,11 +214,9 @@ export class UiDateInput implements ControlValueAccessor, Validator {
     return min && d < min ? min : max && d > max ? max : d;
   }
 
-  /** Значення ззовні: власне щойно введене не переписує текст, який людина ще набирає. */
   private sync(v: string | null): void {
     const iso = v ? parseDate(v.slice(0, 10)) ?? '' : '';
     if (iso && iso === this.iso()) return;
-    if (!iso && !this.iso() && this.bad() && document.activeElement === this.field().nativeElement) return;
     this.iso.set(iso);
     this.text.set(formatDate(iso));
     this.left.set(false);

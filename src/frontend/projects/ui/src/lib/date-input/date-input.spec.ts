@@ -79,6 +79,28 @@ describe('UiDateInput', () => {
     f.nativeElement.remove();
   });
 
+  it('типова дата батька замість порожньої не заважає набирати, а після виходу з поля показується вона', async () => {
+    @Component({ imports: [UiDateInput], template: `<ui-date-input [value]="v()" (valueChange)="v.set($event || '2026-12-22')" />` })
+    class DefaultHost { readonly v = signal('2026-12-01'); }
+    const f = TestBed.createComponent(DefaultHost);
+    document.body.appendChild(f.nativeElement);
+    await f.whenStable();
+    const el = field(f.nativeElement);
+    el.focus();
+    type(el, '0');
+    await f.whenStable();
+    expect(el.value).toBe('0');
+    type(el, '05.12.2026');
+    await f.whenStable();
+    expect(f.componentInstance.v()).toBe('2026-12-05');
+    type(el, '05.12', 'deleteContentBackward');
+    await f.whenStable();
+    el.blur();
+    await f.whenStable();
+    expect(el.value).toBe('22.12.2026');
+    f.nativeElement.remove();
+  });
+
   it('календар: клавіатура, межа min, вибір повертає фокус у поле, Esc закриває', async () => {
     const f = TestBed.createComponent(ValueHost);
     f.componentInstance.min = '2026-12-10';
