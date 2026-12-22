@@ -114,6 +114,8 @@ internal sealed class EmployeeDirectory(OrgDbContext db, TimeProvider time) : IE
                 .Select(p => new OrgExtRef(p.ExtRef, p.Id)).ToListAsync(ct),
             OrgRefKinds.Enterprise => await db.Enterprises.AsNoTracking().Where(e => e.Source == source && refs.Contains(e.ExtRef))
                 .Select(e => new OrgExtRef(e.ExtRef, e.Id)).ToListAsync(ct),
+            OrgRefKinds.Department => await db.Departments.AsNoTracking().Where(d => d.Source == source && refs.Contains(d.ExtRef))
+                .Select(d => new OrgExtRef(d.ExtRef, d.Id)).ToListAsync(ct),
             _ => []
         };
     }
@@ -124,6 +126,8 @@ internal sealed class EmployeeDirectory(OrgDbContext db, TimeProvider time) : IE
             .Select(p => new OrgExtRef(p.ExtRef, p.Id)).ToListAsync(ct),
         OrgRefKinds.Enterprise => await db.Enterprises.AsNoTracking().Where(e => e.Source == source).OrderBy(e => e.ExtRef)
             .Select(e => new OrgExtRef(e.ExtRef, e.Id)).ToListAsync(ct),
+        OrgRefKinds.Department => await db.Departments.AsNoTracking().Where(d => d.Source == source).OrderBy(d => d.ExtRef)
+            .Select(d => new OrgExtRef(d.ExtRef, d.Id)).ToListAsync(ct),
         _ => []
     };
 

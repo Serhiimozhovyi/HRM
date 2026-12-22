@@ -43,7 +43,7 @@ public static class ReportsPermissionCodes
     /// <summary>«Узято до відома» для алертів, які користувач бачить за <see cref="AlertRead"/>.</summary>
     public const string AlertHandle = "reports.alert.handle";
 
-    /// <summary>Алерт <c>below-salary-range</c>: перегляд і «узято до відома» в області підрозділу (лише кількість, без сум і осіб).</summary>
+    /// <summary>Алерти оплати <c>below-salary-range</c> і <c>payroll-over-budget</c>: перегляд і «узято до відома» (лише кількість чи відсоток, без сум і осіб).</summary>
     public const string AlertPay = "reports.alert.pay";
 }
 
@@ -62,16 +62,22 @@ public static class HrMetricAlertCodes
     /// <summary>У підрозділі є оклади нижче мінімуму діапазону (кількість, без сум).</summary>
     public const string BelowSalaryRange = "below-salary-range";
 
-    public static readonly IReadOnlyList<string> All = [StaffingCritical, EarlyTurnover, TurnoverAboveAverage, BelowSalaryRange];
+    /// <summary>Нарахування підрозділу за останній місяць з даними ФОП вищі за бюджет (відсоток, без сум).</summary>
+    public const string PayrollOverBudget = "payroll-over-budget";
+
+    public static readonly IReadOnlyList<string> All = [StaffingCritical, EarlyTurnover, TurnoverAboveAverage, BelowSalaryRange, PayrollOverBudget];
+
+    /// <summary>Алерт про оплату: дозвіл <see cref="ReportsPermissionCodes.AlertPay"/> разом із дозволом Compensation на самі дані.</summary>
+    public static bool IsPay(string code) => code is BelowSalaryRange or PayrollOverBudget;
 
     /// <summary>Алерт рівня підприємства (адресати — область «все» чи «підприємство»), інакше — рівня підрозділу.</summary>
     public static bool IsEnterpriseLevel(string code) => code is StaffingCritical or EarlyTurnover;
 
     /// <summary>Дозвіл перегляду алерту.</summary>
-    public static string ReadPermission(string code) => code == BelowSalaryRange ? ReportsPermissionCodes.AlertPay : ReportsPermissionCodes.AlertRead;
+    public static string ReadPermission(string code) => IsPay(code) ? ReportsPermissionCodes.AlertPay : ReportsPermissionCodes.AlertRead;
 
     /// <summary>Дозвіл «узято до відома».</summary>
-    public static string HandlePermission(string code) => code == BelowSalaryRange ? ReportsPermissionCodes.AlertPay : ReportsPermissionCodes.AlertHandle;
+    public static string HandlePermission(string code) => IsPay(code) ? ReportsPermissionCodes.AlertPay : ReportsPermissionCodes.AlertHandle;
 }
 
 /// <summary>Алерт відкрито вперше (умова з'явилась). Лише id і коди: тексти й адресатів дає <see cref="IMetricAlertDirectory"/>.</summary>
@@ -96,6 +102,9 @@ public sealed record HrMetricAlertNotice(
     /// поіменні оклади підрозділу (<c>comp.salary.read</c>).
     /// </summary>
     public IReadOnlyList<string> AlsoRequired { get; init; } = [];
+
+    /// <summary>Додаткові дозволи з областю «все» чи «підприємство» цього підприємства: алерт ФОП отримує лише той, хто бачить контроль ФОП (<c>comp.payroll.read</c>).</summary>
+    public IReadOnlyList<string> AlsoRequiredForEnterprise { get; init; } = [];
 }
 
 /// <summary>Довідник алертів для Notifications. Прав не перевіряє (викликач — обробник події).</summary>

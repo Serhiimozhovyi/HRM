@@ -56,11 +56,11 @@ public class ModuleGraphRules
         ["HrAdmin"] = ["Org", "Access", "Files", "Processes", "Audit"],
         // Reports (ADR-0022, TDD hr-metrics-payroll): факти лише через Contracts — IMetricFacts/IAbsenceFacts (Org), IExitFacts (Onboarding),
         // IVacancyFacts (Recruiting), IMilitaryAggregates (HR Admin), журнал доступу (Audit); Access — адресати алертів (PR 2).
-        // → Compensation (PR 2): лише ICompensationSignals (лічильники окладів нижче діапазону, без сум) — Compensation_is_seen_by_reports_only_through_signals.
+        // → Compensation (PR 2): лише ICompensationSignals (лічильники окладів нижче діапазону й відсоток перевищення ФОП, без сум) — Compensation_is_seen_by_reports_only_through_signals.
         ["Reports"] = ["Org", "Access", "Audit", "Onboarding", "Recruiting", "HrAdmin", "Compensation"],
-        // Compensation (ADR-0021) → Org (ISalaryFacts — лише тут, довідники, ПІБ для списку «нижче діапазону»), Audit (журнал доступу). Без AiTasks:
-        // оклади не йдуть агентам. Сповіщень немає; на нього посилається лише Reports (сигнали).
-        ["Compensation"] = ["Org", "Audit"]
+        // Compensation (ADR-0021) → Org (ISalaryFacts — лише тут, довідники, ПІБ для списку «нижче діапазону»), Audit (журнал доступу), AiTasks (аналіз місячного
+        // звіту ФОП: лише агреговані суми груп від порогу; оклади агентам не йдуть). Сповіщень немає; на нього посилається лише Reports (сигнали).
+        ["Compensation"] = ["Org", "Audit", "AiTasks"]
     };
 
     private static Dictionary<string, HashSet<string>> Actual() =>

@@ -5,6 +5,8 @@
     <!-- ADR-0021: оклади (ISalaryFacts — лише Compensation), довідники й ПІБ для списку «нижче діапазону» (Org), журнал доступу (Audit). -->
     <ProjectReference Include="../../Org/Hrm.Modules.Org.Contracts/Hrm.Modules.Org.Contracts.csproj" />
     <ProjectReference Include="../../Audit/Hrm.Modules.Audit.Contracts/Hrm.Modules.Audit.Contracts.csproj" />
+    <!-- AI-аналіз місячного звіту ФОП: лише агреговані суми груп від порогу, без окладів і ПІБ. -->
+    <ProjectReference Include="../../AiTasks/Hrm.Modules.AiTasks.Contracts/Hrm.Modules.AiTasks.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="ClosedXML" />

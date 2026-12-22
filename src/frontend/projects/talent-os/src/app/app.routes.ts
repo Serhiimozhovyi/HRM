@@ -148,6 +148,11 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/veterans/veterans.routes').then((m) => m.VETERANS_ROUTES),
       },
       {
+        path: 'payroll',
+        canActivate: [permissionGuard(PERMISSIONS.payrollRead)],
+        loadChildren: () => import('./modules/payroll/payroll.routes').then((m) => m.PAYROLL_ROUTES),
+      },
+      {
         path: 'reports/hr-metrics/alerts',
         canActivate: [anyPermissionGuard(PERMISSIONS.hrMetricAlertRead, PERMISSIONS.hrMetricAlertPay, PERMISSIONS.salaryRead)],
         loadChildren: () => import('./modules/reports/hr-alerts.routes').then((m) => m.HR_ALERTS_ROUTES),

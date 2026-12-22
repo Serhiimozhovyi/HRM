@@ -18,7 +18,7 @@ internal static class AlertsGate
 
 /// <summary>
 /// Оцінка правил алертів над поточним місяцем знімка (TDD «Алерти»). Агрегати рахує SQL знімка (<see cref="MetricSql"/>, без імен і сум), оклади — лише
-/// лічильники <see cref="ICompensationSignals"/>. Кожне правило — окремо (у власній точці збереження транзакції): збій одного не закриває його алертів.
+/// лічильники й відсотки <see cref="ICompensationSignals"/>. Кожне правило — окремо (у власній точці збереження транзакції): збій одного не закриває його алертів.
 /// Оцінка правил і зміни алертів — однією транзакцією під <c>pg_advisory_xact_lock</c>: паралельні оцінки (нічна джоба й подія знімка) не відкривають
 /// дублів і не закривають алертів за застарілими результатами. Конфлікт версії з паралельним «узято до відома» — одна повторна спроба з нуля.
 /// </summary>
@@ -65,7 +65,8 @@ internal sealed class AlertEvaluator(
             await Rule(tx, HrMetricAlertCodes.StaffingCritical, alerts, () => StaffingCritical(current, alerts, ct), ct),
             await Rule(tx, HrMetricAlertCodes.EarlyTurnover, alerts, () => EarlyTurnover(current, today, config.EarlyLeaveDays, alerts, ct), ct),
             await Rule(tx, HrMetricAlertCodes.TurnoverAboveAverage, alerts, () => TurnoverAboveAverage(current, today, states, alerts, ct), ct),
-            await Rule(tx, HrMetricAlertCodes.BelowSalaryRange, alerts, () => BelowSalaryRange(current, ct), ct)
+            await Rule(tx, HrMetricAlertCodes.BelowSalaryRange, alerts, () => BelowSalaryRange(current, ct), ct),
+            await Rule(tx, HrMetricAlertCodes.PayrollOverBudget, alerts, () => PayrollOverBudget(alerts, ct), ct)
         };
 
         var active = await db.Alerts.Where(a => a.Status != AlertStatuses.Closed).ToListAsync(ct);
@@ -175,6 +176,14 @@ internal sealed class AlertEvaluator(
         var facts = cells.Select(c => departments.TryGetValue(c.DepartmentId.ToString(), out var r)
             ? new DepartmentTurnoverFact(c.DepartmentId, c.EnterpriseId, r.Avg, r.Rate) : null).OfType<DepartmentTurnoverFact>();
         return RuleOutcome.Of(HrMetricAlertCodes.TurnoverAboveAverage, AlertRules.TurnoverAboveAverage(facts, enterprises, alerts.Thresholds));
+    }
+
+    private async Task<RuleOutcome> PayrollOverBudget(AlertConfig alerts, CancellationToken ct)
+    {
+        if (await compensation.PayrollOverBudget(alerts.DepartmentDepth, ct) is not { } result) return RuleOutcome.Off(HrMetricAlertCodes.PayrollOverBudget);
+        return RuleOutcome.Of(HrMetricAlertCodes.PayrollOverBudget, result.Month is { } month
+            ? AlertRules.PayrollOverBudget(month, result.Items.Select(i => new PayrollOverFact(i.DepartmentId, i.EnterpriseId, i.OverPermille)), alerts.Thresholds)
+            : []);
     }
 
     private async Task<RuleOutcome> BelowSalaryRange(DateOnly current, CancellationToken ct)
