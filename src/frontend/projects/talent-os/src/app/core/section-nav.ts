@@ -4,7 +4,13 @@ import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { AuthService } from './auth/auth.service';
 
-export interface SectionPage { key: string; url: string; label: string; perms: readonly string[] }
+export interface SectionPage {
+  key: string; url: string; label: string;
+  /** Потрібне будь-яке з прав. */
+  perms: readonly string[];
+  /** З будь-яким із цих прав сторінку не показуємо: до неї веде інша вкладка. */
+  unless?: readonly string[];
+}
 
 const pathOf = (url: string): string => url.split(/[?#]/)[0];
 
@@ -39,11 +45,15 @@ export class SectionNav {
   /** Фільтри й вигляд в адресі не знімають підсвічування. */
   private readonly path = toSignal(
     this.router.events.pipe(filter((e) => e instanceof NavigationEnd), map((e) => pathOf(e.urlAfterRedirects))), { initialValue: pathOf(this.router.url) });
-  protected readonly active = computed(() => this.current() ?? this.pages().find((p) => p.url === this.path())?.key ?? null);
+  protected readonly active = computed(() => {
+    const pages = this.pages();
+    return (pages.find((p) => p.key === this.current()) ?? pages.find((p) => p.url === this.path()))?.key ?? null;
+  });
 }
 
-/** Лише сторінки, які людині дозволені (потрібне будь-яке з прав). Викликати в контексті інʼєкції. */
-export function allowedPages<T extends { perms: readonly string[] }>(pages: readonly T[]): T[] {
+/** Лише сторінки, які людині дозволені. Викликати в контексті інʼєкції. */
+export function allowedPages<T extends Pick<SectionPage, 'perms' | 'unless'>>(pages: readonly T[]): T[] {
   const auth = inject(AuthService);
-  return pages.filter((p) => p.perms.some((x) => auth.hasPermission(x)));
+  const any = (perms?: readonly string[]): boolean => !!perms?.some((x) => auth.hasPermission(x));
+  return pages.filter((p) => any(p.perms) && !any(p.unless));
 }

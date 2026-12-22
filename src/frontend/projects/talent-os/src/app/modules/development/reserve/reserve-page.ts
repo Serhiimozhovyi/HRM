@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { HttpContext } from '@angular/common/http';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, ReserveKeyPositionDto, ReserveNominationDto, ReserveSummaryDto } from 'api';
 import { Observable, map } from 'rxjs';
@@ -22,7 +22,7 @@ const TILES = ['keyPositions', 'covered', 'readyNow', 'withoutSuccessors', 'nomi
 /** «Кадровий резерв» (`/development/reserve`): ключові посади й наступники. Список наступників читається лише на своїй вкладці: кожне читання — у журналі доступу. */
 @Component({
   selector: 'app-reserve-page',
-  imports: [DevelopmentNav, TranslocoPipe, RouterLink, KyivDatePipe, UiPageHeader, UiButton, UiTabs, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, KeyPositionCreate, NominationPanel],
+  imports: [DevelopmentNav, TranslocoPipe, KyivDatePipe, UiPageHeader, UiButton, UiTabs, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, KeyPositionCreate, NominationPanel],
   template: `
     <ui-page-header [title]="'devTeam.reserve.title' | transloco" [subtitle]="'devTeam.reserve.subtitle' | transloco">
       @if (manages && !problem()) { <button uiButton variant="primary" type="button" (click)="creating.set(true)" data-test="key-create">{{ 'devTeam.key.create' | transloco }}</button> }

@@ -2,13 +2,18 @@ import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { AuthService } from '../../core/auth/auth.service';
 import { PERMISSIONS as P } from '../../core/permissions';
-import { SectionNav, allowedPages } from '../../core/section-nav';
+import { SectionNav, SectionPage, allowedPages } from '../../core/section-nav';
 import { ADMIN_TABS } from './admin/admin-tabs';
 
+/** Керує навчанням, а не лише переглядає каталог. */
+const MANAGE = ADMIN_TABS.map((t) => t.permission).filter((p) => p !== P.learningCatalogRead);
+
 /** Сторінки розділу; права — ті самі, що в маршрутах (`development.routes.ts`). Нова сторінка розділу додається сюди. */
-const PAGES: readonly { key: string; url: string; perms: readonly string[] }[] = [
+const PAGES: readonly Omit<SectionPage, 'label'>[] = [
   { key: 'queues', url: '/development', perms: [P.learningRequestHandle, P.learningRuleManage, P.learningIdpManage] },
-  { key: 'admin', url: '', perms: ADMIN_TABS.map((t) => t.permission) },
+  // П'ять сторінок керування навчанням — один пункт (усередині в них власні вкладки); веде на першу дозволену.
+  { key: 'admin', url: '', perms: MANAGE },
+  { key: 'catalog', url: '/development/courses', perms: [P.learningCatalogRead], unless: MANAGE },
   { key: 'events', url: '/development/events', perms: [P.learningEventsRead] },
   { key: 'briefings', url: '/development/briefings', perms: [P.learningBriefingRecord] },
   { key: 'needs', url: '/development/needs', perms: [P.learningEventsManage, P.learningEventsReport] },

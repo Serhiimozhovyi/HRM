@@ -56,10 +56,18 @@ public class RecruitingNotFoundTests(HrmFixture fx)
         var candidate = await s.NewCandidate(s.RecruiterEast, $"Чужий{s.Tag} Запис");
         var application = await s.Apply(s.RecruiterEast, vacancy, candidate);
         var requisition = await fx.Sql<Guid>($"select requisition_id as \"Value\" from recruit.vacancy where id = '{vacancy}'");
+        var day = DateTimeOffset.UtcNow.AddDays(7);
+        var planned = await s.RecruiterEast.Post($"{Prefix}applications/{application}/interviews", new
+        {
+            kind = "hr", format = "phone", place = (string?)null, note = (string?)null, startsAt = day, endsAt = day.AddHours(1),
+            participantIds = new[] { s.RecruiterEastUser.Id }, notifyCandidate = false, ignoreConflicts = true
+        });
+        planned.StatusCode.ShouldBe(HttpStatusCode.Created, await planned.Content.ReadAsStringAsync());
+        var interview = (await s.RecruiterEast.Read<JsonNode>(planned))["id"]!.GetValue<Guid>();
         var foreign = new Dictionary<string, Guid>
         {
             ["candidates"] = candidate, ["applications"] = application, ["vacancies"] = vacancy, ["requisitions"] = requisition,
-            ["bulk-operations"] = await BulkOperation(s, vacancy)
+            ["interviews"] = interview, ["bulk-operations"] = await BulkOperation(s, vacancy)
         };
 
         var templates = IdTemplates(fx);
