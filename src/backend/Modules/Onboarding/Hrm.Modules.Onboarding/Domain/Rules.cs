@@ -45,6 +45,19 @@ public static class Deadlines
     /// <summary>Останній день випробувального терміну: початок + тривалість − 1 (день виходу — перший).</summary>
     public static DateOnly ProbationEnd(DateOnly start, int days) => start.AddDays(Math.Max(1, days) - 1);
 
+    /// <summary>
+    /// Кінець за умовами оферу: місяці календарні (3 міс. з 11.01 — до 10.04), не довше за найбільший дозволений строк;
+    /// 0 — без випробування (<c>null</c>); не вказано — типова тривалість.
+    /// </summary>
+    public static DateOnly? ProbationEnd(DateOnly start, int? months, int defaultDays, int maxDays)
+    {
+        if (months is null) return ProbationEnd(start, defaultDays);
+        if (months <= 0) return null;
+        var end = start.AddMonths(months.Value).AddDays(-1);
+        var max = ProbationEnd(start, maxDays);
+        return end > max ? max : end;
+    }
+
     /// <summary>Контрольна точка «день N»: день виходу — день 1.</summary>
     public static DateOnly CheckpointDue(DateOnly start, int day) => start.AddDays(day - 1);
 

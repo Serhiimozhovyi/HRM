@@ -665,6 +665,7 @@ export type { TopicDto } from './models/topic-dto';
 export type { TopicShareDto } from './models/topic-share-dto';
 export type { TransitionDto } from './models/transition-dto';
 export type { TurnoverTileDto } from './models/turnover-tile-dto';
+export type { UpdateCandidateRequest } from './models/update-candidate-request';
 export type { UpdateCaseRequest } from './models/update-case-request';
 export type { UpdateConsultationRequest } from './models/update-consultation-request';
 export type { UpdateExitCaseRequest } from './models/update-exit-case-request';

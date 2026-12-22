@@ -84,6 +84,15 @@ public interface IOfferNoticeDirectory
     Task<OfferNotice?> Get(Guid offerId, CancellationToken ct = default);
 }
 
+/// <summary>Умови прийнятого оферу, з яких починається адаптація. Без суми окладу. <c>null</c> у полі — в офері не вказано.</summary>
+public sealed record AcceptedOfferTerms(DateOnly? StartDate, int? ProbationMonths);
+
+public interface IAcceptedOfferDirectory
+{
+    /// <summary><c>null</c> — прийнятого оферу за заявкою немає (тогл вимкнено або найняли без оферу).</summary>
+    Task<AcceptedOfferTerms?> Get(Guid applicationId, CancellationToken ct = default);
+}
+
 public sealed record CandidateContact(string FullName, string? Email);
 
 /// <summary>Контакти кандидата для листів: ПІБ і email не передаються в подіях outbox.</summary>

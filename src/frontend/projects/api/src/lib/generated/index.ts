@@ -671,6 +671,7 @@ export type { TopicDto } from './models/topic-dto';
 export type { TopicShareDto } from './models/topic-share-dto';
 export type { TransitionDto } from './models/transition-dto';
 export type { TurnoverTileDto } from './models/turnover-tile-dto';
+export type { UpdateCandidateRequest } from './models/update-candidate-request';
 export type { UpdateCaseRequest } from './models/update-case-request';
 export type { UpdateConsultationRequest } from './models/update-consultation-request';
 export type { UpdateExitCaseRequest } from './models/update-exit-case-request';
@@ -944,6 +945,8 @@ export type { GetCandidateBulkOperation$Params as GetCandidateBulkOperation$Para
 export { getCandidateBulkOperation as getCandidateBulkOperation } from './fn/recruiting/get-candidate-bulk-operation';
 export type { GetCandidate$Params as GetCandidate$Params } from './fn/recruiting/get-candidate';
 export { getCandidate as getCandidate } from './fn/recruiting/get-candidate';
+export type { UpdateCandidate$Params as UpdateCandidate$Params } from './fn/recruiting/update-candidate';
+export { updateCandidate as updateCandidate } from './fn/recruiting/update-candidate';
 export type { MatchCandidates$Params as MatchCandidates$Params } from './fn/recruiting/match-candidates';
 export { matchCandidates as matchCandidates } from './fn/recruiting/match-candidates';
 export type { MergeCandidates$Params as MergeCandidates$Params } from './fn/recruiting/merge-candidates';

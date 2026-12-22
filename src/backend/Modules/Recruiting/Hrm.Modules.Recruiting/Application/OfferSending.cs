@@ -51,6 +51,13 @@ internal sealed class OfferLetterDirectory(RecruitingDbContext db) : IOfferLette
     }
 }
 
+internal sealed class AcceptedOfferDirectory(RecruitingDbContext db) : IAcceptedOfferDirectory
+{
+    public async Task<AcceptedOfferTerms?> Get(Guid applicationId, CancellationToken ct = default) =>
+        await db.Offers.AsNoTracking().Where(o => o.ApplicationId == applicationId && o.Status == OfferStatuses.Accepted)
+            .OrderByDescending(o => o.Version).Select(o => new AcceptedOfferTerms(o.StartDate, o.ProbationMonths)).FirstOrDefaultAsync(ct);
+}
+
 /// <summary>Лист перед надсиланням. <see cref="CanSendLetter"/> = <c>false</c> — у кандидата немає email або листи кандидатам вимкнено: офер можна лише позначити переданим.</summary>
 public sealed record OfferLetterPreviewDto(string Subject, string Body, bool CandidateHasEmail, bool LettersEnabled, bool SalaryVisible)
 {

@@ -11,13 +11,15 @@ import { AI_TYPES, AiAvailability } from '../../../core/ai/ai-availability.servi
 import { ProfileCard } from '../ai/profile-card';
 import { ResumeParsePanel } from '../ai/resume-parse-panel';
 import { SlaBadge } from '../sla';
+import { ContactsDialog } from './contacts-dialog';
 import { MergeDialog } from './merge-dialog';
+import { ToVacancyDialog } from './to-vacancy-dialog';
 
 @Component({
   selector: 'app-candidate-page',
   imports: [
     RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiIcon, UiStatusBadge, HasPermissionDirective, KyivDatePipe, SlaBadge,
-    MergeDialog, ProfileCard, ResumeParsePanel,
+    MergeDialog, ContactsDialog, ToVacancyDialog, ProfileCard, ResumeParsePanel,
   ],
   template: `
     @if (candidate(); as c) {
@@ -28,16 +30,21 @@ import { MergeDialog } from './merge-dialog';
           <button *hasPermission="perms.candidateMerge" uiButton type="button" (click)="merging.set(true)" data-test="merge">
             {{ 'candidates.merge' | transloco }}
           </button>
+          <button *hasPermission="perms.candidateWrite" uiButton variant="primary" type="button" (click)="applying.set(true)" data-test="to-vacancy">
+            {{ 'candidates.toVacancy.open' | transloco }}
+          </button>
         }
       </ui-page-header>
 
       <div class="grid">
         <section class="card">
-          <h2>{{ 'candidates.profile' | transloco }}</h2>
+          <div class="head"><h2>{{ 'candidates.contacts.heading' | transloco }}</h2>
+            @if (!c.mergedIntoId) { <button *hasPermission="perms.candidateWrite" uiButton size="sm" type="button" (click)="editing.set(true)" data-test="contacts-edit">{{ 'candidates.contacts.edit' | transloco }}</button> }
+          </div>
           <dl>
-            <dt>{{ 'candidates.form.email' | transloco }}</dt><dd>{{ c.email }}</dd>
-            <dt>{{ 'candidates.form.phones' | transloco }}</dt><dd class="ui-mono">{{ c.phones.join(', ') }}</dd>
-            <dt>{{ 'candidates.form.city' | transloco }}</dt><dd>{{ c.city }}</dd>
+            <dt>{{ 'candidates.form.email' | transloco }}</dt><dd>{{ c.email || '—' }}</dd>
+            <dt>{{ 'candidates.form.phones' | transloco }}</dt><dd class="ui-mono">{{ c.phones.join(', ') || '—' }}</dd>
+            <dt>{{ 'candidates.form.city' | transloco }}</dt><dd>{{ c.city || '—' }}</dd>
             <dt>{{ 'candidates.form.source' | transloco }}</dt><dd>{{ c.sourceName }}</dd>
             <dt>{{ 'candidates.form.consent' | transloco }}</dt><dd class="ui-mono">{{ c.consentGivenOn | kyivDate }}</dd>
             <dt>{{ 'candidates.added' | transloco }}</dt><dd class="ui-mono">{{ c.createdAt | kyivDate: true }}</dd>
@@ -45,7 +52,14 @@ import { MergeDialog } from './merge-dialog';
         </section>
 
         <section class="card">
-          <h2>{{ 'candidates.files' | transloco }}</h2>
+          <div class="head"><h2>{{ 'candidates.files' | transloco }}</h2>
+            @if (!c.mergedIntoId) {
+              <ng-container *hasPermission="perms.candidateWrite">
+                <input #file type="file" hidden accept=".pdf,.doc,.docx,.rtf,.odt,.jpg,.jpeg,.png" (change)="upload(c.id, file)" data-test="file-input" />
+                <button uiButton size="sm" type="button" [disabled]="uploading()" (click)="file.click()" data-test="file-add">{{ 'candidates.addResume' | transloco }}</button>
+              </ng-container>
+            }
+          </div>
           @if (c.files.length === 0) { <p class="ui-mute">{{ 'candidates.noFiles' | transloco }}</p> }
           <ul>
             @for (f of c.files; track f.fileId) {
@@ -94,6 +108,8 @@ import { MergeDialog } from './merge-dialog';
         </section>
       </div>
 
+      @if (applying()) { <app-to-vacancy-dialog [candidate]="c" (closed)="applying.set(false)" (applied)="onApplication()" /> }
+      @if (editing()) { <app-contacts-dialog [candidate]="c" (closed)="editing.set(false)" (saved)="onContacts($event)" /> }
       @if (merging()) {
         <app-merge-dialog [targetId]="c.id" [targetName]="c.fullName" (closed)="merging.set(false)" (merged)="onMerged($event)" />
       }
@@ -103,6 +119,7 @@ import { MergeDialog } from './merge-dialog';
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
     .wide { grid-column: 1 / -1; }
     .card { background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: var(--ui-r-2); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+    .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 28px; }
     h2 { font-size: 14px; font-weight: 600; }
     dl { display: grid; grid-template-columns: 160px 1fr; gap: 8px 12px; margin: 0; font-size: 13px; }
     dt { color: var(--ui-mute); } dd { margin: 0; }
@@ -124,6 +141,9 @@ export class CandidatePage implements OnInit {
   protected readonly perms = PERMISSIONS;
   protected readonly candidate = signal<CandidateDto | null>(null);
   protected readonly merging = signal(false);
+  protected readonly applying = signal(false);
+  protected readonly editing = signal(false);
+  protected readonly uploading = signal(false);
   protected readonly starting = signal(false);
   protected readonly resumeTask = signal<string | null>(null);
   protected readonly profileVersion = signal(0);
@@ -177,6 +197,30 @@ export class CandidatePage implements OnInit {
       a.download = f.name;
       a.click();
       URL.revokeObjectURL(url);
+    });
+  }
+
+  protected onApplication(): void {
+    this.applying.set(false);
+    this.toast.success(this.i18n.translate('apply.done'));
+    this.load();
+  }
+
+  protected onContacts(c: CandidateDto): void {
+    this.editing.set(false);
+    this.candidate.set(c);
+    this.toast.success(this.i18n.translate('candidates.contacts.saved'));
+  }
+
+  /** Резюме, яке надійшло пізніше: додаємо до картки й перечитуємо її. */
+  protected upload(id: string, field: HTMLInputElement): void {
+    const file = field.files?.[0];
+    field.value = '';
+    if (!file || this.uploading()) return;
+    this.uploading.set(true);
+    this.api.uploadCandidateFile({ id, kind: 'resume', body: { file } }).subscribe({
+      next: () => { this.uploading.set(false); this.toast.success(this.i18n.translate('candidates.resumeAdded')); this.load(); },
+      error: () => this.uploading.set(false),
     });
   }
 

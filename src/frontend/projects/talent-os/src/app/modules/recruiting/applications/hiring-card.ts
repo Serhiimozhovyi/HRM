@@ -172,7 +172,7 @@ export function requirementSections(fields: unknown): RequirementSection[] {
           }
           @if (canOffer) {
             <div class="pane" role="tabpanel" id="hc-panel-offer" aria-labelledby="hc-tab-offer" [hidden]="tab() !== 'offer'">
-            <app-offer-block *hasPermission="perms.offerRead" [applicationId]="c.application.id" />
+            <app-offer-block *hasPermission="perms.offerRead" [applicationId]="c.application.id" [stage]="c.application.stage" (unavailable)="offerHidden.set(true)" />
             </div>
           }
         </div>
@@ -254,6 +254,8 @@ export class HiringCard implements OnInit {
   private readonly injector = inject(Injector);
 
   protected readonly perms = PERMISSIONS;
+  /** Сервер не віддав офер (тогл чи область): порожньої вкладки не показуємо. */
+  protected readonly offerHidden = signal(false);
   protected readonly canOffer = this.auth.hasPermission(PERMISSIONS.offerRead);
   /** «Перевірки»: висновок психолога (лише якщо сервер його віддав) і анкета з висновком СБ. */
   protected readonly hasChecks = computed(() => !!this.card()?.psychConclusion || this.auth.hasPermission(PERMISSIONS.questionnaireStatus));
@@ -262,7 +264,7 @@ export class HiringCard implements OnInit {
     { key: 'overview', on: true, count: this.card()?.comments.length },
     { key: 'scores', on: true, count: this.card()?.scorecards.length },
     { key: 'checks', on: this.hasChecks(), count: null },
-    { key: 'offer', on: this.canOffer, count: null },
+    { key: 'offer', on: this.canOffer && !this.offerHidden(), count: null },
   ].filter((t) => t.on).map(({ key, count }) => ({ key, count, label: this.i18n.translate(`hiring.tabs.${key}`) })));
   protected readonly tab = computed(() => (this.tabs().some((t) => t.key === this.wanted()) ? this.wanted() : 'overview'));
   protected readonly criteria = CRITERIA;

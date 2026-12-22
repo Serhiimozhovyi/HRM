@@ -10,6 +10,9 @@ export interface UiToast {
   message?: string;
 }
 
+/** Скільки сповіщень видно одночасно: довша стопка закриває вміст сторінки. */
+const MAX_TOASTS = 4;
+
 @Injectable({ providedIn: 'root' })
 export class UiToastService {
   private nextId = 0;
@@ -18,7 +21,10 @@ export class UiToastService {
 
   show(toast: Omit<UiToast, 'id'>, durationMs = 6000): number {
     const id = this.nextId++;
-    this._toasts.update((list) => [...list, { ...toast, id }]);
+    // Таке саме сповіщення не множимо: нове замінює попереднє.
+    this._toasts.update((list) => [
+      ...list.filter((t) => t.tone !== toast.tone || t.title !== toast.title || t.message !== toast.message), { ...toast, id },
+    ].slice(-MAX_TOASTS));
     if (durationMs > 0) setTimeout(() => this.dismiss(id), durationMs);
     return id;
   }

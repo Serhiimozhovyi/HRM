@@ -165,6 +165,8 @@ import { submitOffer } from '../fn/recruiting/submit-offer';
 import { SubmitOffer$Params } from '../fn/recruiting/submit-offer';
 import { submitRequisition } from '../fn/recruiting/submit-requisition';
 import { SubmitRequisition$Params } from '../fn/recruiting/submit-requisition';
+import { updateCandidate } from '../fn/recruiting/update-candidate';
+import { UpdateCandidate$Params } from '../fn/recruiting/update-candidate';
 import { updateCandidateView } from '../fn/recruiting/update-candidate-view';
 import { UpdateCandidateView$Params } from '../fn/recruiting/update-candidate-view';
 import { uploadCandidateFile } from '../fn/recruiting/upload-candidate-file';
@@ -819,6 +821,37 @@ export class RecruitingService extends BaseService {
    */
   getCandidate(params: GetCandidate$Params, context?: HttpContext): Observable<CandidateDto> {
     const resp = this.getCandidate$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CandidateDto>): CandidateDto => r.body)
+    );
+  }
+
+  /** Path part for operation `updateCandidate()` */
+  static readonly UpdateCandidatePath = '/api/v1/recruiting/candidates/{id}';
+
+  /**
+   * Виправляє ПІБ, контакти й місто. 409 candidate_exists чи candidate_possible_duplicate — такі контакти вже має інша картка; 409 candidate_already_merged.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `updateCandidate()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateCandidate$Response(params: UpdateCandidate$Params, context?: HttpContext): Observable<StrictHttpResponse<CandidateDto>> {
+    const obs = updateCandidate(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Виправляє ПІБ, контакти й місто. 409 candidate_exists чи candidate_possible_duplicate — такі контакти вже має інша картка; 409 candidate_already_merged.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `updateCandidate$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  updateCandidate(params: UpdateCandidate$Params, context?: HttpContext): Observable<CandidateDto> {
+    const resp = this.updateCandidate$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<CandidateDto>): CandidateDto => r.body)
     );

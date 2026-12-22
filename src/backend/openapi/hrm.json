@@ -1834,6 +1834,46 @@
             }
           }
         }
+      },
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Виправляє ПІБ, контакти й місто. 409 candidate_exists чи candidate_possible_duplicate — такі контакти вже має інша картка; 409 candidate_already_merged.",
+        "operationId": "updateCandidate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCandidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidateDto"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/recruiting/candidates/match": {
@@ -51538,6 +51578,41 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "UpdateCandidateRequest": {
+        "required": [
+          "fullName",
+          "email",
+          "phones",
+          "city"
+        ],
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phones": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

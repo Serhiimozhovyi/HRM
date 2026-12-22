@@ -8,7 +8,7 @@ import { OfferBlock } from './offer-block';
 const offer = (o: Partial<OfferDto> = {}): OfferDto => ({
   id: 'o1', applicationId: 'app1', version: 1, status: 'draft', positionName: 'Менеджер з продажу', departmentId: 'd1',
   startDate: '2027-01-11', salaryAmount: null, salaryCurrency: 'UAH', salaryVisible: false, salaryFilled: true, probationMonths: 3,
-  conditions: 'Графік 5/2', respondBy: null, createdBy: null, createdAt: '2026-12-14T10:00:00Z', updatedAt: null, cancelledAt: null, submittedAt: null, decidedAt: null, sentAt: null, letterNumber: 0,
+  conditions: 'Графік 5/2', respondBy: '2027-01-05', createdBy: null, createdAt: '2026-12-14T10:00:00Z', updatedAt: null, cancelledAt: null, submittedAt: null, decidedAt: null, sentAt: null, letterNumber: 0,
   respondedAt: null, declineReason: null,
   rowVersion: 7, ...o,
 });
@@ -48,6 +48,20 @@ describe('OfferBlock (офер, PR 1)', () => {
     expect(save).toHaveBeenCalledWith(expect.objectContaining({
       id: 'app1', body: expect.objectContaining({ salaryAmount: null, clearSalary: false, probationMonths: 3, rowVersion: 7 }),
     }));
+  });
+
+  it('неповну чернетку не подати: названо, чого бракує, і хто вносить оклад', () => {
+    const { el } = render(view({ current: offer({ salaryFilled: false, respondBy: null }) }));
+    expect((el.querySelector('[data-test="offer-submit"]') as HTMLButtonElement).disabled).toBe(true);
+    expect(el.querySelector('[data-test="offer-missing-fields"]')!.textContent).toContain('оклад, строк відповіді кандидата');
+    expect(el.textContent).toContain('Оклад вносить HR-адміністратор');
+  });
+
+  it('після зміни етапу найму офер перечитується', () => {
+    const { f, getOffer } = render(view());
+    f.componentRef.setInput('stage', 'hired');
+    f.detectChanges();
+    expect(getOffer).toHaveBeenCalledTimes(2);
   });
 
   it('з правом на оклад — поле суми', () => {
