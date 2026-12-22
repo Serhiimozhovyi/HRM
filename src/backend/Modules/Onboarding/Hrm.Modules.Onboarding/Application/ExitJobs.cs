@@ -15,6 +15,18 @@ internal sealed record ExitRun(DateTimeOffset Now, DateOnly Today, TimeOnly Deac
 
 internal sealed partial class OnboardingJobs
 {
+    /// <summary>Закриті й відкликані звернення про намір звільнитися зберігаються 180 днів, незакриті — рік (ADR-0041). Працює й з вимкненим тоглом.</summary>
+    public async Task<int> PurgeLeaveIntents(CancellationToken ct = default)
+    {
+        var now = time.GetUtcNow();
+        var (closed, stale) = (now.AddDays(-180), now.AddDays(-365));
+        var old = await db.LeaveIntents.Where(i => i.ClosedAt < closed || i.SubmittedAt < stale).OrderBy(i => i.SubmittedAt).Take(500).ToListAsync(ct);
+        if (old.Count == 0) return 0;
+        db.LeaveIntents.RemoveRange(old);
+        await db.SaveChangesAsync(ct);
+        return old.Count;
+    }
+
     /// <summary>
     /// Звільнення, щогодини о :15 за Києвом (Worker): перехід справи настає з першим запуском, не раніше за (останній день + 1) о
     /// <c>offboarding.deactivate-at</c>. Кожна справа обробляється у власному DI-скоупі й DbContext (<see cref="ExitCaseWorker"/>): збій однієї справи

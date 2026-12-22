@@ -1,6 +1,7 @@
 using Hrm.Modules.Onboarding.Domain;
 using Hrm.Platform.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Design;
 
 namespace Hrm.Modules.Onboarding.Infrastructure;
@@ -22,7 +23,11 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
     public DbSet<ExitTask> ExitTasks => Set<ExitTask>();
     public DbSet<ExitInterview> ExitInterviews => Set<ExitInterview>();
     public DbSet<ExitCaseEvent> ExitEvents => Set<ExitCaseEvent>();
+    public DbSet<LeaveIntent> LeaveIntents => Set<LeaveIntent>();
     public DbSet<ReasonDefinition> Reasons => Set<ReasonDefinition>();
+
+    /// <summary>Звернення про намір звільнитися не йде в <c>audit.change_log</c>: журнал читають ті, хто не має про нього знати (ADR-0041).</summary>
+    public override bool ShouldAudit(EntityEntry entry) => entry.Entity is not LeaveIntent && base.ShouldAudit(entry);
 
     /// <summary>Примушує UPDATE з перевіркою xmin, навіть якщо полів не змінено (паралельні зміни справи конфліктують).</summary>
     public void Touch(Hrm.Platform.Domain.Entity entity) =>
@@ -220,6 +225,16 @@ public sealed class OnboardingDbContext(DbContextOptions<OnboardingDbContext> op
             b.HasOne<OnboardingCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
             // Діюче виключення на справу — одне.
             b.HasIndex(x => x.CaseId).IsUnique().HasFilter("resumed_at is null").HasDatabaseName("ux_automation_exclusion_active");
+        });
+        modelBuilder.Entity<LeaveIntent>(b =>
+        {
+            b.ToTable("leave_intent");
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.Outcome).HasMaxLength(16);
+            // Відкрите звернення працівника — одне.
+            b.HasIndex(x => x.PersonId).IsUnique().HasFilter("status in ('new', 'in_work')").HasDatabaseName("ux_leave_intent_open");
+            b.HasIndex(x => new { x.DepartmentId, x.Status });
+            b.HasIndex(x => x.UserId);
         });
         modelBuilder.Entity<CaseEvent>(b =>
         {

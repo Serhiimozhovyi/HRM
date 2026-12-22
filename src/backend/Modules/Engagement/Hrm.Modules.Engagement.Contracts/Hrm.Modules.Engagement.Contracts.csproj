@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../Platform/Hrm.Platform/Hrm.Platform.csproj" />
+  </ItemGroup>
+</Project>

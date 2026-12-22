@@ -35,6 +35,18 @@ export const MANAGER_ROUTES: Routes = [
         path: 'newcomers', canActivate: [permissionGuard(PERMISSIONS.onboardingCaseRead)],
         loadComponent: () => import('./manager-newcomers').then((m) => m.ManagerNewcomers),
       },
+      {
+        path: 'engagement', canActivate: [permissionGuard(PERMISSIONS.engagementResultRead)],
+        loadComponent: () => import('../engagement/engagement-page').then((m) => m.EngagementPage),
+      },
+      {
+        path: 'kpi', canActivate: [permissionGuard(PERMISSIONS.engagementKpiManage)],
+        loadComponent: () => import('../engagement/kpi-page').then((m) => m.KpiPage),
+      },
+      {
+        path: 'agenda', canActivate: [permissionGuard(PERMISSIONS.engagementAgendaOwn)],
+        loadComponent: () => import('../engagement/agenda-page').then((m) => m.AgendaPage),
+      },
     ],
   },
 ];

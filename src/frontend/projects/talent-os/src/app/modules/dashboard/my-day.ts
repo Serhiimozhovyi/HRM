@@ -8,6 +8,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
 import { kyivDate, kyivTime } from '../development/kyiv-time';
+import { EngagementFeatures } from '../engagement/engagement-common';
 import { quiet } from '../manager/manager-common';
 import { ACTIVE_CASE } from '../onboarding/common';
 import { OnboardingFeatures } from '../onboarding/onboarding-features';
@@ -69,6 +70,14 @@ const byDue = (a: Todo, b: Todo) => (a.dueOn ?? '9999').localeCompare(b.dueOn ??
         }
       </section>
     }
+    @if (survey(); as s) {
+      <section class="card" data-test="home-my-survey">
+        <header>
+          <div class="grow"><h2>{{ s.title }}</h2><p>{{ 'engagement.my.home' | transloco: { date: (s.endsOn | kyivDate) } }}</p></div>
+          <a uiButton variant="primary" routerLink="/me/survey">{{ 'engagement.my.open' | transloco }}</a>
+        </header>
+      </section>
+    }
     @if (nothing()) {
       <section class="card" data-test="my-day-empty">
         <h2>{{ 'dashboard.my.emptyTitle' | transloco }}</h2>
@@ -101,13 +110,17 @@ export class MyDay {
   private readonly development = inject(DevelopmentService);
   protected readonly features = inject(OnboardingFeatures);
 
+  private readonly engagement = inject(EngagementFeatures);
+  /** Опитування, на яке ще немає моєї відповіді. */
+  protected readonly survey = computed(() => { const s = this.engagement.survey(); return s && !s.answered ? s : null; });
+
   protected readonly plan = signal<MyPlanDto | null>(null);
   protected readonly learning = signal<LearningMineDto | null>(null);
   /** Головна працівника без інших блоків: коли показати нічого, сказати це словами, а не лишити сторінку порожньою. */
   readonly alone = input(false);
   /** Скільки відповідей ще чекаємо. */
   private readonly waiting = signal(0);
-  protected readonly nothing = computed(() => this.alone() && this.waiting() === 0 && !this.plan() && !this.showLearning());
+  protected readonly nothing = computed(() => this.alone() && this.waiting() === 0 && !this.survey() && !this.plan() && !this.showLearning());
   protected readonly date = kyivDate;
   protected readonly time = kyivTime;
 
@@ -143,6 +156,7 @@ export class MyDay {
 
   constructor() {
     const auth = inject(AuthService);
+    void this.engagement.load();
     if (auth.hasPermission(PERMISSIONS.onboardingMyPlan)) {
       this.track(this.onboarding.getMyOnboardingPlan({}, quiet())).subscribe({ next: (p) => { if (p.hasPlan && ACTIVE_CASE.includes(p.status ?? '')) this.plan.set(p); }, error: () => undefined });
     }

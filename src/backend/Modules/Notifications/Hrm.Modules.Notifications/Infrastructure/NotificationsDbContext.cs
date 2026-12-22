@@ -14,17 +14,17 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
     /// <summary>
     /// Повідомлення й листи <c>care.*</c> (психологічна служба) не пишуться в <c>audit.change_log</c>: одержувач, код шаблону, посилання
     /// й ключ дедуплікації там читали б hr_admin/it_admin (<c>audit.read.all</c>), і зберігались би вони без строку. Самі рядки
-    /// видаляє ретенція <c>notify.care-retention-days</c>.
+    /// видаляє ретенція <c>notify.care-retention-days</c>. Так само — коди з <see cref="Contracts.EngagementTemplateCodes.Private"/>.
     /// </summary>
     public override bool ShouldAudit(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) => entry.Entity switch
     {
-        InboxItem i => !IsCare(i.TemplateCode),
-        EmailOutboxItem e => !IsCare(e.TemplateCode),
+        InboxItem i => !IsPrivate(i.TemplateCode),
+        EmailOutboxItem e => !IsPrivate(e.TemplateCode),
         _ => true
     };
 
-    private static bool IsCare(string? templateCode) =>
-        templateCode is not null && templateCode.StartsWith(Contracts.CareTemplateCodes.Prefix, StringComparison.Ordinal);
+    private static bool IsPrivate(string? templateCode) =>
+        templateCode is not null && (templateCode.StartsWith(Contracts.CareTemplateCodes.Prefix, StringComparison.Ordinal) || Contracts.EngagementTemplateCodes.Private.Contains(templateCode));
 
     protected override void ConfigureModule(ModelBuilder modelBuilder)
     {

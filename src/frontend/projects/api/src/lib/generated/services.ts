@@ -22,6 +22,7 @@ export { OffboardingService } from './services/offboarding.service';
 export { DevelopmentService } from './services/development.service';
 export { VeteransService } from './services/veterans.service';
 export { ManagerCabinetService } from './services/manager-cabinet.service';
+export { EngagementService } from './services/engagement.service';
 export { CompensationService } from './services/compensation.service';
 export { ReportsService } from './services/reports.service';
 export { AgentService } from './services/agent.service';

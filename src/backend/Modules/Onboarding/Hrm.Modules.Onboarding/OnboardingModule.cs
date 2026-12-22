@@ -43,6 +43,8 @@ public static class OffboardingPermissions
     public const string AnalyticsRead = "offboarding.analytics.read";
     /// <summary>«Мій вихід»: працівник бачить власний обхідний лист і анкету.</summary>
     public const string MyExit = "offboarding.my-exit";
+    /// <summary>Звернення «маю намір звільнитися» працівників області (ADR-0041): лише HRBP; кожен перегляд — у журнал доступу.</summary>
+    public const string IntentRead = "offboarding.intent.read";
 }
 
 /// <summary>
@@ -104,13 +106,17 @@ public sealed class OnboardingModule : ModuleBase
         OnboardingFeatureKeys.OrgReconcile, "—", "Звірка дати звільнення з Org",
         "Вмикає знімок дати закінчення трудових відносин з Org у справі звільнення й вхідну дію кадровику, коли дата розходиться з останнім днем. HRM в Org нічого не пише. Вимкнено — звірки немає.");
 
+    public static readonly FeatureDefinition LeaveIntentFeature = new(
+        OnboardingFeatureKeys.LeaveIntent, "БВ-8", "Звернення «маю намір звільнитися»",
+        "Працівник може конфіденційно повідомити HR-партнера свого підрозділу, що думає про звільнення. Керівник і кадровик звернення не бачать. Вимкнено — форми й списку немає, подані звернення зберігаються у свій строк.");
+
     public override string Name => "Onboarding";
     public override string Schema => "onboard";
     public override Type DbContextType => typeof(OnboardingDbContext);
 
     public override IReadOnlyList<FeatureDefinition> Features =>
         [ModuleFeature, AutoCreateFeature, WelcomeAutoSendFeature, RemindersFeature, ProbationFeature, NewcomerCabinetFeature, AutomationExclusionFeature, WorkplaceReminderFeature, RetentionFeature,
-         OffboardingFeature, ExitInterviewFeature, DeactivateAccountFeature, OrgReconcileFeature];
+         OffboardingFeature, ExitInterviewFeature, DeactivateAccountFeature, OrgReconcileFeature, LeaveIntentFeature];
 
     /// <summary>
     /// Налаштування звільнення й нагадувань, які адміністратор змінює через <c>POST /settings/batch</c>; межі — жорсткі. Політика кадрів
@@ -152,7 +158,8 @@ public sealed class OnboardingModule : ModuleBase
         new(OffboardingPermissions.InterviewRead, "Індивідуальні відповіді анкет звільнення (кожен перегляд журналюється)"),
         new(OffboardingPermissions.InterviewRespond, "Заповнення анкет звільнення (власна, керівника, від імені працівника для HRBP)"),
         new(OffboardingPermissions.AnalyticsRead, "Агрегати причин звільнення й анкет з порогом малих груп"),
-        new(OffboardingPermissions.MyExit, "«Мій вихід»: власний обхідний лист і анкета працівника, що звільняється")
+        new(OffboardingPermissions.MyExit, "«Мій вихід»: власний обхідний лист і анкета працівника, що звільняється"),
+        new(OffboardingPermissions.IntentRead, "Конфіденційні звернення «маю намір звільнитися» працівників області (кожен перегляд журналюється)")
     ];
 
     public override void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -160,6 +167,8 @@ public sealed class OnboardingModule : ModuleBase
         services.AddHrmDbContext<OnboardingDbContext>(configuration, Schema);
         services.AddIntegrationEvents(typeof(OnboardingCaseCreated).Assembly);
         services.AddScoped<CaseAccess>();
+        services.AddScoped<LeaveIntents>();
+        services.AddScoped<ILeaveIntentAudience>(sp => sp.GetRequiredService<LeaveIntents>());
         services.AddScoped<CaseBuilder>();
         services.AddScoped<WelcomeSender>();
         services.AddScoped<CaseViews>();
