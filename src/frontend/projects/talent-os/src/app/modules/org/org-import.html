@@ -13,6 +13,7 @@
            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" (change)="pick($event)" />
   </ui-form-field>
   <p class="ui-mute" data-test="terms-hint">{{ 'orgImport.termsHint' | transloco }}</p>
+  <p class="ui-mute" data-test="positions-hint">{{ 'orgImport.positionsHint' | transloco }}</p>
   @if (needsConfirm()) {
     <section class="confirm" role="alert" data-test="org-confirm">
       <h2>{{ 'orgImport.confirmTitle' | transloco }}</h2>

@@ -40,15 +40,17 @@ internal sealed class TrainingDashboard(DevelopmentDbContext db, LearningAccess 
 
         var visible = scope.Unrestricted ? null : (await org.ListDepartments(ct)).Where(d => scope.Allows(d.Id)).Select(d => d.EnterpriseId).ToHashSet();
         var positions = await org.ListPositions(ct);
+        var functions = positions.FunctionNames();
+        string? FunctionLabel(string? code) => code is null ? null : functions.GetValueOrDefault(code) ?? code;
         return new LearningDashboardDto(from, to,
             need is null ? null : new LearningDashboardNeedDto(need.CalculatedAt, need.People, need.Rows.Sum(n => n.Need), need.Rows.Sum(n => n.Done), Percent(need.Rows)),
             TrainingStats.Sum(rows, period.Briefings.Sum(b => b.Outside)),
             new LearningDashboardEventsDto(Count(TrainingEventStatuses.Planned), Count(TrainingEventStatuses.InProgress), Count(TrainingEventStatuses.Done), Count(TrainingEventStatuses.Cancelled),
                 period.Events.Count(e => e.Rescheduled), period.Briefings.Count),
-            Sorted(byEnterprise), Sorted(byCluster), Sorted(ByText(r => r.Function)), Sorted(ByText(r => r.Category)), Sorted(byCourse),
+            Sorted(byEnterprise), Sorted(byCluster), Sorted(ByText(r => r.Function, FunctionLabel)), Sorted(ByText(r => r.Category)), Sorted(byCourse),
             new LearningDashboardOptionsDto(
                 enterprises.Where(e => visible is null || visible.Contains(e.Id)).OrderBy(e => e.Name, StringComparer.CurrentCulture).Select(e => new LearningDashboardOptionDto(e.Id, e.Name)).ToList(),
-                Values(positions.Select(p => p.Function)), Values(positions.Select(p => p.Category)),
+                Values(positions.Select(p => p.Function)).Select(c => new LearningCoverageOptionDto(c, FunctionLabel(c)!)).OrderBy(o => o.Label, StringComparer.CurrentCulture).ToList(), Values(positions.Select(p => p.Category)),
                 courses.OrderBy(c => c.Title, StringComparer.CurrentCulture).Select(c => new LearningDashboardOptionDto(c.Id, c.Title)).ToList()),
             !scope.Unrestricted);
 
@@ -62,7 +64,8 @@ internal sealed class TrainingDashboard(DevelopmentDbContext db, LearningAccess 
         }
 
         // За посадою потреба не розкладається: розрахунок зберігає лише людину й вид.
-        IEnumerable<LearningDashboardRowDto> ByText(Func<TrainingParticipation, string?> key) => rows.GroupBy(key).Select(g => Row(g.Key, g, 0, null));
+        IEnumerable<LearningDashboardRowDto> ByText(Func<TrainingParticipation, string?> key, Func<string?, string?>? label = null) =>
+            rows.GroupBy(key).Select(g => Row(label is null ? g.Key : label(g.Key), g, 0, null));
     }
 
     internal sealed record NeedCount(Guid CourseId, Guid EnterpriseId, int Need, int Done);
@@ -198,7 +201,7 @@ public sealed record LearningDashboardRowDto(string? Name, LearningTrainingStatD
 public sealed record LearningDashboardOptionDto(Guid Id, string Name);
 
 public sealed record LearningDashboardOptionsDto(
-    IReadOnlyList<LearningDashboardOptionDto> Enterprises, IReadOnlyList<string> Functions, IReadOnlyList<string> Categories, IReadOnlyList<LearningDashboardOptionDto> Courses);
+    IReadOnlyList<LearningDashboardOptionDto> Enterprises, IReadOnlyList<LearningCoverageOptionDto> Functions, IReadOnlyList<string> Categories, IReadOnlyList<LearningDashboardOptionDto> Courses);
 
 /// <summary><c>Need</c> null — потребу за рік ще не розраховано. <c>Partial</c> — область вужча за «все».</summary>
 public sealed record LearningDashboardDto(

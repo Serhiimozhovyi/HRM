@@ -558,6 +558,7 @@
   "orgImport": {
     "title": "Імпорт оргструктури",
     "subtitle": "Excel-файл з аркушами departments, positions, staffing_units, employees",
+    "positionsHint": "В аркуші positions є необов'язкові колонки function (код функції посади) і function_name (її назва). Якщо назву вказано, HR-метрики, алерти й звіти показують її замість коду.",
     "file": "Файл .xlsx",
     "upload": "Імпортувати",
     "uploading": "Імпортуємо…",

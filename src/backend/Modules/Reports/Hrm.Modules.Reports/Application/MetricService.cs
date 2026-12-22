@@ -696,6 +696,11 @@ internal sealed class MetricService(
                 var labels = CategoryLabels(await db.PositionMonths.AsNoTracking().Where(x => x.Month == month && x.Category != null).Select(x => x.Category!).ToListAsync(ct));
                 return keys.ToDictionary(k => k, k => k == "unknown" ? "Не вказано" : labels.GetValueOrDefault(k) ?? k, StringComparer.Ordinal);
             }
+            case "function":
+            {
+                var names = (await metricFacts.ListPositions(ct)).FunctionNames();
+                return keys.ToDictionary(k => k, k => k == "unknown" ? "Не вказано" : names.GetValueOrDefault(k) ?? k, StringComparer.Ordinal);
+            }
             default:
                 return keys.ToDictionary(k => k, k => k == "unknown" ? "Не вказано" : k, StringComparer.Ordinal);
         }
@@ -851,7 +856,13 @@ internal sealed class MetricService(
             case "segment":
                 return Codes(kind, await db.EnterpriseMonths.AsNoTracking().Where(e => e.Month == m && e.Segment != null).Select(e => e.Segment!).Distinct().ToListAsync(ct), Match);
             case "function":
-                return Codes(kind, await db.PositionMonths.AsNoTracking().Where(e => e.Month == m && e.Function != null).Select(e => e.Function!).Distinct().ToListAsync(ct), Match);
+            {
+                // Значення фільтра — код, назва — з файлу оргструктури (Q-174); шукаємо за обома.
+                var names = (await metricFacts.ListPositions(ct)).FunctionNames();
+                return (await db.PositionMonths.AsNoTracking().Where(e => e.Month == m && e.Function != null).Select(e => e.Function!).Distinct().ToListAsync(ct))
+                    .Select(c => (Code: c, Name: names.GetValueOrDefault(c) ?? c)).Where(x => Match(x.Name) || Match(x.Code)).OrderBy(x => x.Name, StringComparer.CurrentCulture).Take(limit)
+                    .Select(x => new HrMetricDimensionValueDto(kind, x.Code, x.Name, null, null)).ToList();
+            }
             case "category":
                 // Ключ (значення фільтра й клітинки розрізу) — у нижньому регістрі, назва — як в імпорті.
                 return CategoryLabels(await db.PositionMonths.AsNoTracking().Where(e => e.Month == m && e.Category != null).Select(e => e.Category!).Distinct().ToListAsync(ct))

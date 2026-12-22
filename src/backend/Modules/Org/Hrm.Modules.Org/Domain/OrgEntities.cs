@@ -135,6 +135,8 @@ public sealed class Position : ExternalEntity
     }
 
     public void SetFunction(string? function) => Function = function;
+
+    public void SetFunctionName(string? name) => FunctionName = name;
 }
 
 public sealed class StaffingUnit : ExternalEntity

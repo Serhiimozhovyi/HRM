@@ -47,6 +47,28 @@ public class OrgDimensionsTests(HrmFixture fx)
         row["editable"]!.GetValue<bool>().ShouldBeTrue();
     }
 
+    /// <summary>Назва функції (Q-174): необов'язкова колонка; без неї лишається попередня, порожня клітинка повертає показ коду.</summary>
+    [Fact]
+    public async Task Function_name_comes_from_an_optional_column_of_the_import()
+    {
+        var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        var tag = $"fn{Guid.NewGuid():N}"[..10];
+        var source = $"file:{tag}";
+        async Task<string?> Function()
+        {
+            var id = await fx.Sql<Guid>($"select id from org.position where source = '{source}'");
+            return (await Row(hr, tag, "positions", id))["function"]?.GetValue<string>();
+        }
+        await Import(hr, source, tag, null, null, ("function", tag));
+        (await Function()).ShouldBe(tag);
+        await Import(hr, source, tag, null, null, ("function", tag), ("function_name", "Вигадана функція"));
+        (await Function()).ShouldBe("Вигадана функція");
+        await Import(hr, source, tag, null, null);
+        (await Function()).ShouldBe("Вигадана функція");
+        await Import(hr, source, tag, null, null, ("function_name", ""));
+        (await Function()).ShouldBe(tag);
+    }
+
     [Fact]
     public async Task The_directory_needs_the_import_permission_and_valid_rows()
     {
@@ -68,10 +90,24 @@ public class OrgDimensionsTests(HrmFixture fx)
         (await hr.Read<JsonNode>(await hr.Get($"{Url}?q={tag}")))[list]!.AsArray().Single(x => x!["id"]!.GetValue<Guid>() == id)!.AsObject();
 
     /// <summary>Файл із однією посадою й підприємством; <paramref name="cluster"/> null — колонки cluster немає.</summary>
-    private static async Task Import(ApiClient hr, string source, string tag, string? cluster, string? category)
+    private static async Task Import(ApiClient hr, string source, string tag, string? cluster, string? category, params (string Column, string Value)[] position)
     {
         var file = OrgWorkbook.Build([new($"{tag}-D", $"Відділ {tag}", Enterprise: $"ТОВ «{tag}»")], [new($"{tag}-P", $"Посада {tag}", category)],
             [new($"{tag}-U", $"{tag}-D", $"{tag}-P", "1", null)], []);
+        if (position.Length > 0)
+        {
+            using var wb = new XLWorkbook(new MemoryStream(file));
+            var sheet = wb.Worksheet("positions");
+            foreach (var (name, value) in position)
+            {
+                var column = sheet.Row(1).LastCellUsed()!.Address.ColumnNumber + 1;
+                sheet.Cell(1, column).Value = name;
+                sheet.Cell(2, column).Value = value;
+            }
+            using var ms = new MemoryStream();
+            wb.SaveAs(ms);
+            file = ms.ToArray();
+        }
         if (cluster is not null)
         {
             using var wb = new XLWorkbook(new MemoryStream(file));

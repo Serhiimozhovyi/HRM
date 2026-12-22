@@ -562,6 +562,9 @@ public class CompensationTests(HrmFixture fx) : IAsyncLifetime
         var card = await admin.GetJson($"{AlertsApi}/{alertId}");
         card["subject"]!["kind"]!.GetValue<string>().ShouldBe("enterprise");
         card["function"]!.GetValue<string>().ShouldBe(function);
+        // Є назва функції — показуємо її, а не код (Q-174).
+        await fx.Exec($"update org.position set function_name = 'Вигадана {function}' where id = '{p.Id}'");
+        (await admin.GetJson($"{AlertsApi}/{alertId}"))["function"]!.GetValue<string>().ShouldBe($"Вигадана {function}");
         (await (await hrbp.Get($"{AlertsApi}/{alertId}")).Code()).ShouldBe("hr_alert_not_found");
         (await (await hrbp.Post($"{AlertsApi}/{alertId}/acknowledge", new { })).Code()).ShouldBe("hr_alert_not_found");
         (await hrbp.GetJson("/api/v1/manager/inbox")).ToJsonString().ShouldNotContain(key);

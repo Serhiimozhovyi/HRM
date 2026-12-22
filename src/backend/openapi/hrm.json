@@ -40561,7 +40561,7 @@
           "functions": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/LearningCoverageOptionDto"
             }
           },
           "categories": {

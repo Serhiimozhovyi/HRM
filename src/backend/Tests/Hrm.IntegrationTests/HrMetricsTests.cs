@@ -789,6 +789,8 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
                 if (i < absent) await org.Absence(e, "sick_leave", Today().AddDays(-60), Today().AddDays(60));
             }
         }
+        var function = $"fx{Guid.NewGuid():N}"[..12];
+        await fx.Exec($"update org.position set function = '{function}', function_name = 'Вигадана {function}' where id = '{pos.Id}'");
         await Fill(many, 10, 12, 6);
         await Fill(many, 2, 4, 0);
         await Fill(few, 5, 3, 2);
@@ -796,6 +798,10 @@ public class HrMetricsTests(HrmFixture fx) : IAsyncLifetime
         await RunSnapshot(fx.Factory.Services);
 
         var hrbp = fx.ClientFor(await fx.CreateUser("hrbp", ScopeKind.Subtree, root.Id));
+        // Назва функції (Q-174) — підпис клітинки й фільтра; ключ лишається кодом.
+        (await hrbp.GetJson($"{Api}/values?metric=staffing_rate&cut=function"))["cells"]!.AsArray().Select(c => (c!["key"]!.GetValue<string>(), c["label"]!.GetValue<string>()))
+            .ShouldBe([(function, $"Вигадана {function}")]);
+        (await hrbp.GetJson($"{Api}/dimensions?kind=function&q={Uri.EscapeDataString($"вигадана {function}")}")).AsArray().ShouldHaveSingleItem()!["key"]!.GetValue<string>().ShouldBe(function);
         var staffing = await hrbp.GetJson($"{Api}/values?metric=staffing_rate&cut=department&departmentId={root.Id}");
         var cell = Cell(staffing, many.Id);
         (Num(cell, "planned"), Num(cell, "filled"), Num(cell, "vacant"), Num(cell, "over_plan")).ShouldBe((12m, 12m, 0m, 4m));

@@ -122,6 +122,12 @@ internal sealed class AlertLabels(ReportsDbContext db, IMetricFacts metricFacts)
         }
         return (enterprises, departments);
     }
+
+    /// <summary>Назви функцій за кодом (Q-174); без алертів із функцією довідник не читаємо.</summary>
+    public async Task<IReadOnlyDictionary<string, string>> Functions(IEnumerable<MetricAlert> alerts, CancellationToken ct) =>
+        alerts.Any(a => FunctionCode(a) is not null) ? (await metricFacts.ListPositions(ct)).FunctionNames() : new Dictionary<string, string>();
+
+    public static string? FunctionCode(MetricAlert a) => AlertDetails.Read(a.Details).GetValueOrDefault("function");
 }
 
 internal static class AlertTexts
@@ -230,6 +236,7 @@ internal sealed class AlertService(ReportsDbContext db, AlertAccess access, Aler
     {
         if (alerts.Count == 0) return [];
         var (enterprises, departments) = await labels.For(alerts, ct);
+        var functions = await labels.Functions(alerts, ct);
         var result = new List<HrMetricAlertDto>(alerts.Count);
         foreach (var a in alerts)
         {
@@ -237,8 +244,8 @@ internal sealed class AlertService(ReportsDbContext db, AlertAccess access, Aler
             var subject = a.DepartmentId is { } d
                 ? new HrMetricAlertSubjectDto("department", d, departments.GetValueOrDefault((a.Month, d)) ?? "—", a.EnterpriseId, enterprise)
                 : new HrMetricAlertSubjectDto("enterprise", a.EnterpriseId, enterprise, a.EnterpriseId, enterprise);
-            var details = AlertDetails.Read(a.Details);
-            result.Add(new HrMetricAlertDto(a.Id, a.Code, AlertTexts.Title(a.Code), subject, details.GetValueOrDefault("function"), a.Month.ToString("yyyy-MM"),
+            var function = AlertLabels.FunctionCode(a);
+            result.Add(new HrMetricAlertDto(a.Id, a.Code, AlertTexts.Title(a.Code), subject, function is null ? null : functions.GetValueOrDefault(function) ?? function, a.Month.ToString("yyyy-MM"),
                 a.Value, a.Threshold, a.Status, a.ClosedReason, a.FirstSeenOn, a.LastSeenOn, a.AcknowledgedAt, a.ClosedAt,
                 a.Status == AlertStatuses.Open && await access.CanHandle(a, ct), AlertTexts.Link(a.Id), db.Entry(a).Property<uint>("xmin").CurrentValue));
         }
@@ -254,10 +261,11 @@ internal sealed class MetricAlertDirectory(ReportsDbContext db, AlertLabels labe
         var a = await db.Alerts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == alertId, ct);
         if (a is null) return null;
         var (enterprises, departments) = await labels.For([a], ct);
+        var function = AlertLabels.FunctionCode(a);
         return new HrMetricAlertNotice(a.Id, a.Code, a.Status, HrMetricAlertCodes.ReadPermission(a.Code), a.EnterpriseId,
             enterprises.GetValueOrDefault((a.Month, a.EnterpriseId)) ?? "—", a.DepartmentId,
             a.DepartmentId is { } d ? departments.GetValueOrDefault((a.Month, d)) ?? "—" : null,
-            AlertDetails.Read(a.Details).GetValueOrDefault("function"), a.Value, a.Threshold, a.Month, AlertTexts.Link(a.Id))
+            function is null ? null : (await labels.Functions([a], ct)).GetValueOrDefault(function) ?? function, a.Value, a.Threshold, a.Month, AlertTexts.Link(a.Id))
         {
             AlsoRequired = a.Code == HrMetricAlertCodes.BelowSalaryRange ? [CompensationPermissionCodes.SalaryRead] : [],
             AlsoRequiredForEnterprise = a.Code == HrMetricAlertCodes.PayrollOverBudget ? [CompensationPermissionCodes.PayrollRead] : []

@@ -228,6 +228,8 @@ internal sealed class ImportOrgHandler(OrgDbContext db, TimeProvider time, ICurr
             }
             // Необов'язкова колонка function: немає колонки — поле не змінюється, порожня клітинка — null.
             if (row.Has("function")) position.SetFunction(MetricCode(row["function"]));
+            // Без колонки назва лишається тією, що була; порожня клітинка — назву прибрано (показуємо код).
+            if (row.Has("function_name")) position.SetFunctionName(row["function_name"] is { Length: > 0 } title ? title.Length > 200 ? title[..200] : title : null);
         }
         _sheets.Add(new SheetReport("positions", created, updated, failed));
         await db.SaveChangesAsync(ct);

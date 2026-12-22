@@ -30,7 +30,7 @@ internal sealed class OrgDimensions(OrgDbContext db, IDataScope scope)
             query = query.Where(p => EF.Functions.ILike(p.Name, pattern));
         }
         var positions = await query.OrderBy(p => p.Name).ThenBy(p => p.Id).Take(MaxPositions + 1)
-            .Select(p => new OrgDimensionPositionDto(p.Id, p.Name, p.Category, p.Function, p.CategorySource != DimensionSources.OneC)).ToListAsync(ct);
+            .Select(p => new OrgDimensionPositionDto(p.Id, p.Name, p.Category, p.FunctionName ?? p.Function, p.CategorySource != DimensionSources.OneC)).ToListAsync(ct);
         var categories = await db.Positions.AsNoTracking().Where(p => p.Category != null).Select(p => p.Category!).Distinct().OrderBy(c => c).ToListAsync(ct);
         return new OrgDimensionsDto(enterprises, positions.Take(MaxPositions).ToList(), positions.Count > MaxPositions, withoutCategory,
             enterprises.Where(e => e.Cluster != null).Select(e => e.Cluster!).Distinct().Order(StringComparer.CurrentCulture).ToList(), categories);

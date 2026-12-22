@@ -45,7 +45,7 @@ interface Cut { key: string; rows: LearningDashboardRowDto[]; need: boolean }
           <ui-form-field #fld4 [label]="'development.dashboard.function' | transloco">
             <select [id]="fld4.controlId" (change)="set({ function: $any($event.target).value })" data-test="db-function">
               <option value="">{{ 'development.dashboard.all' | transloco }}</option>
-              @for (v of d.options.functions; track v) { <option [value]="v" [selected]="v === filter().function">{{ v }}</option> }
+              @for (v of d.options.functions; track v.value) { <option [value]="v.value" [selected]="v.value === filter().function">{{ v.label }}</option> }
             </select>
           </ui-form-field>
           <ui-form-field #fld5 [label]="'development.dashboard.category' | transloco">
