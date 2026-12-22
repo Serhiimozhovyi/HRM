@@ -274,6 +274,30 @@ internal sealed class DevelopmentJobs(
         return done;
     }
 
+    public async Task<int> RunMonthlyReport(CancellationToken ct = default)
+    {
+        if (!await toggles.IsEnabled(DevelopmentFeatureKeys.Module, ct) || !await toggles.IsEnabled(DevelopmentFeatureKeys.Events, ct)) return 0;
+        var hour = await DevelopmentSettings.Bounded(settings, MonthlyReports.ReportHour, MonthlyReports.DefaultReportHour, 0, 23, logger, ct);
+        if (TimeZoneInfo.ConvertTime(time.GetUtcNow(), Kyiv.Zone).Hour < hour) return 0;
+        List<string> months;
+        await using (var scope = scopes.CreateAsyncScope()) months = await scope.ServiceProvider.GetRequiredService<MonthlyReports>().Due(ct);
+        var done = 0;
+        foreach (var month in months)
+        {
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<MonthlyReports>().Generate(month, byJob: true, ct);
+                done++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning("Місячний звіт {Month} не сформовано ({ErrorType}); наступний запуск спробує знову", month, ex.GetType().Name);
+            }
+        }
+        return done;
+    }
+
     private async Task<int> EachEvent(Guid id, Func<TrainingEventWorker, CancellationToken, Task<bool>> action, CancellationToken ct)
     {
         try

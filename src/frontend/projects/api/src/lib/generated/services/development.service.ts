@@ -73,6 +73,8 @@ import { DevelopmentPlanDto } from '../models/development-plan-dto';
 import { DevelopmentPlanPageDto } from '../models/development-plan-page-dto';
 import { discardLearningTriggerRun } from '../fn/development/discard-learning-trigger-run';
 import { DiscardLearningTriggerRun$Params } from '../fn/development/discard-learning-trigger-run';
+import { downloadMonthlyTrainingReport } from '../fn/development/download-monthly-training-report';
+import { DownloadMonthlyTrainingReport$Params } from '../fn/development/download-monthly-training-report';
 import { enrolLearningProgram } from '../fn/development/enrol-learning-program';
 import { EnrolLearningProgram$Params } from '../fn/development/enrol-learning-program';
 import { exportLearningAssignments } from '../fn/development/export-learning-assignments';
@@ -111,6 +113,8 @@ import { getReserveSummary } from '../fn/development/get-reserve-summary';
 import { GetReserveSummary$Params } from '../fn/development/get-reserve-summary';
 import { getTrainingCalendar } from '../fn/development/get-training-calendar';
 import { GetTrainingCalendar$Params } from '../fn/development/get-training-calendar';
+import { getTrainingDashboard } from '../fn/development/get-training-dashboard';
+import { GetTrainingDashboard$Params } from '../fn/development/get-training-dashboard';
 import { getTrainingEvent } from '../fn/development/get-training-event';
 import { GetTrainingEvent$Params } from '../fn/development/get-training-event';
 import { getTrainingEventFact } from '../fn/development/get-training-event-fact';
@@ -134,6 +138,7 @@ import { LearningBulkResultDto } from '../models/learning-bulk-result-dto';
 import { LearningCompletionDto } from '../models/learning-completion-dto';
 import { LearningCourseDto } from '../models/learning-course-dto';
 import { LearningCoursePageDto } from '../models/learning-course-page-dto';
+import { LearningDashboardDto } from '../models/learning-dashboard-dto';
 import { LearningEventAddResultDto } from '../models/learning-event-add-result-dto';
 import { LearningEventDepartmentDto } from '../models/learning-event-department-dto';
 import { LearningEventDto } from '../models/learning-event-dto';
@@ -147,6 +152,8 @@ import { LearningExchangePageDto } from '../models/learning-exchange-page-dto';
 import { LearningImportReportDto } from '../models/learning-import-report-dto';
 import { LearningLmsStatusDto } from '../models/learning-lms-status-dto';
 import { LearningMineDto } from '../models/learning-mine-dto';
+import { LearningMonthlyReportDto } from '../models/learning-monthly-report-dto';
+import { LearningMonthlyReportListDto } from '../models/learning-monthly-report-list-dto';
 import { LearningMyEventDto } from '../models/learning-my-event-dto';
 import { LearningNeedCalcDto } from '../models/learning-need-calc-dto';
 import { LearningNeedCalcListDto } from '../models/learning-need-calc-list-dto';
@@ -208,6 +215,8 @@ import { listLmsExchanges } from '../fn/development/list-lms-exchanges';
 import { ListLmsExchanges$Params } from '../fn/development/list-lms-exchanges';
 import { listLmsPendingEnrolments } from '../fn/development/list-lms-pending-enrolments';
 import { ListLmsPendingEnrolments$Params } from '../fn/development/list-lms-pending-enrolments';
+import { listMonthlyTrainingReports } from '../fn/development/list-monthly-training-reports';
+import { ListMonthlyTrainingReports$Params } from '../fn/development/list-monthly-training-reports';
 import { listMyTrainingEvents } from '../fn/development/list-my-training-events';
 import { ListMyTrainingEvents$Params } from '../fn/development/list-my-training-events';
 import { listNeedCalcs } from '../fn/development/list-need-calcs';
@@ -245,6 +254,8 @@ import { recordLearningCompletion } from '../fn/development/record-learning-comp
 import { RecordLearningCompletion$Params } from '../fn/development/record-learning-completion';
 import { recordTrainingEventFact } from '../fn/development/record-training-event-fact';
 import { RecordTrainingEventFact$Params } from '../fn/development/record-training-event-fact';
+import { regenerateMonthlyTrainingReport } from '../fn/development/regenerate-monthly-training-report';
+import { RegenerateMonthlyTrainingReport$Params } from '../fn/development/regenerate-monthly-training-report';
 import { removeTrainingEventParticipant } from '../fn/development/remove-training-event-participant';
 import { RemoveTrainingEventParticipant$Params } from '../fn/development/remove-training-event-participant';
 import { reopenDevelopmentAction } from '../fn/development/reopen-development-action';
@@ -1754,6 +1765,130 @@ export class DevelopmentService extends BaseService {
     const resp = this.listBriefingCandidates$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<Array<LearningEventPersonHitDto>>): Array<LearningEventPersonHitDto> => r.body)
+    );
+  }
+
+  /** Path part for operation `getTrainingDashboard()` */
+  static readonly GetTrainingDashboardPath = '/api/v1/development/dashboard';
+
+  /**
+   * Потреба, заплановано, проведено, інструктажі за місяць, квартал або рік (типово — поточний рік) у межах області. Без ПІБ. Код: period_invalid (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getTrainingDashboard()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTrainingDashboard$Response(params?: GetTrainingDashboard$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningDashboardDto>> {
+    const obs = getTrainingDashboard(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Потреба, заплановано, проведено, інструктажі за місяць, квартал або рік (типово — поточний рік) у межах області. Без ПІБ. Код: period_invalid (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getTrainingDashboard$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getTrainingDashboard(params?: GetTrainingDashboard$Params, context?: HttpContext): Observable<LearningDashboardDto> {
+    const resp = this.getTrainingDashboard$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningDashboardDto>): LearningDashboardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listMonthlyTrainingReports()` */
+  static readonly ListMonthlyTrainingReportsPath = '/api/v1/development/reports/monthly';
+
+  /**
+   * Сформовані місячні звіти, від останнього. Область вужча за «все» — без підсумків і без завантаження.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listMonthlyTrainingReports()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMonthlyTrainingReports$Response(params?: ListMonthlyTrainingReports$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningMonthlyReportListDto>> {
+    const obs = listMonthlyTrainingReports(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Сформовані місячні звіти, від останнього. Область вужча за «все» — без підсумків і без завантаження.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listMonthlyTrainingReports$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listMonthlyTrainingReports(params?: ListMonthlyTrainingReports$Params, context?: HttpContext): Observable<LearningMonthlyReportListDto> {
+    const resp = this.listMonthlyTrainingReports$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningMonthlyReportListDto>): LearningMonthlyReportListDto => r.body)
+    );
+  }
+
+  /** Path part for operation `downloadMonthlyTrainingReport()` */
+  static readonly DownloadMonthlyTrainingReportPath = '/api/v1/development/reports/monthly/{month}/{version}/file';
+
+  /**
+   * Файл xlsx про всю компанію: лише область «все», інакше 403. Завантаження — у журналі доступу. Код: report_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `downloadMonthlyTrainingReport()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  downloadMonthlyTrainingReport$Response(params: DownloadMonthlyTrainingReport$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = downloadMonthlyTrainingReport(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Файл xlsx про всю компанію: лише область «все», інакше 403. Завантаження — у журналі доступу. Код: report_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `downloadMonthlyTrainingReport$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  downloadMonthlyTrainingReport(params: DownloadMonthlyTrainingReport$Params, context?: HttpContext): Observable<string> {
+    const resp = this.downloadMonthlyTrainingReport$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
+    );
+  }
+
+  /** Path part for operation `regenerateMonthlyTrainingReport()` */
+  static readonly RegenerateMonthlyTrainingReportPath = '/api/v1/development/reports/monthly/{month}';
+
+  /**
+   * Нова версія звіту за закритий місяць (yyyy-MM, до 24 місяців тому), без листів. Лише область «все». Код: month_invalid (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `regenerateMonthlyTrainingReport()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  regenerateMonthlyTrainingReport$Response(params: RegenerateMonthlyTrainingReport$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningMonthlyReportDto>> {
+    const obs = regenerateMonthlyTrainingReport(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Нова версія звіту за закритий місяць (yyyy-MM, до 24 місяців тому), без листів. Лише область «все». Код: month_invalid (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `regenerateMonthlyTrainingReport$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  regenerateMonthlyTrainingReport(params: RegenerateMonthlyTrainingReport$Params, context?: HttpContext): Observable<LearningMonthlyReportDto> {
+    const resp = this.regenerateMonthlyTrainingReport$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningMonthlyReportDto>): LearningMonthlyReportDto => r.body)
     );
   }
 

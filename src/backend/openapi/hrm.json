@@ -12780,6 +12780,189 @@
         }
       }
     },
+    "/api/v1/development/dashboard": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Потреба, заплановано, проведено, інструктажі за місяць, квартал або рік (типово — поточний рік) у межах області. Без ПІБ. Код: period_invalid (422).",
+        "operationId": "getTrainingDashboard",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "quarter",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "enterpriseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "function",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "courseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningDashboardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reports/monthly": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Сформовані місячні звіти, від останнього. Область вужча за «все» — без підсумків і без завантаження.",
+        "operationId": "listMonthlyTrainingReports",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningMonthlyReportListDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reports/monthly/{month}/{version}/file": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Файл xlsx про всю компанію: лише область «все», інакше 403. Завантаження — у журналі доступу. Код: report_not_found (404).",
+        "operationId": "downloadMonthlyTrainingReport",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/reports/monthly/{month}": {
+      "post": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Нова версія звіту за закритий місяць (yyyy-MM, до 24 місяців тому), без листів. Лише область «все». Код: month_invalid (422).",
+        "operationId": "regenerateMonthlyTrainingReport",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningMonthlyReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/development/events/{id}/participants": {
       "get": {
         "tags": [
@@ -31755,6 +31938,297 @@
           }
         }
       },
+      "LearningDashboardDto": {
+        "required": [
+          "from",
+          "to",
+          "need",
+          "total",
+          "events",
+          "byEnterprise",
+          "byCluster",
+          "byFunction",
+          "byCategory",
+          "byCourse",
+          "options",
+          "partial"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "need": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LearningDashboardNeedDto"
+              }
+            ]
+          },
+          "total": {
+            "$ref": "#/components/schemas/LearningTrainingStatDto"
+          },
+          "events": {
+            "$ref": "#/components/schemas/LearningDashboardEventsDto"
+          },
+          "byEnterprise": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardRowDto"
+            }
+          },
+          "byCluster": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardRowDto"
+            }
+          },
+          "byFunction": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardRowDto"
+            }
+          },
+          "byCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardRowDto"
+            }
+          },
+          "byCourse": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardRowDto"
+            }
+          },
+          "options": {
+            "$ref": "#/components/schemas/LearningDashboardOptionsDto"
+          },
+          "partial": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LearningDashboardEventsDto": {
+        "required": [
+          "planned",
+          "inProgress",
+          "done",
+          "cancelled",
+          "rescheduled",
+          "briefings"
+        ],
+        "type": "object",
+        "properties": {
+          "planned": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "inProgress": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "done": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "cancelled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rescheduled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "briefings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningDashboardNeedDto": {
+        "required": [
+          "calculatedAt",
+          "people",
+          "need",
+          "done",
+          "percent"
+        ],
+        "type": "object",
+        "properties": {
+          "calculatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "need": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "done": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningDashboardOptionDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "LearningDashboardOptionsDto": {
+        "required": [
+          "enterprises",
+          "functions",
+          "categories",
+          "courses"
+        ],
+        "type": "object",
+        "properties": {
+          "enterprises": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardOptionDto"
+            }
+          },
+          "functions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningDashboardOptionDto"
+            }
+          }
+        }
+      },
+      "LearningDashboardRowDto": {
+        "required": [
+          "name",
+          "stat",
+          "need",
+          "needDone",
+          "percent"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stat": {
+            "$ref": "#/components/schemas/LearningTrainingStatDto"
+          },
+          "need": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "needDone": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "percent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "LearningDueBody": {
         "required": [
           "dueOn",
@@ -32997,6 +33471,128 @@
             "items": {
               "$ref": "#/components/schemas/MyLearningProgramDto"
             }
+          }
+        }
+      },
+      "LearningMonthlyReportDto": {
+        "required": [
+          "month",
+          "version",
+          "generatedAt",
+          "byJob",
+          "corrected",
+          "totals"
+        ],
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "byJob": {
+            "type": "boolean"
+          },
+          "corrected": {
+            "type": "boolean"
+          },
+          "totals": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LearningMonthlyTotalsDto"
+              }
+            ]
+          }
+        }
+      },
+      "LearningMonthlyReportListDto": {
+        "required": [
+          "items",
+          "canDownload",
+          "canGenerate"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningMonthlyReportDto"
+            }
+          },
+          "canDownload": {
+            "type": "boolean"
+          },
+          "canGenerate": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LearningMonthlyTotalsDto": {
+        "required": [
+          "events",
+          "done",
+          "cancelled",
+          "rescheduled",
+          "briefings",
+          "stat"
+        ],
+        "type": "object",
+        "properties": {
+          "events": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "done": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "cancelled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "rescheduled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "briefings": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "stat": {
+            "$ref": "#/components/schemas/LearningTrainingStatDto"
           }
         }
       },
@@ -34621,6 +35217,94 @@
             "format": "int32"
           },
           "mandatoryCompletionPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "LearningTrainingStatDto": {
+        "required": [
+          "plannedPeople",
+          "plannedParticipations",
+          "attendedPeople",
+          "attendedParticipations",
+          "hours",
+          "briefedPeople",
+          "briefedParticipations",
+          "briefingHours",
+          "outsideCount"
+        ],
+        "type": "object",
+        "properties": {
+          "plannedPeople": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "plannedParticipations": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "attendedPeople": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "attendedParticipations": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "briefedPeople": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "briefedParticipations": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "briefingHours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "outsideCount": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",

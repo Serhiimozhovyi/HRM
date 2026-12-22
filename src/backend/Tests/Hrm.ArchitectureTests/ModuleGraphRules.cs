@@ -342,9 +342,9 @@ public class ModuleGraphRules
         events.SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
             .Select(a => a.Name).Order().ToList()
             .ShouldBe(["development.assigned", "development.due-soon", "development.event-cancelled", "development.event-reminder", "development.event-rescheduled",
-                "development.idp-activated", "development.idp-review-due", "development.idp-updated", "development.overdue", "development.plans-purged",
+                "development.idp-activated", "development.idp-review-due", "development.idp-updated", "development.monthly-report-ready", "development.overdue", "development.plans-purged",
                 "development.program-assigned", "development.purged", "development.request-received", "development.team-digest"]);
-        var allowed = new HashSet<string> { "Kind", "Week", "Step", "Version" };
+        var allowed = new HashSet<string> { "Kind", "Week", "Step", "Version", "Month" };
         foreach (var e in events)
             e.GetProperties().Where(p => p.PropertyType == typeof(string) && !allowed.Contains(p.Name)).Select(p => $"{e.Name}.{p.Name}").ShouldBeEmpty();
     }

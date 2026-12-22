@@ -122,8 +122,14 @@ public static class DevelopmentTemplateCodes
     /// <summary>Захід скасовано (учасникам і відповідальному); причини в повідомленні немає.</summary>
     public const string EventCancelled = "development.event-cancelled";
 
+    /// <summary>Місячний звіт сформовано (тим, хто має право на звіт в області «все»): місяць, версія, посилання.</summary>
+    public const string MonthlyReport = "development.monthly-report";
+
+    /// <summary>Виправлена версія місячного звіту: дані змінилися після попередньої (Q-295).</summary>
+    public const string MonthlyReportCorrected = "development.monthly-report-corrected";
+
     public static readonly IReadOnlyList<string> AllowedModelKeys =
-        ["course", "date", "days", "count", "department", "link", "no_account", "program", "time", "place", "link_text"];
+        ["month", "version", "course", "date", "days", "count", "department", "link", "no_account", "program", "time", "place", "link_text"];
 
     /// <summary>Кидає <see cref="ArgumentException"/>, якщо шаблон розвитку отримав змінну поза білим списком.</summary>
     public static void EnsureModel(string templateCode, IEnumerable<string> keys)

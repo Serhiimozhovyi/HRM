@@ -41,6 +41,10 @@ interface Draft {
     <ui-page-header [title]="'development.events.title' | transloco" [subtitle]="'development.events.subtitle' | transloco">
       <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
       @if (canBrief) { <a routerLink="/development/briefings" data-test="ev-briefings">{{ 'development.briefings.title' | transloco }}</a> }
+      @if (canReport) {
+        <a routerLink="/development/dashboard" data-test="ev-dashboard">{{ 'development.dashboard.title' | transloco }}</a>
+        <a routerLink="/development/reports" data-test="ev-reports">{{ 'development.reports.title' | transloco }}</a>
+      }
       @if (canManage) { <button uiButton variant="primary" type="button" (click)="create()" data-test="ev-create">{{ 'development.events.create' | transloco }}</button> }
     </ui-page-header>
     @if (off()) {
@@ -251,6 +255,7 @@ export class TrainingEvents {
 
   protected readonly canManage = this.auth.hasPermission(PERMISSIONS.learningEventsManage);
   protected readonly canEnroll = this.canManage || this.auth.hasPermission(PERMISSIONS.learningEventsFact);
+  protected readonly canReport = this.auth.hasPermission(PERMISSIONS.learningEventsReport);
   protected readonly canBrief = this.auth.hasPermission(PERMISSIONS.learningBriefingRecord);
   protected readonly weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
   private readonly now = new Date();

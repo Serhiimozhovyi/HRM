@@ -41,6 +41,8 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
     public DbSet<BriefingParticipant> BriefingParticipants => Set<BriefingParticipant>();
     public DbSet<EventReminder> EventReminders => Set<EventReminder>();
     public DbSet<MonthlyReport> MonthlyReports => Set<MonthlyReport>();
+    public DbSet<MonthlyReportFile> MonthlyReportFiles => Set<MonthlyReportFile>();
+    public DbSet<MonthlyReportChange> MonthlyReportChanges => Set<MonthlyReportChange>();
 
     /// <summary>
     /// Не пишуться в <c>audit.change_log</c>: події тригерів — службові рядки з id (до десятків тисяч за прохід); кадровий резерв (ключові посади, номінації,
@@ -408,9 +410,22 @@ public sealed class DevelopmentDbContext(DbContextOptions<DevelopmentDbContext> 
         {
             b.ToTable("monthly_report");
             b.Property(x => x.Month).HasMaxLength(7);
-            b.Property(x => x.FileKey).HasMaxLength(200);
             b.Property(x => x.TotalsJson).HasColumnName("totals").HasColumnType("jsonb");
             b.HasIndex(x => new { x.Month, x.Version }).IsUnique();
+        });
+        modelBuilder.Entity<MonthlyReportFile>(b =>
+        {
+            b.ToTable("monthly_report_file");
+            b.HasKey(x => x.ReportId);
+            b.HasOne<MonthlyReport>().WithOne().HasForeignKey<MonthlyReportFile>(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<MonthlyReportChange>(b =>
+        {
+            b.ToTable("monthly_report_change");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.Month).HasMaxLength(7);
+            b.HasIndex(x => x.Month);
         });
     }
 }

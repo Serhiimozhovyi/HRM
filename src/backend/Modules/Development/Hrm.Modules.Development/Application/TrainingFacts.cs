@@ -62,6 +62,7 @@ internal sealed class TrainingFacts(
         }
 
         var hours = Math.Round(b.ActualDurationHours, 2);
+        await MonthlyReports.Changed(db, [Counted(e), b.ActualDate], time, ct);
         e.SetFact(b.ActualDate, hours, access.Me, now);
         db.Touch(e);
         await Apply(e, e.ActualDate, attended, hours, now, ct);
@@ -81,6 +82,7 @@ internal sealed class TrainingFacts(
         if (!Editable(e)) throw Locked(e);
         db.Entry(e).Property<uint>("xmin").OriginalValue = version;
         var now = time.GetUtcNow();
+        await MonthlyReports.Changed(db, [Counted(e), Kyiv.DateOf(e.StartsAt)], time, ct);
         e.WithdrawFact(now);
         db.Touch(e);
         db.TrainingParticipants.RemoveRange(participants.Where(p => !p.Planned));
@@ -227,6 +229,9 @@ internal sealed class TrainingFacts(
         }
         await db.SaveChangesAsync(ct);
     }
+
+    /// <summary>День, за яким захід зараз потрапляє в місячний звіт.</summary>
+    private static DateOnly Counted(TrainingEvent e) => e.ActualDate ?? Kyiv.DateOf(e.StartsAt);
 
     private bool Editable(TrainingEvent e) =>
         e.Status != TrainingEventStatuses.Cancelled && (e.ActualDate is not { } on || FactRules.Editable(on, Kyiv.Today(time), e.FactAt is { } at ? Kyiv.DateOf(at) : null));

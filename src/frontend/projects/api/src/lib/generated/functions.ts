@@ -665,6 +665,14 @@ export type { GetBriefingOptions$Params as GetBriefingOptions$Params } from './f
 export { getBriefingOptions as getBriefingOptions } from './fn/development/get-briefing-options';
 export type { ListBriefingCandidates$Params as ListBriefingCandidates$Params } from './fn/development/list-briefing-candidates';
 export { listBriefingCandidates as listBriefingCandidates } from './fn/development/list-briefing-candidates';
+export type { GetTrainingDashboard$Params as GetTrainingDashboard$Params } from './fn/development/get-training-dashboard';
+export { getTrainingDashboard as getTrainingDashboard } from './fn/development/get-training-dashboard';
+export type { ListMonthlyTrainingReports$Params as ListMonthlyTrainingReports$Params } from './fn/development/list-monthly-training-reports';
+export { listMonthlyTrainingReports as listMonthlyTrainingReports } from './fn/development/list-monthly-training-reports';
+export type { DownloadMonthlyTrainingReport$Params as DownloadMonthlyTrainingReport$Params } from './fn/development/download-monthly-training-report';
+export { downloadMonthlyTrainingReport as downloadMonthlyTrainingReport } from './fn/development/download-monthly-training-report';
+export type { RegenerateMonthlyTrainingReport$Params as RegenerateMonthlyTrainingReport$Params } from './fn/development/regenerate-monthly-training-report';
+export { regenerateMonthlyTrainingReport as regenerateMonthlyTrainingReport } from './fn/development/regenerate-monthly-training-report';
 export type { ListTrainingEventParticipants$Params as ListTrainingEventParticipants$Params } from './fn/development/list-training-event-participants';
 export { listTrainingEventParticipants as listTrainingEventParticipants } from './fn/development/list-training-event-participants';
 export type { AddTrainingEventParticipants$Params as AddTrainingEventParticipants$Params } from './fn/development/add-training-event-participants';

@@ -72,8 +72,12 @@ internal sealed class TrainingEvents(
         if (course.Status != CourseStatuses.Active) throw new AppException("course_archived", "Захід можна створити лише для активного курсу.", 409);
         var fields = await Fields(body, course.DefaultDurationHours, scope, ct);
         var e = TrainingEvent.Create(course.Id, fields);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Захід можна завести й заднім числом: закритий місяць отримає нову версію звіту.
+        await MonthlyReports.Changed(db, [Kyiv.DateOf(e.StartsAt)], time, ct);
         db.TrainingEvents.Add(e);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return (await Dtos([(e, db.Entry(e).Property<uint>("xmin").CurrentValue)], ct))[0];
     }
 
@@ -103,6 +107,7 @@ internal sealed class TrainingEvents(
         if ((fields.StartsAt != e.StartsAt || fields.EndsAt != e.EndsAt) && (count > 0 || await db.EventReminders.AnyAsync(r => r.EventId == id, ct)))
             throw new AppException("dates_locked", "Люди вже знають дату заходу: змініть її через «Перенести», щоб усі отримали повідомлення.", 409);
         if (body.Version is { } v) db.Entry(e).Property<uint>("xmin").OriginalValue = v;
+        await MonthlyReports.Changed(db, [Kyiv.DateOf(e.StartsAt), Kyiv.DateOf(fields.StartsAt)], time, ct);
         e.Apply(fields);
         db.Touch(e);
         await db.SaveChangesAsync(ct);
@@ -139,6 +144,7 @@ internal sealed class TrainingEvents(
         e.Cancel(reason);
         await worker.Announce(e, EventReminderSteps.Cancelled, [], ct);
         db.Publish(new TrainingEventCancelled(e.Id, e.RescheduleCount), time);
+        await MonthlyReports.Changed(db, [Kyiv.DateOf(e.StartsAt)], time, ct);
         return await SaveManaged(e, tx, ct);
     }
 
