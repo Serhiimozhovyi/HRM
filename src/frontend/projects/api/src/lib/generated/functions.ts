@@ -643,6 +643,16 @@ export type { GetTrainingEvent$Params as GetTrainingEvent$Params } from './fn/de
 export { getTrainingEvent as getTrainingEvent } from './fn/development/get-training-event';
 export type { UpdateTrainingEvent$Params as UpdateTrainingEvent$Params } from './fn/development/update-training-event';
 export { updateTrainingEvent as updateTrainingEvent } from './fn/development/update-training-event';
+export type { RescheduleTrainingEvent$Params as RescheduleTrainingEvent$Params } from './fn/development/reschedule-training-event';
+export { rescheduleTrainingEvent as rescheduleTrainingEvent } from './fn/development/reschedule-training-event';
+export type { CancelTrainingEvent$Params as CancelTrainingEvent$Params } from './fn/development/cancel-training-event';
+export { cancelTrainingEvent as cancelTrainingEvent } from './fn/development/cancel-training-event';
+export type { ListTrainingEventReschedules$Params as ListTrainingEventReschedules$Params } from './fn/development/list-training-event-reschedules';
+export { listTrainingEventReschedules as listTrainingEventReschedules } from './fn/development/list-training-event-reschedules';
+export type { ListMyTrainingEvents$Params as ListMyTrainingEvents$Params } from './fn/development/list-my-training-events';
+export { listMyTrainingEvents as listMyTrainingEvents } from './fn/development/list-my-training-events';
+export type { GetMyTrainingEvent$Params as GetMyTrainingEvent$Params } from './fn/development/get-my-training-event';
+export { getMyTrainingEvent as getMyTrainingEvent } from './fn/development/get-my-training-event';
 export type { ListTrainingEventParticipants$Params as ListTrainingEventParticipants$Params } from './fn/development/list-training-event-participants';
 export { listTrainingEventParticipants as listTrainingEventParticipants } from './fn/development/list-training-event-participants';
 export type { AddTrainingEventParticipants$Params as AddTrainingEventParticipants$Params } from './fn/development/add-training-event-participants';

@@ -59,6 +59,14 @@ public interface IAccessDirectory
         return result;
     }
 
+    /// <summary>Особа → активний обліковий запис (якщо їх кілька — найстаріший з активних): кому повідомлення справді дійде. Осіб лише з вимкненими записами в результаті немає.</summary>
+    async Task<IReadOnlyDictionary<Guid, Guid>> FindActiveUsersByEmployees(IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default)
+    {
+        var found = await FindUsersByEmployees(employeeIds, ct);
+        var active = (await GetActiveUsers(found.Values.Distinct().ToList(), ct)).Select(u => u.UserId).ToHashSet();
+        return found.Where(x => active.Contains(x.Value)).ToDictionary(x => x.Key, x => x.Value);
+    }
+
     /// <summary>Пакетний <see cref="FindUsersByPermission(string, Guid, CancellationToken)"/>: підрозділ → користувачі (один запит призначень ролей на всі підрозділи).</summary>
     async Task<IReadOnlyDictionary<Guid, IReadOnlyList<UserRef>>> FindUsersByPermission(string permission, IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default)
     {
