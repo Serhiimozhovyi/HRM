@@ -48,7 +48,7 @@ describe('ExitCreate', () => {
     expect(create).not.toHaveBeenCalled(); // останній день обов'язковий
 
     const set = (sel: string, v: string, ev = 'input') => { const i = el.querySelector(sel) as HTMLInputElement; i.value = v; i.dispatchEvent(new Event(ev)); };
-    set('[data-test="create-last-day"]', '2026-12-30');
+    set('[data-test="create-last-day"] input', '2026-12-30');
     set('[data-test="create-category"]', 'voluntary', 'change');
     submit();
     await fixture.whenStable();

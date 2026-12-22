@@ -269,7 +269,7 @@ describe('Адаптація: справи й задачі, стан списк�
     const h = await openList(url, CaseList);
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ status: 'probation', startFrom: '2026-12-01', overdue: true }));
     expect((h.el.querySelector('[data-test="filter-status"]') as HTMLSelectElement).value).toBe('probation');
-    expect((h.el.querySelector('[data-test="filter-from"]') as HTMLInputElement).value).toBe('2026-12-01');
+    expect((h.el.querySelector('[data-test="filter-from"] input') as HTMLInputElement).value).toBe('01.12.2026');
     expect((h.el.querySelector('[data-test="filter-overdue"]') as HTMLInputElement).checked).toBe(true);
     const { focused, row } = await openRowAndGoBack(h, url, 'c2');
     expect(row).not.toBeNull();
@@ -304,7 +304,7 @@ describe('Звільнення: стан списку', () => {
     const url = '/offboarding?from=2026-12-14&to=2026-12-20&status=in_progress';
     const h = await openList(url, ExitList);
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ from: '2026-12-14', to: '2026-12-20', status: 'in_progress' }));
-    expect((h.el.querySelector('[data-test="filter-to"]') as HTMLInputElement).value).toBe('2026-12-20');
+    expect((h.el.querySelector('[data-test="filter-to"] input') as HTMLInputElement).value).toBe('20.12.2026');
     const { focused, row } = await openRowAndGoBack(h, url, 'e2');
     expect(row).not.toBeNull();
     expect(focused).toBe(row);
@@ -396,7 +396,7 @@ describe('Психологічна служба: стан списків', () =>
     const h = await openList(url, ConsultationList);
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ status: 'draft', topic: 't1', from: '2026-12-01' }));
     expect((h.el.querySelector('[data-test="filter-status"]') as HTMLSelectElement).value).toBe('draft');
-    expect((h.el.querySelector('[data-test="filter-from"]') as HTMLInputElement).value).toBe('2026-12-01');
+    expect((h.el.querySelector('[data-test="filter-from"] input') as HTMLInputElement).value).toBe('01.12.2026');
     const { focused, row: r } = await openRowAndGoBack(h, url, 'p2');
     expect(r).not.toBeNull();
     expect(focused).toBe(r);

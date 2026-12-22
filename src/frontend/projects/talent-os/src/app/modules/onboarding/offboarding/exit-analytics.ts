@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { DepartmentDto, ExitAnalyticsCell, ExitAnalyticsDto, OffboardingService, OrgService } from 'api';
-import { UiEmptyState, UiFormField, UiPageHeader } from 'ui';
+import { UiEmptyState, UiFormField, UiPageHeader, UiDateInput } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { PERMISSIONS } from '../../../core/permissions';
@@ -18,7 +18,7 @@ const PERIODS = ['month', 'quarter', 'year'] as const;
  */
 @Component({
   selector: 'app-exit-analytics',
-  imports: [TranslocoPipe, KyivDatePipe, UiPageHeader, UiFormField, UiEmptyState],
+  imports: [UiDateInput, TranslocoPipe, KyivDatePipe, UiPageHeader, UiFormField, UiEmptyState],
   template: `
     <ui-page-header [title]="'offboarding.analytics.title' | transloco" [subtitle]="'offboarding.analytics.subtitle' | transloco" [crumbs]="'offboarding.list.title' | transloco" />
     @if (off()) {
@@ -31,7 +31,7 @@ const PERIODS = ['month', 'quarter', 'year'] as const;
           </select>
         </ui-form-field>
         <ui-form-field #fr [label]="'offboarding.analytics.from' | transloco" [hint]="'offboarding.analytics.fromHint' | transloco">
-          <input [id]="fr.controlId" type="date" [value]="from()" (change)="setFrom($any($event.target).value)" data-test="analytics-from" />
+          <ui-date-input [inputId]="fr.controlId" [value]="from()" (valueChange)="setFrom($event)" data-test="analytics-from" />
         </ui-form-field>
         @if (departments().length) {
           <ui-form-field #dp [label]="'onboarding.list.department' | transloco">

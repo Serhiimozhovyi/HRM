@@ -2,14 +2,14 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, ou
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { ExitReferenceDto, OffboardingService, OnboardingService, TaskDto } from 'api';
-import { UiButton, UiDialog, UiFormField } from 'ui';
+import { UiButton, UiDialog, UiFormField, UiDateInput } from 'ui';
 import { trimOrNull } from '../../common';
 import { EXIT_ROLES } from '../offboarding-common';
 
 /** Додати пункт у обхідний лист («Здати агродрон і пульт») або змінити наявний (назва, опис, виконавець, строк). */
 @Component({
   selector: 'app-exit-task-dialog',
-  imports: [ReactiveFormsModule, TranslocoPipe, UiDialog, UiButton, UiFormField],
+  imports: [UiDateInput, ReactiveFormsModule, TranslocoPipe, UiDialog, UiButton, UiFormField],
   template: `
     <ui-dialog [title]="(task() ? 'offboarding.taskForm.editTitle' : 'offboarding.taskForm.addTitle') | transloco" [closeLabel]="'app.close' | transloco" (closed)="closed.emit()">
       <form id="exit-task-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
@@ -49,7 +49,7 @@ import { EXIT_ROLES } from '../offboarding-common';
         </div>
         <div class="two">
           <ui-form-field #dd [label]="'onboarding.taskForm.dueDate' | transloco">
-            <input [id]="dd.controlId" type="date" formControlName="dueDate" data-test="exit-task-due" />
+            <ui-date-input [inputId]="dd.controlId" formControlName="dueDate" data-test="exit-task-due" />
           </ui-form-field>
           @if (!task()) {
             <ui-form-field #of [label]="'onboarding.taskForm.offsetDays' | transloco" [hint]="'offboarding.taskForm.offsetHint' | transloco">

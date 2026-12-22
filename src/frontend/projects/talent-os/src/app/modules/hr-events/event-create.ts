@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnDestroy, af
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DepartmentDto, HrEventCardDto, HrEventCreateBody, HrEventsService, HrRequestPersonDto, HrRequestsService, OrgService, StaffingUnitDto } from 'api';
 import { Subject, Subscription, catchError, debounceTime, distinctUntilChanged, of, switchMap } from 'rxjs';
-import { UiButton, UiDrawer, UiFormField } from 'ui';
+import { UiButton, UiDrawer, UiFormField, UiDateInput } from 'ui';
 import { EVENT_STYLES, KINDS, errorText, newKey, problemCode, quiet } from './hr-events-common';
 
 type Field = 'kind' | 'person' | 'date' | 'target' | null;
@@ -14,7 +14,7 @@ type Field = 'kind' | 'person' | 'date' | 'target' | null;
  */
 @Component({
   selector: 'app-event-create',
-  imports: [TranslocoPipe, UiDrawer, UiButton, UiFormField],
+  imports: [UiDateInput, TranslocoPipe, UiDrawer, UiButton, UiFormField],
   template: `
     <ui-drawer [title]="'hrEvents.create.title' | transloco" [subtitle]="'hrEvents.create.subtitle' | transloco" [closeLabel]="'app.close' | transloco" (closed)="closed.emit()" data-test="create-panel">
       @if (duplicate()) {
@@ -64,8 +64,8 @@ type Field = 'kind' | 'person' | 'date' | 'target' | null;
         </fieldset>
 
         <ui-form-field #d [label]="'hrEvents.create.date' | transloco" [required]="true" [error]="fieldError() === 'date' ? error() : ''">
-          <input [id]="d.controlId" type="date" [value]="date()" (input)="date.set($any($event.target).value); touch()" [attr.aria-invalid]="fieldError() === 'date' ? 'true' : null"
-                 [attr.aria-describedby]="fieldError() === 'date' ? d.controlId + '-error' : null" data-test="create-date" />
+          <ui-date-input [inputId]="d.controlId" [value]="date()" (valueChange)="date.set($event); touch()" [invalid]="fieldError() === 'date'"
+                 [describedBy]="fieldError() === 'date' ? d.controlId + '-error' : null" data-test="create-date" />
         </ui-form-field>
 
         @if (needsTarget()) {
@@ -96,7 +96,7 @@ type Field = 'kind' | 'person' | 'date' | 'target' | null;
         }
         @if (kind() === 'transfer') {
           <ui-form-field #tu [label]="'hrEvents.create.until' | transloco">
-            <input [id]="tu.controlId" type="date" [value]="until()" (input)="until.set($any($event.target).value); touch()" data-test="create-until" />
+            <ui-date-input [inputId]="tu.controlId" [value]="until()" (valueChange)="until.set($event); touch()" data-test="create-until" />
           </ui-form-field>
         }
         <ui-form-field #n [label]="'hrEvents.create.note' | transloco">

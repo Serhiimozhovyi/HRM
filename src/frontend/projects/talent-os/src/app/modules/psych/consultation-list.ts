@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { ConsultationListItemDto, PsychologyService, TeamMemberDto, TopicDto } from 'api';
-import { UiButton, UiCell, UiColumn, UiDataTable, UiFormField, UiPageHeader, UiStatusBadge } from 'ui';
+import { UiButton, UiCell, UiColumn, UiDataTable, UiFormField, UiPageHeader, UiStatusBadge, UiDateInput } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { listState } from '../../core/list-state';
 import { CONSULTATION_TONE, PSYCH_STYLES, isUnavailable } from './psych-common';
@@ -12,7 +12,7 @@ import { PsychUnavailable } from './psych-unavailable';
 /** Консультації: список без нотаток із фільтрами (дата, статус, тематика, психолог); «Нова консультація» без запису. */
 @Component({
   selector: 'app-consultation-list',
-  imports: [TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiFormField, UiStatusBadge, KyivDatePipe, NewConsultationDialog, PsychUnavailable],
+  imports: [UiDateInput, TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiFormField, UiStatusBadge, KyivDatePipe, NewConsultationDialog, PsychUnavailable],
   template: `
     <ui-page-header [title]="'psych.consultations.title' | transloco" [subtitle]="'psych.consultations.subtitle' | transloco">
       <button uiButton variant="primary" type="button" (click)="creating.set(true)" data-test="new-consultation">{{ 'psych.consultations.new' | transloco }}</button>
@@ -21,8 +21,8 @@ import { PsychUnavailable } from './psych-unavailable';
       <app-psych-unavailable />
     } @else {
       <div class="filters">
-        <ui-form-field #a [label]="'psych.filter.from' | transloco"><input [id]="a.controlId" type="date" [value]="ls.v('from')" (change)="set('from', $any($event.target).value)" data-test="filter-from" /></ui-form-field>
-        <ui-form-field #b [label]="'psych.filter.to' | transloco"><input [id]="b.controlId" type="date" [value]="ls.v('to')" (change)="set('to', $any($event.target).value)" data-test="filter-to" /></ui-form-field>
+        <ui-form-field #a [label]="'psych.filter.from' | transloco"><ui-date-input [inputId]="a.controlId" [value]="ls.v('from')" (valueChange)="set('from', $event)" data-test="filter-from" /></ui-form-field>
+        <ui-form-field #b [label]="'psych.filter.to' | transloco"><ui-date-input [inputId]="b.controlId" [value]="ls.v('to')" (valueChange)="set('to', $event)" data-test="filter-to" /></ui-form-field>
         <ui-form-field #s [label]="'psych.filter.status' | transloco">
           <select [id]="s.controlId" (change)="set('status', $any($event.target).value)" data-test="filter-status">
             <option value="">{{ 'psych.filter.any' | transloco }}</option>
