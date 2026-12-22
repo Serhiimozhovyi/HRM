@@ -7,9 +7,9 @@ owners: [Serhii Mozhovyi]
 prd:
 brd: ../brd-offer-approval.md
 jira: []
-pr: []
+pr: [113]
 created: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-22
 ---
 
 # Погодження оферу — дизайн
@@ -143,3 +143,22 @@ Settings, як решта модулів; Local вмикає LocalSeeder). Ве�
 на закритій заявці — 409 `application_not_active`. Обмеження керівника прив'язане до `recruiting.decision.write`, як у #99:
 хто має це право в області заявки й не веде воронку (`recruiting.application.move`), бачить офер лише вакансій, де він автор
 заявки на підбір чи керівник штатної одиниці (`Visibility.RunsOrManagesVacancy`); інакше 404.
+
+PR 2 (реалізовано 2026-12-22), уточнення до дизайну:
+
+- **Подання** `POST /applications/{id}/offer/submit`: чернетка, етап «Офер» (409 `offer_stage_required`; на етап пускає
+  висновок психолога, ADR-0024), повні умови — посада, дата виходу, оклад, строк відповіді (422 `offer_incomplete`),
+  строк відповіді не минув (422 `offer_respond_by_passed`), для кожного кроку є хто вирішує (409 `offer_no_approver`).
+- **Рішення** `POST …/offer/decision {stepId, approve, comment}`: власний ендпоінт поверх `IManualApprovals`, а не
+  ендпоінти Processes. Processes не знає керівника вакансії, тому адресність перевіряє Recruiting: крок «Керівник» вирішує
+  лише керівник саме цієї вакансії, C&B і HRBP — за правом і областю підрозділу. Той, хто подав офер, його не погоджує.
+- **Право HRBP** — окреме `recruiting.offer.approve_hrbp`, а не спільне `approve`: інакше HRBP міг би закрити крок керівника.
+- **Вхідні** — вид `recruiting.offer-approval` із джерела Recruiting (не `processes.approval`), строк — налаштування
+  `recruiting.offer-approval-days` (2 дні). Посилання — `/recruiting/offers/{applicationId}`: C&B не має
+  `recruiting.candidate.read`, тому бачить лише умови й кроки, без даних кандидата.
+- **Дані**: `recruit.offer_approval_step` (замість `process_run_ids`), `recruit.offer_department_rule` (HRBP за підрозділом,
+  успадковується від найближчого вищого). Правило читає/змінює `GET/PUT /vacancies/{id}/offer-rules`, діє з наступного подання.
+- **Повернення** скасовує решту кроків; скасування оферу, відхилення, відкликання чи резерв кандидата (зокрема масові)
+  скасовують відкритий офер і запуски. Коментар погоджувача бачить рекрутер, тому екран попереджає не вказувати суму.
+- **Листи** `recruiting.offer.approval-requested`, `…approved`, `…returned` (застосунок і email) — без суми й без тексту коментаря.
+- Події `OfferSubmitted`, `OfferDecided`, `OfferCancelled` — лише ідентифікатори.

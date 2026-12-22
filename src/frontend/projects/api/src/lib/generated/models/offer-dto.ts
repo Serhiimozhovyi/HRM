@@ -7,6 +7,7 @@ export interface OfferDto {
   conditions: (string | null);
   createdAt: string;
   createdBy: (string | null);
+  decidedAt: (string | null);
   departmentId: string;
   id: string;
   positionName: string;
@@ -19,6 +20,7 @@ export interface OfferDto {
   salaryVisible: boolean;
   startDate: (string | null);
   status: string;
+  submittedAt: (string | null);
   updatedAt: (string | null);
   version: (number | string);
 }

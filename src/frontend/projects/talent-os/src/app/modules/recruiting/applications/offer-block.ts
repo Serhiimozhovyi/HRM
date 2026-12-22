@@ -1,16 +1,17 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { OfferDto, OfferViewDto, RecruitingService } from 'api';
+import { OfferDto, OfferStepDto, OfferViewDto, RecruitingService } from 'api';
+import { Observable } from 'rxjs';
 import { UiButton, UiFormField, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { quiet } from '../../psych/psych-common';
 
 /**
- * Блок «Офер» у карті найму (TDD offer-approval, PR 1): чернетка умов з версіями. Оклад — лише з `org.salary.read`
+ * Блок «Офер» у карті найму й на сторінці погоджувача (TDD offer-approval): чернетка умов з версіями, подання й паралельні кроки погодження. Оклад — лише з `org.salary.read`
  * на підрозділ вакансії; без права сервер віддає `salaryAmount = null`, а блок показує «прихований» (Q-302).
- * Тогл `recruiting.offer` вимкнено (404) — блоку немає. Погодження — PR 2.
+ * Тогл `recruiting.offer` вимкнено (404) — блоку немає.
  */
 @Component({
   selector: 'app-offer-block',
@@ -21,7 +22,7 @@ import { quiet } from '../../psych/psych-common';
         <header class="row">
           <h2 id="offer-h">{{ 'hiring.offer.title' | transloco }}</h2>
           @if (v.current; as cur) {
-            <ui-status-badge [tone]="cur.status === 'cancelled' ? 'bad' : 'neutral'" data-test="offer-status">{{ 'hiring.offer.status.' + cur.status | transloco }}</ui-status-badge>
+            <ui-status-badge [tone]="tone(cur.status)" data-test="offer-status">{{ 'hiring.offer.status.' + cur.status | transloco }}</ui-status-badge>
             <span class="chip" data-test="offer-version">{{ 'hiring.offer.version' | transloco: { n: +cur.version } }}</span>
           }
         </header>
@@ -59,7 +60,11 @@ import { quiet } from '../../psych/psych-common';
                 {{ (v.current?.status === 'draft' ? 'hiring.offer.save' : 'hiring.offer.create') | transloco }}
               </button>
               @if (v.current?.status === 'draft') {
-                <button uiButton variant="danger" type="button" [disabled]="busy()" (click)="cancel()" data-test="offer-cancel">{{ 'hiring.offer.cancel' | transloco }}</button>
+                <button uiButton type="button" [disabled]="busy() || !v.canSubmit || form.dirty" (click)="submit(v)" data-test="offer-submit">{{ 'hiring.offer.submit' | transloco }}</button>
+              }
+              @if (v.current?.status === 'draft') {
+                @if (!v.canSubmit) { <span class="ui-mute" data-test="offer-submit-stage">{{ 'hiring.offer.submitStage' | transloco }}</span> }
+                @else if (form.dirty) { <span class="ui-mute" data-test="offer-submit-dirty">{{ 'hiring.offer.submitDirty' | transloco }}</span> }
               }
             </div>
           </form>
@@ -68,9 +73,52 @@ import { quiet } from '../../psych/psych-common';
             <div><dt>{{ 'hiring.offer.position' | transloco }}</dt><dd>{{ cur.positionName }}</dd></div>
             <div><dt>{{ 'hiring.offer.startDate' | transloco }}</dt><dd>{{ cur.startDate ? (cur.startDate | kyivDate) : '—' }}</dd></div>
             <div><dt>{{ 'hiring.offer.salary' | transloco }}</dt><dd data-test="offer-salary-text">{{ salaryText(cur) }}</dd></div>
-            <div><dt>{{ 'hiring.offer.probation' | transloco }}</dt><dd>{{ cur.probationMonths ?? '—' }}</dd></div>
+            <div><dt>{{ 'hiring.offer.probation' | transloco }}</dt><dd>{{ cur.probationMonths === null ? '—' : ('hiring.offer.months' | transloco: { n: +cur.probationMonths }) }}</dd></div>
+            <div><dt>{{ 'hiring.offer.respondBy' | transloco }}</dt><dd>{{ cur.respondBy ? (cur.respondBy | kyivDate) : '—' }}</dd></div>
             <div class="wide"><dt>{{ 'hiring.offer.conditions' | transloco }}</dt><dd>{{ cur.conditions ?? '—' }}</dd></div>
           </dl>
+        }
+
+        @if (steps().length) {
+          <div class="steps" data-test="offer-steps">
+            <h3>{{ 'hiring.offer.steps.title' | transloco }}</h3>
+            <ul>
+              @for (s of steps(); track s.id) {
+                <li [attr.data-test]="'offer-step-' + s.kind">
+                  <span>{{ 'hiring.offer.steps.kind.' + s.kind | transloco }}</span>
+                  <ui-status-badge [tone]="stepTone(s.status)">{{ 'hiring.offer.steps.status.' + s.status | transloco }}</ui-status-badge>
+                  @if (s.decidedAt) { <span class="ui-mute">{{ s.decidedByName ?? '—' }}, {{ s.decidedAt | kyivDate: true }}</span> }
+                  @if (s.comment) { <q data-test="offer-step-comment">{{ s.comment }}</q> }
+                </li>
+              }
+            </ul>
+          </div>
+        }
+
+        @for (s of mine(); track s.id) {
+          <div class="decision" data-test="offer-decision">
+            <h3>{{ 'hiring.offer.decision.title' | transloco: { step: ('hiring.offer.steps.kind.' + s.kind | transloco) } }}</h3>
+            <ui-form-field #cm [label]="'hiring.offer.decision.comment' | transloco">
+              <textarea #txt [id]="cm.controlId" rows="2" maxlength="2000" (input)="setComment(s.id, txt.value)" data-test="offer-decision-comment"></textarea>
+            </ui-form-field>
+            <p class="ui-mute">{{ 'hiring.offer.decision.hint' | transloco }}</p>
+            <div class="row">
+              <button uiButton variant="primary" type="button" [disabled]="busy()" (click)="decide(s, true)" data-test="offer-approve">{{ 'hiring.offer.decision.approve' | transloco }}</button>
+              <button uiButton variant="danger" type="button" [disabled]="busy() || !commentOf(s.id)" (click)="decide(s, false)" data-test="offer-return">{{ 'hiring.offer.decision.return' | transloco }}</button>
+            </div>
+          </div>
+        }
+
+        @if (v.canCancel) {
+          <div class="row">
+            @if (confirming()) {
+              <span data-test="offer-cancel-ask">{{ 'hiring.offer.cancelAsk' | transloco }}</span>
+              <button uiButton variant="danger" type="button" [disabled]="busy()" (click)="cancel()" data-test="offer-cancel-yes">{{ 'hiring.offer.cancelYes' | transloco }}</button>
+              <button uiButton type="button" [disabled]="busy()" (click)="confirming.set(false)" data-test="offer-cancel-no">{{ 'hiring.offer.cancelNo' | transloco }}</button>
+            } @else {
+              <button uiButton variant="danger" type="button" [disabled]="busy()" (click)="confirming.set(true)" data-test="offer-cancel">{{ 'hiring.offer.cancel' | transloco }}</button>
+            }
+          </div>
         }
 
         @if (v.versions.length > 1) {
@@ -80,6 +128,9 @@ import { quiet } from '../../psych/psych-common';
               <p class="ui-mute" data-test="offer-old-version">
                 {{ 'hiring.offer.version' | transloco: { n: +o.version } }} · {{ 'hiring.offer.status.' + o.status | transloco }} ·
                 {{ o.positionName }} · {{ salaryText(o) }} · {{ o.createdAt | kyivDate }}
+                @for (s of stepsOf(o.id); track s.id) {
+                  @if (s.comment) { <br />{{ 'hiring.offer.steps.kind.' + s.kind | transloco }}: <q>{{ s.comment }}</q> }
+                }
               </p>
             }
           </details>
@@ -97,11 +148,18 @@ import { quiet } from '../../psych/psych-common';
     dt { color: var(--ui-fg-2); font-size: 12px; }
     dd { margin: 0; }
     p { margin: 0; }
+    h3 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+    ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    q { overflow-wrap: anywhere; }
+    .decision { border-top: 1px solid var(--ui-line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class OfferBlock implements OnInit {
   readonly applicationId = input.required<string>();
+  /** Оферу немає або він недоступний (тогл, права): сторінка погоджувача показує порожній стан. */
+  readonly unavailable = output<void>();
 
   private readonly api = inject(RecruitingService);
   private readonly toast = inject(UiToastService);
@@ -110,6 +168,11 @@ export class OfferBlock implements OnInit {
   protected readonly months = [0, 1, 2, 3, 4, 5, 6];
   protected readonly view = signal<OfferViewDto | null>(null);
   protected readonly busy = signal(false);
+  protected readonly confirming = signal(false);
+  private readonly comments = signal<Record<string, string>>({});
+  /** Кроки чинної версії; після повернення лишаються видимими разом із коментарем, доки не створено нову чернетку. */
+  protected readonly steps = computed(() => this.stepsOf(this.view()?.current?.id));
+  protected readonly mine = computed(() => this.steps().filter((s) => s.canDecide));
   protected readonly form = new FormGroup({
     positionName: new FormControl('', { nonNullable: true }),
     startDate: new FormControl('', { nonNullable: true }),
@@ -125,9 +188,26 @@ export class OfferBlock implements OnInit {
   protected load(): void {
     this.api.getOffer({ id: this.applicationId() }, quiet()).subscribe({
       next: (v) => this.apply(v),
-      error: () => this.view.set(null),
+      error: () => { this.view.set(null); this.unavailable.emit(); },
     });
   }
+
+  protected stepsOf(offerId: string | undefined): OfferStepDto[] {
+    return (this.view()?.steps ?? []).filter((s) => s.offerId === offerId);
+  }
+
+  protected tone(status: string): 'ok' | 'bad' | 'warn' | 'neutral' {
+    if (status === 'approved' || status === 'accepted') return 'ok';
+    if (status === 'returned' || status === 'declined' || status === 'cancelled' || status === 'expired') return 'bad';
+    return status === 'on_approval' ? 'warn' : 'neutral';
+  }
+
+  protected stepTone(status: string): 'ok' | 'bad' | 'warn' | 'neutral' {
+    return status === 'approved' ? 'ok' : status === 'rejected' ? 'bad' : status === 'pending' ? 'warn' : 'neutral';
+  }
+
+  protected setComment(stepId: string, text: string): void { this.comments.update((c) => ({ ...c, [stepId]: text })); }
+  protected commentOf(stepId: string): string { return (this.comments()[stepId] ?? '').trim(); }
 
   protected hiddenSalary(cur: OfferDto | null | undefined): string {
     return cur?.salaryFilled ? this.i18n.translate('hiring.offer.salaryHidden') : '—';
@@ -163,11 +243,25 @@ export class OfferBlock implements OnInit {
     });
   }
 
+  protected submit(v: OfferViewDto): void {
+    this.run(this.api.submitOffer({ id: this.applicationId(), body: { rowVersion: Number(v.current!.rowVersion) } }), 'hiring.offer.submitted');
+  }
+
+  protected decide(step: OfferStepDto, approve: boolean): void {
+    this.run(this.api.decideOffer({ id: this.applicationId(), body: { stepId: step.id, approve, comment: this.commentOf(step.id) || null } }),
+      approve ? 'hiring.offer.decision.approved' : 'hiring.offer.decision.returned');
+  }
+
   protected cancel(): void {
+    this.run(this.api.cancelOffer({ id: this.applicationId() }), 'hiring.offer.cancelled');
+  }
+
+  /** Дія над офером → свіжий стан; 409 (хтось уже змінив) теж перечитує блок, причину показує спільний обробник помилок. */
+  private run(call: Observable<unknown>, done: string): void {
     this.busy.set(true);
-    this.api.cancelOffer({ id: this.applicationId() }).subscribe({
-      next: () => { this.busy.set(false); this.load(); },
-      error: () => this.busy.set(false),
+    call.subscribe({
+      next: () => { this.busy.set(false); this.confirming.set(false); this.toast.success(this.i18n.translate(done)); this.load(); },
+      error: (e: HttpErrorResponse) => { this.busy.set(false); this.confirming.set(false); if (e.status === 409) this.load(); },
     });
   }
 
@@ -182,5 +276,6 @@ export class OfferBlock implements OnInit {
       respondBy: cur?.respondBy ?? '',
       conditions: cur?.conditions ?? '',
     });
+    this.form.markAsPristine();
   }
 }

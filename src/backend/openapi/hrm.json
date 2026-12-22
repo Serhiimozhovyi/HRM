@@ -2683,6 +2683,161 @@
         }
       }
     },
+    "/api/v1/recruiting/applications/{id}/offer/submit": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Подає чернетку на погодження керівнику вакансії, C&B і, за правилом підрозділу, HRBP (паралельно). 409 offer_stage_required — заявка не на етапі «Офер»; 422 offer_incomplete — не всі умови; 409 offer_no_approver — крок нікому вирішити (step).",
+        "operationId": "submitOffer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitOfferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/applications/{id}/offer/decision": {
+      "post": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Рішення за кроком погодження: погодити або повернути з коментарем (повернення закриває решту кроків). 403 — крок не ваш; 409 self_approval — ви подали цей офер; 409 offer_step_closed — крок уже закрито.",
+        "operationId": "decideOffer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recruiting/vacancies/{id}/offer-rules": {
+      "get": {
+        "tags": [
+          "Recruiting"
+        ],
+        "operationId": "getOfferRules",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferRulesDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Recruiting"
+        ],
+        "description": "Чи погоджує офери HRBP у підрозділі вакансії (діє й на нижчі підрозділи без власного правила; лише на наступні подання).",
+        "operationId": "setOfferRules",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferRulesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfferRulesDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/recruiting/candidates/{id}/ai/resume-parse": {
       "post": {
         "tags": [
@@ -36041,6 +36196,29 @@
           }
         }
       },
+      "OfferDecisionRequest": {
+        "required": [
+          "stepId",
+          "approve",
+          "comment"
+        ],
+        "type": "object",
+        "properties": {
+          "stepId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approve": {
+            "type": "boolean"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "OfferDto": {
         "required": [
           "id",
@@ -36061,6 +36239,8 @@
           "createdAt",
           "updatedAt",
           "cancelledAt",
+          "submittedAt",
+          "decidedAt",
           "rowVersion"
         ],
         "type": "object",
@@ -36163,6 +36343,20 @@
             ],
             "format": "date-time"
           },
+          "submittedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "decidedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
           "rowVersion": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
@@ -36253,11 +36447,104 @@
           }
         }
       },
+      "OfferRulesDto": {
+        "required": [
+          "departmentId",
+          "departmentName",
+          "hrbpApproval",
+          "inherited",
+          "canEdit"
+        ],
+        "type": "object",
+        "properties": {
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentName": {
+            "type": "string"
+          },
+          "hrbpApproval": {
+            "type": "boolean"
+          },
+          "inherited": {
+            "type": "boolean"
+          },
+          "canEdit": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OfferRulesRequest": {
+        "required": [
+          "hrbpApproval"
+        ],
+        "type": "object",
+        "properties": {
+          "hrbpApproval": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OfferStepDto": {
+        "required": [
+          "id",
+          "offerId",
+          "kind",
+          "status",
+          "decidedByName",
+          "decidedAt",
+          "comment",
+          "canDecide"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "offerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "decidedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "comment": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canDecide": {
+            "type": "boolean"
+          }
+        }
+      },
       "OfferViewDto": {
         "required": [
           "current",
           "versions",
+          "steps",
           "canEdit",
+          "canSubmit",
+          "canCancel",
           "salaryVisible",
           "defaultPositionName",
           "departmentName"
@@ -36280,7 +36567,19 @@
               "$ref": "#/components/schemas/OfferDto"
             }
           },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferStepDto"
+            }
+          },
           "canEdit": {
+            "type": "boolean"
+          },
+          "canSubmit": {
+            "type": "boolean"
+          },
+          "canCancel": {
             "type": "boolean"
           },
           "salaryVisible": {
@@ -41874,6 +42173,23 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "SubmitOfferRequest": {
+        "required": [
+          "rowVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "rowVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "uint32"
           }
         }
       },

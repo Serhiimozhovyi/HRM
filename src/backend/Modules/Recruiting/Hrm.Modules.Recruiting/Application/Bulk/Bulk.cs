@@ -293,6 +293,7 @@ internal sealed class BulkRunner(
                 db.Transitions.Add(transition);
                 closed++;
             }
+            await OfferClosing.Cancel(db, visibleIds, now, ct);
         }
 
         var entered = candidate.EnterReserve(now);

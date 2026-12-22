@@ -35,6 +35,31 @@ public sealed record VacancyAgeThresholdReached(
     Guid VacancyId, Guid DepartmentId, string VacancyTitle, string DepartmentName, int Days)
     : IIntegrationEvent;
 
+// ---- Офер кандидату (TDD offer-approval): лише id — без сум, умов, коментарів і ПІБ ----
+
+[IntegrationEvent("recruiting.offer-submitted")]
+public sealed record OfferSubmitted(Guid OfferId, Guid ApplicationId, Guid DepartmentId) : IIntegrationEvent;
+
+/// <summary>Погодження завершено: погоджено всіма або повернуто.</summary>
+[IntegrationEvent("recruiting.offer-decided")]
+public sealed record OfferDecided(Guid OfferId, Guid ApplicationId, Guid DepartmentId, bool Approved) : IIntegrationEvent;
+
+[IntegrationEvent("recruiting.offer-cancelled")]
+public sealed record OfferCancelled(Guid OfferId, Guid ApplicationId, Guid DepartmentId) : IIntegrationEvent;
+
+/// <summary>
+/// Дані сповіщень про офер: посада, підрозділ і адресати. Без ПІБ кандидата, суми й коментарів. <see cref="Approvers"/> — ті, хто може вирішити
+/// ще не вирішені кроки; <see cref="Recruiters"/> — хто подав офер і рекрутер заявки; <see cref="Managers"/> — керівники вакансії.
+/// </summary>
+public sealed record OfferNotice(
+    Guid OfferId, Guid ApplicationId, string PositionName, string DepartmentName, string Status,
+    IReadOnlyList<Guid> Approvers, IReadOnlyList<Guid> Recruiters, IReadOnlyList<Guid> Managers);
+
+public interface IOfferNoticeDirectory
+{
+    Task<OfferNotice?> Get(Guid offerId, CancellationToken ct = default);
+}
+
 public sealed record CandidateContact(string FullName, string? Email);
 
 /// <summary>Контакти кандидата для листів: ПІБ і email не передаються в подіях outbox.</summary>

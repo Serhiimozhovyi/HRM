@@ -80,7 +80,7 @@ export class InboxItems {
 }
 
 const OPEN_LABELS = new Set([
-  'recruiting.manager-decision', 'recruiting.requisition-approval', 'onboarding.task-approval', 'onboarding.task', 'onboarding.checkpoint-form',
+  'recruiting.manager-decision', 'recruiting.requisition-approval', 'recruiting.offer-approval', 'onboarding.task-approval', 'onboarding.task', 'onboarding.checkpoint-form',
   'onboarding.probation-decision', 'onboarding.overdue', 'offboarding.manager-confirm', 'offboarding.task', 'offboarding.manager-form', 'offboarding.hr-attention',
   'processes.approval', 'processes.attention', 'hr-requests.fulfil', 'hr-requests.reply', 'hr-requests.clarification', 'hr-requests.unrouted',
   'hr-events.step', 'hr-events.mismatch', 'hr-events.adapter-failed', 'hr-deadlines.task', 'hr-data.issue', 'hr-military.task',
@@ -88,7 +88,7 @@ const OPEN_LABELS = new Set([
 ]);
 
 const KIND_LABELS = new Set([
-  'recruiting.manager-decision', 'recruiting.requisition-approval', 'onboarding.task-approval', 'onboarding.task',
+  'recruiting.manager-decision', 'recruiting.requisition-approval', 'recruiting.offer-approval', 'onboarding.task-approval', 'onboarding.task',
   'onboarding.checkpoint-form', 'onboarding.probation-decision',
   'offboarding.manager-confirm', 'offboarding.task', 'offboarding.manager-form', 'offboarding.hr-attention',
   'processes.approval', 'processes.attention', 'hr-requests.fulfil', 'hr-requests.reply', 'hr-requests.clarification', 'hr-requests.unrouted',

@@ -206,6 +206,8 @@ internal sealed partial class ApplicationMover(
         transition.SetBulkOperation(bulkOperationId);
         db.Transitions.Add(transition);
 
+        if (application.Status == ApplicationStatus.Rejected) await OfferClosing.Cancel(db, [application.Id], now, ct);
+
         if (closesVacancy)
         {
             // Решта активних заявок знімається тією ж транзакцією: без листів і сповіщень.
@@ -219,6 +221,7 @@ internal sealed partial class ApplicationMover(
                 withdrawn.SetBulkOperation(bulkOperationId);
                 db.Transitions.Add(withdrawn);
             }
+            await OfferClosing.Cancel(db, others.Select(o => o.Id).ToList(), now, ct);
         }
         await db.SaveChangesAsync(ct);
         return new MoveOutcome(application, target, transition, LetterStatuses.Of(sendLetter, toggleOn, target.CandidateTemplate, candidateHasEmail));

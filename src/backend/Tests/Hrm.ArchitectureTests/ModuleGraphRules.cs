@@ -23,7 +23,8 @@ public class ModuleGraphRules
         // Notifications → Reports (PR 2 HR-метрик): події reports.alert-* і IMetricAlertDirectory (тексти без ПІБ і сум, дозвіл адресатів).
         ["Notifications"] = ["Recruiting", "Access", "AiTasks", "Onboarding", "HrAdmin", "Development", "Veterans", "Reports"],
         // Recruiting → AiTasks: реалізує IAiTaskType і ставить задачі; → Audit: журнал доступу агента до ПД.
-        ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit"],
+        // → Processes (ADR-0016): кроки погодження оферу (IProcessEngine, IManualApprovals).
+        ["Recruiting"] = ["Org", "Access", "Files", "Notifications", "AiTasks", "Audit", "Processes"],
         // Candidate Portal → Recruiting (події, id заявки, контакти), Org (команда «майбутній працівник»), Files (документи),
         // Notifications (лист кандидату), Audit (журнал доступу).
         ["CandidatePortal"] = ["Recruiting", "Org", "Files", "Notifications", "Audit"],

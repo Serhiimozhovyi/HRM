@@ -219,6 +219,14 @@ export type { SaveOffer$Params as SaveOffer$Params } from './fn/recruiting/save-
 export { saveOffer as saveOffer } from './fn/recruiting/save-offer';
 export type { CancelOffer$Params as CancelOffer$Params } from './fn/recruiting/cancel-offer';
 export { cancelOffer as cancelOffer } from './fn/recruiting/cancel-offer';
+export type { SubmitOffer$Params as SubmitOffer$Params } from './fn/recruiting/submit-offer';
+export { submitOffer as submitOffer } from './fn/recruiting/submit-offer';
+export type { DecideOffer$Params as DecideOffer$Params } from './fn/recruiting/decide-offer';
+export { decideOffer as decideOffer } from './fn/recruiting/decide-offer';
+export type { GetOfferRules$Params as GetOfferRules$Params } from './fn/recruiting/get-offer-rules';
+export { getOfferRules as getOfferRules } from './fn/recruiting/get-offer-rules';
+export type { SetOfferRules$Params as SetOfferRules$Params } from './fn/recruiting/set-offer-rules';
+export { setOfferRules as setOfferRules } from './fn/recruiting/set-offer-rules';
 export type { StartResumeParse$Params as StartResumeParse$Params } from './fn/recruiting/start-resume-parse';
 export { startResumeParse as startResumeParse } from './fn/recruiting/start-resume-parse';
 export type { GetResumeParse$Params as GetResumeParse$Params } from './fn/recruiting/get-resume-parse';
