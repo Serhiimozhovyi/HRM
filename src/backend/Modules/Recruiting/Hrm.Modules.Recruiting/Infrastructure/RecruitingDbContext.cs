@@ -18,6 +18,8 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
     public DbSet<CandidateFile> CandidateFiles => Set<CandidateFile>();
     public DbSet<JobApplication> Applications => Set<JobApplication>();
     public DbSet<StageTransition> Transitions => Set<StageTransition>();
+    public DbSet<Interview> Interviews => Set<Interview>();
+    public DbSet<InterviewParticipant> InterviewParticipants => Set<InterviewParticipant>();
     public DbSet<Scorecard> Scorecards => Set<Scorecard>();
     public DbSet<ApplicationComment> Comments => Set<ApplicationComment>();
     public DbSet<ManagerDecision> Decisions => Set<ManagerDecision>();
@@ -162,6 +164,26 @@ public sealed class RecruitingDbContext(DbContextOptions<RecruitingDbContext> op
                 .HasDatabaseName("ix_application_sla_pending");
             b.HasOne<BulkOperation>().WithMany().HasForeignKey(x => x.BulkOperationId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.BulkOperationId).HasFilter("bulk_operation_id is not null").HasDatabaseName("ix_application_bulk_operation");
+        });
+        modelBuilder.Entity<Interview>(b =>
+        {
+            b.ToTable("interview");
+            b.Property(x => x.Kind).HasMaxLength(16);
+            b.Property(x => x.Format).HasMaxLength(16);
+            b.Property(x => x.Place).HasMaxLength(500);
+            b.Property(x => x.Note).HasMaxLength(2000);
+            b.Property(x => x.Status).HasMaxLength(16);
+            b.Property(x => x.CancelReason).HasMaxLength(500);
+            b.HasOne<JobApplication>().WithMany().HasForeignKey(x => x.ApplicationId);
+            b.HasIndex(x => x.ApplicationId);
+            b.HasIndex(x => x.StartsAt).HasFilter("status = 'planned'").HasDatabaseName("ix_interview_planned");
+        });
+        modelBuilder.Entity<InterviewParticipant>(b =>
+        {
+            b.ToTable("interview_participant");
+            b.HasOne<Interview>().WithMany().HasForeignKey(x => x.InterviewId);
+            b.HasIndex(x => new { x.InterviewId, x.UserId }).IsUnique();
+            b.HasIndex(x => x.UserId);
         });
         modelBuilder.Entity<StageTransition>(b =>
         {

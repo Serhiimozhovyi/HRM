@@ -82,6 +82,12 @@ internal sealed class DataScope(ICurrentUser user, IOrgDirectory org) : IDataSco
 
 internal sealed class AccessDirectory(AccessDbContext db, IOrgDirectory org, IEmployeeDirectory employees) : IAccessDirectory
 {
+    public async Task<IReadOnlyDictionary<Guid, Guid>> GetEmployeeIds(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default)
+    {
+        var ids = userIds.Distinct().ToList();
+        return await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id) && u.EmployeeId != null).ToDictionaryAsync(u => u.Id, u => u.EmployeeId!.Value, ct);
+    }
+
     public async Task<IReadOnlyList<UserRef>> GetUsers(IReadOnlyCollection<Guid> userIds, CancellationToken ct = default) =>
         userIds.Count == 0
             ? []

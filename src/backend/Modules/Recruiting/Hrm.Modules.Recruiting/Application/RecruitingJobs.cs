@@ -75,6 +75,28 @@ internal sealed class RecruitingJobs(RecruitingDbContext db, ISettings settings,
         return notified;
     }
 
+    public async Task<int> RemindInterviews(CancellationToken ct = default)
+    {
+        var now = time.GetUtcNow();
+        var until = now.AddHours(Math.Clamp(await settings.Get(InterviewSettings.ReminderHours, InterviewSettings.DefaultReminderHours, ct), 1, 168));
+        // Призначену менш ніж за годину до запуску не нагадуємо: учасники щойно отримали запрошення.
+        var fresh = now.AddHours(-1);
+        var due = await db.Interviews.Where(i => i.Status == InterviewStatuses.Planned && i.RemindedAt == null && i.StartsAt > now && i.StartsAt <= until
+                                                 && (i.UpdatedAt ?? i.CreatedAt) < fresh).OrderBy(i => i.StartsAt).Take(Batch).ToListAsync(ct);
+        var total = 0;
+        foreach (var id in due.Select(i => i.Id))
+        {
+            // Одна співбесіда — одна транзакція: паралельне перенесення не зриває решту.
+            db.ChangeTracker.Clear();
+            var interview = await db.Interviews.FirstAsync(i => i.Id == id, ct);
+            interview.Remind(now);
+            try { await db.SaveChangesAsync(ct); total++; }
+            catch (DbUpdateConcurrencyException) { }
+        }
+        db.ChangeTracker.Clear();
+        return total;
+    }
+
     public async Task<int> ExpireOffers(CancellationToken ct = default)
     {
         var today = KyivCalendar.DateOf(time.GetUtcNow());

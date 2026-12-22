@@ -68,6 +68,31 @@ public sealed record OfferSent(Guid OfferId, Guid ApplicationId, Guid Department
 [IntegrationEvent("recruiting.offer-responded")]
 public sealed record OfferResponded(Guid OfferId, Guid ApplicationId, Guid DepartmentId, string Response) : IIntegrationEvent;
 
+// ---- Співбесіди (БВ-14): лише id — без ПІБ, часу й місця; їх Notifications бере через IInterviewNoticeDirectory ----
+
+public static class InterviewChanges
+{
+    public const string Scheduled = "scheduled";
+    public const string Moved = "moved";
+    public const string Cancelled = "cancelled";
+}
+
+[IntegrationEvent("recruiting.interview-changed")]
+public sealed record InterviewChanged(Guid InterviewId, Guid ApplicationId, string Change, int Sequence, IReadOnlyList<Guid> RemovedUserIds) : IIntegrationEvent;
+
+[IntegrationEvent("recruiting.interview-reminder")]
+public sealed record InterviewReminder(Guid InterviewId, Guid ApplicationId, int Sequence) : IIntegrationEvent;
+
+/// <summary>Дані сповіщень про співбесіду. <see cref="When"/> — дата й час за Києвом текстом; <see cref="UserIds"/> — учасники й організатор.</summary>
+public sealed record InterviewNotice(
+    Guid InterviewId, Guid ApplicationId, string CandidateName, string? CandidateEmail, string VacancyTitle, string DepartmentName,
+    string Format, string? Place, string When, string Status, int Sequence, bool NotifyCandidate, IReadOnlyList<Guid> UserIds);
+
+public interface IInterviewNoticeDirectory
+{
+    Task<InterviewNotice?> Get(Guid interviewId, CancellationToken ct = default);
+}
+
 /// <summary>Готовий до підстановки лист кандидату з умовами оферу. <see cref="Model"/> містить оклад: лише для шифрованого листа, не для журналів.</summary>
 public sealed record OfferLetter(string Email, IReadOnlyDictionary<string, string> Model)
 {
@@ -113,6 +138,9 @@ public interface IRecruitingJobs
 
     /// <summary>Публікує події про вакансії, відкриті довше за пороги Settings (по одній на поріг). Повертає кількість.</summary>
     Task<int> NotifyAgedVacancies(CancellationToken ct = default);
+
+    /// <summary>Нагадування про співбесіди, що починаються протягом <c>recruiting.interview-reminder-hours</c> годин (одне на призначений час). Повертає кількість.</summary>
+    Task<int> RemindInterviews(CancellationToken ct = default);
 
     /// <summary>Надіслані офери без відповіді після строку → «Строк минув». Повертає кількість.</summary>
     Task<int> ExpireOffers(CancellationToken ct = default);
@@ -309,6 +337,9 @@ public static class RecruitingFeatureKeys
 {
     public const string Requisitions = "recruiting.requisitions";
     public const string Candidates = "recruiting.candidates";
+
+    /// <summary>Співбесіди (БВ-14): планування, вільні слоти, нагадування.</summary>
+    public const string Interviews = "recruiting.interviews";
 
     /// <summary>Офер кандидату (TDD offer-approval); вимкнено за замовчуванням, Local вмикає LocalSeeder.</summary>
     public const string Offer = "recruiting.offer";

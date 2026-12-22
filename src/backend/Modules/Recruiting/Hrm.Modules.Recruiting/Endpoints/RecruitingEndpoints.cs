@@ -17,6 +17,15 @@ public sealed record DecisionRequest(string? Comment);
 public sealed record EditRequisitionRequest(int Version, int Headcount, JsonElement? Fields);
 public sealed record RequisitionTemplateRequest(string Name, JsonElement? Fields, bool IsActive = true);
 
+public sealed record InterviewRequest(
+    string Kind, string Format, string? Place, string? Note, DateTimeOffset StartsAt, DateTimeOffset EndsAt, IReadOnlyList<Guid>? ParticipantIds,
+    bool NotifyCandidate = true, bool IgnoreConflicts = false)
+{
+    internal InterviewInput Input() => new(Kind, Format, Place, Note, StartsAt, EndsAt, ParticipantIds ?? [], NotifyCandidate, IgnoreConflicts);
+}
+public sealed record CancelInterviewRequest(string? Reason);
+public sealed record CompleteInterviewRequest(bool Attended);
+
 public sealed record CreateCandidateRequest(
     string FullName, string? Email, IReadOnlyList<string>? Phones, string? City, string SourceCode, DateOnly ConsentGivenOn);
 public sealed record MatchCandidatesRequest(string? FullName, string? Email, IReadOnlyList<string>? Phones);
@@ -176,6 +185,52 @@ internal static class RecruitingEndpoints
 
         MapCandidates(g);
         MapAi(g);
+        MapInterviews(g);
+    }
+
+    private static void MapInterviews(RouteGroupBuilder root)
+    {
+        var g = root.MapGroup("").RequireFeature(RecruitingModule.CandidatesFeature.Key).RequireFeature(RecruitingModule.InterviewsFeature.Key);
+
+        g.MapGet("/interviews", (DateOnly? from, DateOnly? to, bool? mine, string? status, Guid? applicationId, IDispatcher d, CancellationToken ct) =>
+                d.Query(new ListInterviewsQuery(from, to, mine ?? false, status, applicationId), ct))
+            .WithName("listInterviews")
+            .WithDescription("Співбесіди видимих заявок за датами (Київ), до 500; mine — де користувач учасник або організатор.")
+            .RequirePermission(RecruitingPermissions.CandidateRead);
+
+        g.MapGet("/applications/{id:guid}/interview-options",
+                (Guid id, DateOnly? from, int? days, int? minutes, Guid[]? participantIds, Guid? except, IDispatcher d, CancellationToken ct) =>
+                    d.Query(new InterviewOptionsQuery(id, from, days ?? 7, minutes ?? 60, participantIds is { Length: > 0 } ? participantIds : null, except), ct))
+            .WithName("getInterviewOptions")
+            .WithDescription("Кого можна запросити й вільні слоти: робочі години буднів без інших співбесід учасників і кандидата та без днів відсутності. except — співбесіда, яку переносять.")
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPost("/applications/{id:guid}/interviews", async (Guid id, InterviewRequest body, IDispatcher d, CancellationToken ct) =>
+            {
+                var result = await d.Send(new PlanInterviewCommand(id, body.Input()), ct);
+                return TypedResults.Created($"/api/v1/recruiting/interviews/{result.Id}", result);
+            })
+            .WithName("planInterview")
+            .WithDescription("Призначити співбесіду. 409 interview_conflict — хтось зайнятий чи відсутній; повторити з ignoreConflicts, якщо це свідоме рішення.")
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPut("/interviews/{id:guid}", (Guid id, InterviewRequest body, IDispatcher d, CancellationToken ct) => d.Send(new MoveInterviewCommand(id, body.Input()), ct))
+            .WithName("moveInterview").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPost("/interviews/{id:guid}/cancel", (Guid id, CancelInterviewRequest body, IDispatcher d, CancellationToken ct) => d.Send(new CancelInterviewCommand(id, body.Reason), ct))
+            .WithName("cancelInterview").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapPost("/interviews/{id:guid}/complete", (Guid id, CompleteInterviewRequest body, IDispatcher d, CancellationToken ct) => d.Send(new CompleteInterviewCommand(id, body.Attended), ct))
+            .WithName("completeInterview").ProducesProblem(StatusCodes.Status409Conflict)
+            .RequirePermission(RecruitingPermissions.ApplicationMove);
+
+        g.MapGet("/interviews/{id:guid}/calendar", async (Guid id, IDispatcher d, CancellationToken ct) =>
+                TypedResults.File(System.Text.Encoding.UTF8.GetBytes(await d.Query(new InterviewCalendarQuery(id), ct)), "text/calendar; charset=utf-8", "interview.ics"))
+            .WithName("getInterviewCalendar")
+            .RequirePermission(RecruitingPermissions.CandidateRead);
     }
 
     private static void MapCandidates(RouteGroupBuilder g)
