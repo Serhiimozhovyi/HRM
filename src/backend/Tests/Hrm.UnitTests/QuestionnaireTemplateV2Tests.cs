@@ -22,9 +22,10 @@ public class QuestionnaireTemplateV2Tests
         t.Section(section)!.Fields.First(f => f.Key == list).Items!.First(f => f.Key == key);
 
     [Fact]
-    public void Current_version_is_2_and_For_returns_template_of_version()
+    public void Current_version_is_3_and_For_returns_template_of_version()
     {
-        QuestionnaireTemplate.CurrentVersion.ShouldBe(2);
+        QuestionnaireTemplate.CurrentVersion.ShouldBe(3);
+        QuestionnaireTemplate.For(3).ShouldBeSameAs(QuestionnaireTemplate.V3);
         QuestionnaireTemplate.For(1).ShouldBeSameAs(QuestionnaireTemplate.V1);
         QuestionnaireTemplate.For(2).ShouldBeSameAs(QuestionnaireTemplate.V2);
         QuestionnaireTemplate.V2.Version.ShouldBe(2);

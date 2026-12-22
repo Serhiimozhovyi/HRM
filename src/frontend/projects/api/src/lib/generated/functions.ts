@@ -259,6 +259,8 @@ export type { GetStaffQuestionnaireTemplate$Params as GetStaffQuestionnaireTempl
 export { getStaffQuestionnaireTemplate as getStaffQuestionnaireTemplate } from './fn/portal/get-staff-questionnaire-template';
 export type { GetQuestionnaire$Params as GetQuestionnaire$Params } from './fn/portal/get-questionnaire';
 export { getQuestionnaire as getQuestionnaire } from './fn/portal/get-questionnaire';
+export type { GetQuestionnairePersonalSheet$Params as GetQuestionnairePersonalSheet$Params } from './fn/portal/get-questionnaire-personal-sheet';
+export { getQuestionnairePersonalSheet as getQuestionnairePersonalSheet } from './fn/portal/get-questionnaire-personal-sheet';
 export type { CorrectQuestionnaireSection$Params as CorrectQuestionnaireSection$Params } from './fn/portal/correct-questionnaire-section';
 export { correctQuestionnaireSection as correctQuestionnaireSection } from './fn/portal/correct-questionnaire-section';
 export type { VerifyQuestionnaire$Params as VerifyQuestionnaire$Params } from './fn/portal/verify-questionnaire';
