@@ -34,6 +34,19 @@ internal sealed class LearningPeople(IEmploymentFacts facts, IAccessDirectory ac
         return result;
     }
 
+    /// <summary>
+    /// Кого HRM може сповістити: <c>Users</c> — люди, що працюють і мають активний обліковий запис; <c>Dismissed</c> — без чинних відносин (їх не сповіщаємо й не
+    /// просимо попередити). Решта — ті, кого попереджає відповідальний (Q-296). Одне правило для джоби, повідомлень і сторінки відповідального.
+    /// </summary>
+    public async Task<(Dictionary<Guid, Guid> Users, HashSet<Guid> Dismissed)> Reach(IReadOnlyCollection<Guid> personIds, CancellationToken ct)
+    {
+        var dismissed = (await Placements(personIds, ct)).Values.Where(p => !p.Active).Select(p => p.PersonId).ToHashSet();
+        var users = new Dictionary<Guid, Guid>();
+        foreach (var chunk in personIds.Where(p => !dismissed.Contains(p)).Distinct().Chunk(1000))
+            foreach (var (person, user) in await access.FindActiveUsersByEmployees(chunk, ct)) users[person] = user;
+        return (users, dismissed);
+    }
+
     /// <summary>Ключ учня для LMS: <c>idnumber</c> (ext_ref особи з джерела LMS-зіставлення) або робочий email; відсутній — немає запису.</summary>
     public async Task<Dictionary<Guid, string>> LearnerKeys(IEnumerable<Guid> personIds, CancellationToken ct)
     {

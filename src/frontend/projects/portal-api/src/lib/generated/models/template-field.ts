@@ -15,6 +15,7 @@ export interface TemplateField {
   maxLength?: (number | string);
   minItems?: (number | string);
   options?: (Array<TemplateOption> | null);
+  personalSheet?: boolean;
   protected?: boolean;
   required?: boolean;
   requiredWhen?: (null | RequiredWhen);
