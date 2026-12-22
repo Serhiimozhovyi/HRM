@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningNeedCalcDto, LearningNeedDto, LearningNeedPersonDto, LearningNeedRowDto } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
+import { DevelopmentNav } from './development-nav';
 
 const POLL_MS = 4000;
 
@@ -21,11 +21,10 @@ type NeedView = Omit<LearningNeedDto, 'rows'> & { rows: NeedRow[] };
  */
 @Component({
   selector: 'app-needs',
-  imports: [TranslocoPipe, RouterLink, KyivDatePipe, UiFormField, UiPageHeader, UiDataTable, UiCell, UiEmptyState, UiStatusBadge, UiDrawer, UiButton],
+  imports: [DevelopmentNav, TranslocoPipe, KyivDatePipe, UiFormField, UiPageHeader, UiDataTable, UiCell, UiEmptyState, UiStatusBadge, UiDrawer, UiButton],
   template: `
-    <ui-page-header [title]="'development.need.title' | transloco" [subtitle]="'development.need.subtitle' | transloco">
-      <a routerLink="/development">{{ 'development.work.allQueues' | transloco }}</a>
-    </ui-page-header>
+    <ui-page-header [title]="'development.need.title' | transloco" [subtitle]="'development.need.subtitle' | transloco" />
+    <app-development-nav />
     @if (off()) {
       <ui-empty-state icon="graduation" [title]="'development.need.title' | transloco" [description]="'development.need.off' | transloco" data-test="need-off" />
     } @else {

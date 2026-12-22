@@ -45,7 +45,7 @@ async function mount(role: keyof typeof PERMS) {
     { provide: MilitaryService, useValue: { listMilitaryRecords: () => of(page) } },
     { provide: DevelopmentService, useValue: { listLearningRequests: () => of(page) } },
     { provide: ReportsService, useValue: { listHrMetricAlerts: () => of(page) } },
-    { provide: OnboardingService, useValue: { listOnboardingTasks: () => of({ items: [], nextCursor: null }), listMyMentees: () => of([]) } },
+    { provide: OnboardingService, useValue: { listOnboardingTasks: () => of({ items: [], nextCursor: null }), listMyMentees: () => of([]), getMyOnboardingPlan: () => of({ hasPlan: true, status: 'probation', dayNumber: 3, tasks: [], forms: [], paperMode: false }) } },
   ] });
   await TestBed.inject(ManagerScope).load();
   const fixture = TestBed.createComponent(Dashboard);

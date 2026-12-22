@@ -14,7 +14,7 @@ describe('ExitPage', () => {
   const api = {
     getExitCase: vi.fn(), getExitReference: () => of(exitReference()), getExitHistory: () => of([{ id: 'h1', kind: 'created', at: '2026-12-10T10:00:00Z', actorName: 'Кадровик', actorUserId: null, data: {} }]),
     confirmExitByManager: vi.fn(), ackExitOrder: vi.fn(), ackExitSettlement: vi.fn(), ackExitArchive: vi.fn(), closeExitCase: vi.fn(), cancelExitCase: vi.fn(), setExitReason: vi.fn(),
-    updateExitCase: vi.fn(), getExitInterviews: vi.fn(), getExitForm: vi.fn(), submitExitInterview: vi.fn(),
+    updateExitCase: vi.fn(), getExitInterviews: vi.fn(), getExitForm: vi.fn(), submitExitInterview: vi.fn(), remindExitAssignees: vi.fn(),
   };
   const onboarding = { skipOnboardingTask: vi.fn(() => of({})), approveOnboardingTask: vi.fn(() => of({})), rejectOnboardingTask: vi.fn(), completeOnboardingTask: vi.fn(), uploadOnboardingTaskFile: vi.fn(), editOnboardingTask: vi.fn(), searchOnboardingPeople: () => of([]) };
 
@@ -273,5 +273,19 @@ describe('ExitPage', () => {
     const manager = await setup(() => of(exitCard({ status: 'closed', tasks })), MANAGER);
     expect(manager.el.querySelector('[data-test="task-document-missing"]')).not.toBeNull();
     expect(manager.el.querySelector('[data-test="task-document-add"]')).toBeNull();
+  });
+
+  it('«Нагадати виконавцям»: після підтвердження — один запит із ключем повтору; керівникові кнопки немає', async () => {
+    api.remindExitAssignees.mockReset().mockReturnValue(of({ assigneesReminded: 1, recipients: 2, tasksReminded: 1, skippedNoRecipient: 0, skippedNotOpen: 0, assignees: [], nextAllowedAt: '', reminderId: 'r', sentAt: '' }));
+    const { fixture, el } = await setup(() => of(exitCard({ canManage: true })), HR);
+    click(el, '[data-test="remind"]');
+    await fixture.whenStable();
+    expect(api.remindExitAssignees).not.toHaveBeenCalled();
+    click(document, '[data-test="reason-confirm"]');
+    await fixture.whenStable();
+    expect(api.remindExitAssignees).toHaveBeenCalledExactlyOnceWith({ id: 'e1', 'Idempotency-Key': expect.any(String), body: { taskIds: null } });
+    TestBed.resetTestingModule();
+    const m = await setup(() => of(exitCard({ canApprove: true })), MANAGER);
+    expect(m.el.querySelector('[data-test="remind"]')).toBeNull();
   });
 });

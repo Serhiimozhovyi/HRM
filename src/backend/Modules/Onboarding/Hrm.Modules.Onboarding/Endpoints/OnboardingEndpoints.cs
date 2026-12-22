@@ -56,8 +56,8 @@ internal static class OnboardingEndpoints
 
         // ---- Справи ----
         g.MapGet("/cases", (string? status, Guid? departmentId, DateOnly? startFrom, DateOnly? startTo, bool? overdue, string? cursor, int? limit,
-                Guid? applicationId, IDispatcher d, CancellationToken ct) =>
-                d.Query(new ListCasesQuery(status, departmentId, startFrom, startTo, overdue, cursor, limit ?? 25, applicationId), ct))
+                Guid? applicationId, string? q, IDispatcher d, CancellationToken ct) =>
+                d.Query(new ListCasesQuery(status, departmentId, startFrom, startTo, overdue, cursor, limit ?? 25, applicationId, q), ct))
             .WithName("listOnboardingCases").RequireFeature(module).RequirePermission(OnboardingPermissions.CaseRead);
 
         g.MapPost("/cases", async (CreateCaseRequest body, IDispatcher d, CancellationToken ct) =>

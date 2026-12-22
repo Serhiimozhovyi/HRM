@@ -9,6 +9,7 @@ import { PERMISSIONS } from '../../../core/permissions';
 import { DEV_STYLES, DevLookups, LoadProblem, PickOption, loadProblem, problemOf, quiet } from './dev-common';
 import { PersonPanel } from './person-panel';
 import { RecommendDrawer } from './recommend-drawer';
+import { DevelopmentNav } from '../development-nav';
 
 const STATUSES = ['overdue', 'in_progress', 'assigned', 'completed'] as const;
 const TILES = ['employees', 'inLearningPercent', 'assigned', 'inProgress', 'completed', 'overdue', 'mandatoryCompletionPercent'] as const;
@@ -16,12 +17,10 @@ const TILES = ['employees', 'inLearningPercent', 'assigned', 'inProgress', 'comp
 /** «Навчання команди» (`/development/team`): показники області, список людей, рекомендація курсу кільком одразу. */
 @Component({
   selector: 'app-team-page',
-  imports: [TranslocoPipe, RouterLink, UiPageHeader, UiButton, UiDataTable, UiCell, UiEmptyState, PersonPanel, RecommendDrawer],
+  imports: [DevelopmentNav, TranslocoPipe, RouterLink, UiPageHeader, UiButton, UiDataTable, UiCell, UiEmptyState, PersonPanel, RecommendDrawer],
   template: `
-    <ui-page-header [title]="'devTeam.team.title' | transloco" [subtitle]="'devTeam.team.subtitle' | transloco">
-      @if (has(perms.learningIdpManage)) { <a routerLink="/development/idps" data-test="to-plans">{{ 'devTeam.plans.title' | transloco }}</a> }
-      @if (has(perms.learningReserveRead) || has(perms.learningReserveManage)) { <a routerLink="/development/reserve" data-test="to-reserve">{{ 'devTeam.reserve.title' | transloco }}</a> }
-    </ui-page-header>
+    <ui-page-header [title]="'devTeam.team.title' | transloco" [subtitle]="'devTeam.team.subtitle' | transloco" />
+    <app-development-nav />
     @if (problem(); as p) {
       <ui-empty-state icon="graduation" [title]="'devTeam.load.' + p | transloco" [attr.data-test]="'team-' + p">
         @if (p !== 'off') { <button uiButton type="button" (click)="reload()">{{ 'devTeam.retry' | transloco }}</button> }

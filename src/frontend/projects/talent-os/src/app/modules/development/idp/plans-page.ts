@@ -8,16 +8,17 @@ import { listState } from '../../../core/list-state';
 import { DEV_STYLES, DevLookups, LoadProblem, loadProblem, problemOf, quiet } from '../team/dev-common';
 import { PlanCreate } from './plan-create';
 import { PLAN_TONES } from './plan-page';
+import { DevelopmentNav } from '../development-nav';
 
 /** «Плани розвитку» (`/development/idps`): плани людей своєї області, крім власного. */
 @Component({
   selector: 'app-plans-page',
-  imports: [TranslocoPipe, RouterLink, KyivDatePipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, PlanCreate],
+  imports: [DevelopmentNav, TranslocoPipe, RouterLink, KyivDatePipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, PlanCreate],
   template: `
     <ui-page-header [title]="'devTeam.plans.title' | transloco" [subtitle]="'devTeam.plans.subtitle' | transloco">
-      <a routerLink="/development">{{ 'devTeam.toDevelopment' | transloco }}</a>
       @if (!problem()) { <button uiButton variant="primary" type="button" (click)="creating.set(true)" data-test="plans-create">{{ 'devTeam.plans.create' | transloco }}</button> }
     </ui-page-header>
+    <app-development-nav />
     @if (problem(); as p) {
       <ui-empty-state icon="alert" [title]="'devTeam.load.' + p | transloco" [attr.data-test]="'plans-' + p">
         @if (p !== 'off') { <button uiButton type="button" (click)="load(false)">{{ 'devTeam.retry' | transloco }}</button> }

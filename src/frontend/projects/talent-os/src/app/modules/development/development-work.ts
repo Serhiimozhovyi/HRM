@@ -8,7 +8,7 @@ import { PERMISSIONS } from '../../core/permissions';
 import { HomeQueue } from '../home/home-queue';
 import { FULL_LIMIT } from '../home/home-queue';
 import { HomeSources } from '../home/home-sources';
-import { ADMIN_TABS } from './admin/admin-tabs';
+import { DevelopmentNav } from './development-nav';
 
 /** Будь-яке з прав робочих черг навчання. */
 export const LEARNING_WORK_PERMISSIONS = [PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage, PERMISSIONS.learningCatalogManage, PERMISSIONS.learningEventsManage, PERMISSIONS.learningEventsReport, PERMISSIONS.learningEventsRead];
@@ -20,7 +20,7 @@ export const LEARNING_WORK_PERMISSIONS = [PERMISSIONS.learningRequestHandle, PER
  */
 @Component({
   selector: 'app-development-work',
-  imports: [TranslocoPipe, RouterLink, UiPageHeader, HomeQueue],
+  imports: [TranslocoPipe, RouterLink, UiPageHeader, HomeQueue, DevelopmentNav],
   template: `
     @if (focused(); as f) {
       <ui-page-header [title]="('home.queue.' + f.role + '.title') | transloco" [subtitle]="'development.work.subtitle' | transloco" data-test="dev-focused-header">
@@ -28,16 +28,8 @@ export const LEARNING_WORK_PERMISSIONS = [PERMISSIONS.learningRequestHandle, PER
       </ui-page-header>
       @if (has(f.perm)) { <app-home-queue [config]="f.config" [persistTile]="true" /> }
     } @else {
-      <ui-page-header [title]="'development.work.title' | transloco" [subtitle]="'development.work.subtitle' | transloco">
-        @if (adminLink; as link) { <a [routerLink]="link" data-test="dev-admin">{{ 'devAdmin.title' | transloco }}</a> }
-        @if (has(perms.learningCatalogManage)) { <a routerLink="/development/training-types" data-test="dev-training-types">{{ 'development.types.open' | transloco }}</a> }
-        @if (has(perms.learningEventsManage) || has(perms.learningEventsReport)) { <a routerLink="/development/needs" data-test="dev-needs">{{ 'development.need.open' | transloco }}</a> }
-        @if (has(perms.learningEventsRead)) { <a routerLink="/development/events" data-test="dev-events">{{ 'development.events.open' | transloco }}</a> }
-        @if (has(perms.learningTeamRead)) { <a routerLink="/development/team" data-test="dev-team">{{ 'devTeam.team.title' | transloco }}</a> }
-        @if (has(perms.learningIdpManage)) { <a routerLink="/development/idps" data-test="dev-plans">{{ 'devTeam.plans.title' | transloco }}</a> }
-        @if (has(perms.learningReserveRead) || has(perms.learningReserveManage)) { <a routerLink="/development/reserve" data-test="dev-reserve">{{ 'devTeam.reserve.title' | transloco }}</a> }
-        @if (has(perms.learningEventsReport)) { <a routerLink="/development/dashboard" data-test="dev-dashboard">{{ 'development.dashboard.title' | transloco }}</a> }
-      </ui-page-header>
+      <ui-page-header [title]="'development.work.title' | transloco" [subtitle]="'development.work.subtitle' | transloco" />
+      <app-development-nav />
       @if (has(perms.learningRequestHandle)) { <app-home-queue [config]="requests" /> }
       @if (has(perms.learningRuleManage)) { <app-home-queue [config]="runs" /> }
       @if (has(perms.learningIdpManage)) { <app-home-queue [config]="plans" /> }
@@ -49,8 +41,6 @@ export class DevelopmentWork {
   private readonly auth = inject(AuthService);
   private readonly sources = inject(HomeSources);
   protected readonly perms = PERMISSIONS;
-  /** Перша доступна вкладка керування навчанням. */
-  protected readonly adminLink = ADMIN_TABS.filter((t) => this.auth.hasPermission(t.permission)).map((t) => `/development/${t.key}`)[0];
   protected readonly requests = this.sources.learningRequests();
   protected readonly runs = this.sources.learningRuns();
   protected readonly plans = this.sources.learningPlans();

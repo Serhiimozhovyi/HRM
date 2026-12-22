@@ -60,4 +60,16 @@ describe('Hotkeys', () => {
     press('KeyC');
     expect(keys.createOnly()).toBe(true);
   });
+
+  it("літери, набрані до появи вікна пошуку, не йдуть у поле сторінки й дістаються пошуку", () => {
+    const { keys, press } = setup();
+    const field = document.body.appendChild(document.createElement('input'));
+    press('KeyK', { ctrlKey: true }, field);
+    const passed = ['а', 'б', 'в'].map((key) => press('KeyA', { key }, field));
+    press('Backspace', { key: 'Backspace' }, field);
+    expect(passed).toEqual([false, false, false]);
+    expect(keys.takeTyped()).toBe('аб');
+    expect(press('KeyA', { key: 'г' }, field)).toBe(true);
+    expect(keys.takeTyped()).toBe('');
+  });
 });

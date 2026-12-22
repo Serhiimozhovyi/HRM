@@ -1,14 +1,14 @@
 import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { CandidateListItemDto, RecruitingService } from 'api';
-import { UiButton, UiCell, UiColumn, UiDataTable, UiFormField, UiPageHeader } from 'ui';
+import { UiButton, UiCell, UiColumn, UiDataTable, UiPageHeader } from 'ui';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../../core/format/format.pipes';
 import { listState } from '../../../core/list-state';
 import { PERMISSIONS } from '../../../core/permissions';
+import { SearchField } from '../../../core/search-field';
 import { CandidatePeek } from './candidate-peek';
 
 const PAGE_SIZE = 20;
@@ -16,7 +16,7 @@ const PAGE_SIZE = 20;
 @Component({
   selector: 'app-candidate-list',
   imports: [
-    ReactiveFormsModule, RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell, UiFormField,
+    SearchField, RouterLink, TranslocoPipe, UiPageHeader, UiButton, UiDataTable, UiCell,
     HasPermissionDirective, KyivDatePipe, CandidatePeek,
   ],
   template: `
@@ -26,12 +26,9 @@ const PAGE_SIZE = 20;
       </a>
     </ui-page-header>
 
-    <form class="search" (submit)="$event.preventDefault(); find()">
-      <ui-form-field #q [label]="'candidates.search' | transloco">
-        <input [id]="q.controlId" [formControl]="search" type="search" data-test="search" />
-      </ui-form-field>
-      <button uiButton type="submit">{{ 'candidates.find' | transloco }}</button>
-    </form>
+    <div class="ui-filters">
+      <app-search-field [label]="'candidates.search' | transloco" [value]="term()" (searched)="find($event)" />
+    </div>
 
     <ui-data-table
       [caption]="'candidates.title' | transloco"
@@ -42,8 +39,8 @@ const PAGE_SIZE = 20;
       [clickable]="true"
       rowKey="id"
       [activeKey]="peekId()"
-      [emptyTitle]="'candidates.empty' | transloco"
-      [emptyDescription]="'candidates.emptyText' | transloco"
+      [emptyTitle]="(term() ? 'app.nothingFound' : 'candidates.empty') | transloco"
+      [emptyDescription]="(term() ? 'app.nothingFoundText' : 'candidates.emptyText') | transloco"
       [loadMoreLabel]="'candidates.loadMore' | transloco"
       [loadingLabel]="'app.loading' | transloco"
       (loadMore)="load()"
@@ -57,7 +54,6 @@ const PAGE_SIZE = 20;
       <app-candidate-peek [candidateId]="cid" [fallbackName]="peekName()" (closed)="closePeek()" (changed)="reload()" />
     }
   `,
-  styles: `.search { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 12px; max-width: 520px; ui-form-field { flex: 1; } }`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CandidateList implements OnInit {
@@ -74,7 +70,7 @@ export class CandidateList implements OnInit {
   protected readonly perms = PERMISSIONS;
   /** Пошук і довжина списку — в адресі (`?q=…&pg=2`): «Назад» із картки відновлює їх. */
   private readonly ls = listState('candidates');
-  protected readonly search = new FormControl('', { nonNullable: true });
+  protected readonly term = signal(this.ls.text('q'));
   protected readonly rows = signal<CandidateListItemDto[]>([]);
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
@@ -85,14 +81,14 @@ export class CandidateList implements OnInit {
   }));
 
   ngOnInit(): void {
-    this.search.setValue(this.ls.text('q'));
     this.load(true);
   }
 
-  /** Пошук за формою — новий запит з першої сторінки й у адресі. */
-  protected find(): void {
+  /** Новий пошук — запит з першої сторінки. */
+  protected find(q: string): void {
     // пошук (ПІБ, email, телефон) — лише в пам'яті вкладки, не в адресі
-    this.ls.setText('q', this.search.value.trim());
+    this.ls.setText('q', q);
+    this.term.set(q);
     void this.ls.set({});
     this.reload();
   }
@@ -110,7 +106,7 @@ export class CandidateList implements OnInit {
     this.loading.set(true);
     const cursor = reset ? undefined : (this.nextCursor() ?? undefined);
     this.api.listCandidates({
-      search: this.search.value.trim() || undefined, cursor, limit: PAGE_SIZE,
+      search: this.term() || undefined, cursor, limit: PAGE_SIZE,
     }).subscribe({
       next: (p) => {
         if (seq !== this.seq) return;

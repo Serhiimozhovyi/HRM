@@ -1,20 +1,20 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { filter, map, startWith } from 'rxjs';
 import { UiPageHeader, UiTabs } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
+import { DevelopmentNav } from '../development-nav';
 import { ADMIN_TABS } from './admin-tabs';
 
 /** «Керування навчанням»: спільний заголовок і вкладки п'яти сторінок адміністратора навчання. Кожна вкладка має власну адресу. */
 @Component({
   selector: 'app-admin-hub',
-  imports: [RouterOutlet, RouterLink, TranslocoPipe, UiPageHeader, UiTabs],
+  imports: [DevelopmentNav, RouterOutlet, TranslocoPipe, UiPageHeader, UiTabs],
   template: `
-    <ui-page-header [title]="'devAdmin.title' | transloco" [subtitle]="'devAdmin.sub.' + active() | transloco">
-      <a routerLink="/development">{{ 'devAdmin.back' | transloco }}</a>
-    </ui-page-header>
+    <ui-page-header [title]="'devAdmin.title' | transloco" [subtitle]="'devAdmin.sub.' + active() | transloco" />
+    <app-development-nav current="admin" />
     <ui-tabs class="tabs" idPrefix="da" [tabs]="tabs()" [selected]="active()" [label]="'devAdmin.title' | transloco" (selectedChange)="go($event)" />
     <div role="tabpanel" [id]="'da-panel-' + active()" [attr.aria-labelledby]="'da-tab-' + active()"><router-outlet /></div>
   `,

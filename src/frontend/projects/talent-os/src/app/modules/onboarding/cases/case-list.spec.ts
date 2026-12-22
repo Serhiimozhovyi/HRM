@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { OnboardingService, OrgService } from 'api';
-import { of } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { provideFakeAuth, provideTestI18n } from '../../../../testing/test-providers';
 import { reference } from '../../../../testing/onboarding-fixtures';
 import { CaseList } from './case-list';
@@ -53,5 +53,29 @@ describe('CaseList', () => {
     select.dispatchEvent(new Event('change'));
     await fixture.whenStable();
     expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'probation', cursor: undefined }));
+  });
+
+  it('пошук за ПІБ: запит із q; відповідь на старий пошук не перетирає новий; «Скинути» прибирає його', async () => {
+    const slow = new Subject<unknown>();
+    const list = vi.fn((p: { q?: string }) => (p.q === 'Стар' ? slow : of({ items: p.q ? [] : [item(1)], nextCursor: null })));
+    const fixture = setup(list);
+    await fixture.whenStable();
+    const el: HTMLElement = fixture.nativeElement;
+    const type = (v: string) => {
+      const i = el.querySelector('[data-test="search"]') as HTMLInputElement;
+      i.value = v;
+      i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    };
+    type('Стар');
+    type('Нове');
+    slow.next({ items: [item(1), item(2)], nextCursor: null });
+    await fixture.whenStable();
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'Нове', cursor: undefined }));
+    expect(el.querySelectorAll('tbody [data-row]').length).toBe(0);
+    expect(el.textContent).toContain('Нічого не знайдено');
+    (el.querySelector('[data-test="filter-reset"]') as HTMLElement).click();
+    await fixture.whenStable();
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q: undefined }));
+    expect((el.querySelector('[data-test="search"]') as HTMLInputElement).value).toBe('');
   });
 });

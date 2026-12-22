@@ -13,6 +13,7 @@ import { DEV_STYLES, DevLookups, LoadProblem, loadProblem, problemOf, quiet } fr
 import { KeyPositionCreate } from './key-position-create';
 import { READINESS, READINESS_TONES } from './nominate-drawer';
 import { NominationPanel } from './nomination-panel';
+import { DevelopmentNav } from '../development-nav';
 
 type Row = ReserveKeyPositionDto | ReserveNominationDto;
 const COVERAGE = ['none', 'not_ready', 'ready'] as const;
@@ -21,12 +22,12 @@ const TILES = ['keyPositions', 'covered', 'readyNow', 'withoutSuccessors', 'nomi
 /** «Кадровий резерв» (`/development/reserve`): ключові посади й наступники. Список наступників читається лише на своїй вкладці: кожне читання — у журналі доступу. */
 @Component({
   selector: 'app-reserve-page',
-  imports: [TranslocoPipe, RouterLink, KyivDatePipe, UiPageHeader, UiButton, UiTabs, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, KeyPositionCreate, NominationPanel],
+  imports: [DevelopmentNav, TranslocoPipe, RouterLink, KyivDatePipe, UiPageHeader, UiButton, UiTabs, UiDataTable, UiCell, UiStatusBadge, UiEmptyState, KeyPositionCreate, NominationPanel],
   template: `
     <ui-page-header [title]="'devTeam.reserve.title' | transloco" [subtitle]="'devTeam.reserve.subtitle' | transloco">
-      <a routerLink="/development/team">{{ 'devTeam.team.title' | transloco }}</a>
       @if (manages && !problem()) { <button uiButton variant="primary" type="button" (click)="creating.set(true)" data-test="key-create">{{ 'devTeam.key.create' | transloco }}</button> }
     </ui-page-header>
+    <app-development-nav />
     @if (problem(); as p) {
       <ui-empty-state icon="alert" [title]="'devTeam.load.' + p | transloco" [attr.data-test]="'reserve-' + p">
         @if (p !== 'off') { <button uiButton type="button" (click)="reload()">{{ 'devTeam.retry' | transloco }}</button> }

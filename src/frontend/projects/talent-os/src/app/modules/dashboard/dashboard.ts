@@ -8,6 +8,7 @@ import { ManagerInbox, ManagerScope } from '../manager/manager-common';
 import { OnboardingFeatures } from '../onboarding/onboarding-features';
 import { RecruiterHome } from './recruiter-home';
 import { ManagerTop } from './manager-top';
+import { MyDay } from './my-day';
 import { RecruitingCompact } from './recruiting-compact';
 import { HomeQueue } from '../home/home-queue';
 import { HomeSources } from '../home/home-sources';
@@ -32,7 +33,7 @@ export const ROLE_ORDER: Record<HomeRole, readonly HomeBlock[]> = {
 
 @Component({
   selector: 'app-dashboard',
-  imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe, RecruiterHome, HomeQueue, HrbpHome, ManagerTop, RecruitingCompact, CnbAdvertQueue],
+  imports: [UiPageHeader, UiEmptyState, UiButton, RouterLink, TranslocoPipe, RecruiterHome, HomeQueue, HrbpHome, ManagerTop, RecruitingCompact, CnbAdvertQueue, MyDay],
   template: `
     <ui-page-header [title]="'dashboard.welcome' | transloco: { name: auth.user()?.name ?? '' }"
                     [subtitle]="today" />
@@ -76,18 +77,7 @@ export const ROLE_ORDER: Record<HomeRole, readonly HomeBlock[]> = {
       @if (showSecurity()) { <app-home-queue [config]="securityQueue" /> }
         }
         @case ('myPlan') {
-          @if (showMyPlan()) {
-            <section class="my-plan" data-test="home-my-plan">
-              <div>
-                <h2>{{ 'onboarding.my.title' | transloco }}</h2>
-                <p>{{ 'dashboard.myPlanText' | transloco }}</p>
-              </div>
-              <div class="actions">
-                <a uiButton variant="primary" routerLink="/my" data-test="home-my-plan-link">{{ 'dashboard.myPlanOpen' | transloco }}</a>
-                @if (features.hasMentees()) { <a uiButton routerLink="/my/mentees">{{ 'nav.items.myMentees' | transloco }}</a> }
-              </div>
-            </section>
-          }
+          @if (showMyPlan() || has(perms.learningSelf)) { <app-my-day [alone]="primary() === 'employee' && !showTasks() && !features.hasMentees()" /> }
         }
       }
     }

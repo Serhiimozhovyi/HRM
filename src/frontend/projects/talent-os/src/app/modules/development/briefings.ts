@@ -4,6 +4,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningBriefingDto, LearningBriefingOptionsDto, LearningBriefingPeopleDto, LearningEventPersonHitDto } from 'api';
 import { UiButton, UiDateInput, UiDialog, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiToastService } from 'ui';
 import { kyivDay } from './kyiv-time';
+import { DevelopmentNav } from './development-nav';
 
 /**
  * «Інструктажі» (ТЗ 8, БВ-18): керівник чи начальник зміни (`development.briefing.record`) записує місцевий інструктаж у своєму підрозділі — людей поіменно,
@@ -11,11 +12,12 @@ import { kyivDay } from './kyiv-time';
  */
 @Component({
   selector: 'app-briefings',
-  imports: [TranslocoPipe, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiDateInput, UiDialog],
+  imports: [DevelopmentNav, TranslocoPipe, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiDateInput, UiDialog],
   template: `
     <ui-page-header [title]="'development.briefings.title' | transloco" [subtitle]="'development.briefings.subtitle' | transloco">
       @if (!off()) { <button uiButton variant="primary" type="button" (click)="create()" data-test="br-create">{{ 'development.briefings.create' | transloco }}</button> }
     </ui-page-header>
+    <app-development-nav />
     @if (off()) {
       <ui-empty-state icon="graduation" [title]="'development.briefings.title' | transloco" [description]="'development.events.off' | transloco" data-test="br-off" />
     } @else if (failed()) {

@@ -1,7 +1,7 @@
 import { HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
-import { ManagerCabinetService, RecruitingService, VacancyDto } from 'api';
+import { ManagerCabinetService, OffboardingService, OnboardingService, RecruitingService, VacancyDto } from 'api';
 import type { UiIconName } from 'ui';
 import { Observable, catchError, map, of, shareReplay } from 'rxjs';
 import { AuthService } from '../core/auth/auth.service';
@@ -27,7 +27,7 @@ export interface PaletteGroup { key: string; items: PaletteItem[] | null; failed
 const LIMIT = 5;
 
 /**
- * Пошук записів для Ctrl+K: кандидати, вакансії, люди команди. Лише те, що користувач і так бачить у своїх списках:
+ * Пошук записів для Ctrl+K: кандидати, вакансії, люди команди, справи прийому й звільнення. Лише те, що користувач і так бачить у своїх списках:
  * область видимості застосовує сервер. Психологічна служба, військовий облік і ветерани в спільний пошук не входять.
  */
 @Injectable({ providedIn: 'root' })
@@ -35,6 +35,8 @@ export class PaletteSearch {
   private readonly auth = inject(AuthService);
   private readonly recruiting = inject(RecruitingService);
   private readonly cabinet = inject(ManagerCabinetService);
+  private readonly onboarding = inject(OnboardingService);
+  private readonly offboarding = inject(OffboardingService);
   private readonly scope = inject(ManagerScope);
   private readonly i18n = inject(TranslocoService);
   private vacancies: Observable<VacancyDto[]> | null = null;
@@ -68,6 +70,16 @@ export class PaletteSearch {
       out.push(guard('people', this.cabinet.getManagerTeam({ q: cyr }, quiet).pipe(map((t) => t.people.slice(0, LIMIT).map((p): PaletteItem => ({
         id: `p-${p.personId}`, label: p.fullName, hint: `${p.positionName} · ${p.departmentName}`, icon: 'user-check', url: '/manager/team',
         before: () => this.scope.findPerson.set({ name: p.fullName }),
+      }))))));
+    }
+    if (has(PERMISSIONS.onboardingCaseRead)) {
+      out.push(guard('onboarding', this.onboarding.listOnboardingCases({ q: cyr, limit: LIMIT }, quiet).pipe(map((p) => p.items.map((c): PaletteItem => ({
+        id: `o-${c.id}`, label: c.newcomerName, hint: `${c.positionName} · ${this.i18n.translate(`onboarding.status.${c.status}`)}`, icon: 'user-plus', url: `/onboarding/${c.id}`,
+      }))))));
+    }
+    if (has(PERMISSIONS.offboardingCaseRead)) {
+      out.push(guard('offboarding', this.offboarding.listExitCases({ q: cyr, limit: LIMIT }, quiet).pipe(map((p) => p.items.map((c): PaletteItem => ({
+        id: `x-${c.id}`, label: c.leaverName, hint: `${c.positionName} · ${this.i18n.translate(`offboarding.status.${c.status}`)}`, icon: 'log-out', url: `/offboarding/${c.id}`,
       }))))));
     }
     return out;

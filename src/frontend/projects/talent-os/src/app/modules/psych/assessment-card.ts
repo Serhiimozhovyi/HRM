@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, si
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
-import { PsychAssessmentDto, PsychologyService } from 'api';
+import { PsychAssessmentCandidateDto, PsychAssessmentDto, PsychologyService } from 'api';
 import { UiButton, UiDateInput, UiDialog, UiFormField, UiStatusBadge, UiToastService } from 'ui';
 import { AuthService } from '../../core/auth/auth.service';
 import { ListMemory } from '../../core/list-state';
@@ -31,6 +31,17 @@ import { PSYCH_STYLES, kyivToday, num, quiet } from './psych-common';
           <ui-status-badge [tone]="tone(a.conclusion)" data-test="card-conclusion">{{ 'psych.assessments.conclusion.' + (a.conclusion ?? 'none') | transloco }}</ui-status-badge>
         }
       </div>
+      @if (a.isMine || lead) {
+        <p class="row cand" data-test="candidate">
+          @if (candidate(); as p) {
+            <strong data-test="candidate-name">{{ p.fullName }}</strong>
+            <span class="ui-mute">{{ about(p) }}</span>
+          } @else {
+            <button uiButton size="sm" type="button" [disabled]="revealing()" (click)="reveal(a)" data-test="candidate-reveal">{{ 'psych.assessments.card.showCandidate' | transloco }}</button>
+            <span class="ui-mute small">{{ (revealFailed() ? 'psych.schedule.nameUnavailable' : 'psych.assessments.card.showCandidateNote') | transloco }}</span>
+          }
+        </p>
+      }
       @if (a.procedures.length > 1) { <p class="ui-mute small" data-test="strictest-note">{{ 'psych.assessments.card.strictest' | transloco }}</p> }
       @for (p of a.procedures; track p.activityType) {
         <app-assessment-procedure [card]="a" [activityType]="p.activityType" (updated)="update($event)" (stale)="reload()" />
@@ -62,6 +73,7 @@ import { PSYCH_STYLES, kyivToday, num, quiet } from './psych-common';
   `,
   styles: PSYCH_STYLES + `
     :host { display: flex; flex-direction: column; gap: 12px; }
+    .cand { margin: 0; }
     .h1 { font-size: 18px; font-weight: 600; margin: 0; }
     fieldset { border: 1px solid var(--ui-line); border-radius: var(--ui-r); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
     legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
@@ -75,9 +87,13 @@ export class AssessmentCard implements OnInit {
   readonly id = input.required<string>();
   private readonly api = inject(PsychologyService);
   private readonly toast = inject(UiToastService);
-  private readonly lead = inject(AuthService).hasPermission(PERMISSIONS.psychStaffManage);
+  protected readonly lead = inject(AuthService).hasPermission(PERMISSIONS.psychStaffManage);
 
   protected readonly a = signal<PsychAssessmentDto | null>(null);
+  /** ПІБ кандидата — лише за кліком: читання фіксується в журналі доступу. Ніде не зберігається, з виходом із картки зникає. */
+  protected readonly candidate = signal<PsychAssessmentCandidateDto | null>(null);
+  protected readonly revealing = signal(false);
+  protected readonly revealFailed = signal(false);
   protected readonly adding = signal(false);
   protected readonly busy = signal(false);
   /** Вид процедури, якої в картці немає й яку може додати автор чи головний. */
@@ -97,6 +113,18 @@ export class AssessmentCard implements OnInit {
   });
 
   ngOnInit(): void { this.reload(); }
+
+  protected reveal(a: PsychAssessmentDto): void {
+    if (this.revealing()) return;
+    this.revealing.set(true);
+    this.revealFailed.set(false);
+    this.api.readPsychAssessmentCandidate({ id: a.id }, quiet()).subscribe({
+      next: (p) => { this.revealing.set(false); this.candidate.set(p); },
+      error: () => { this.revealing.set(false); this.revealFailed.set(true); },
+    });
+  }
+
+  protected about(p: PsychAssessmentCandidateDto): string { return [p.vacancy, p.department, p.enterprise].filter(Boolean).join(' · '); }
 
   /** Після конфлікту версій: свіжа картка й версія; блоки процедур живуть далі, тож введений, але не збережений текст лишається. */
   protected reload(): void {

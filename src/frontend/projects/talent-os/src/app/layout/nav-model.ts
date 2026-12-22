@@ -100,8 +100,7 @@ export class NavModel {
         it(!this.manager.off() && has(P.managerCabinetRead), 'manager', 'network', '/manager'),
         it(this.hrRequests.moduleOn() && has(P.hrRequestRead), 'hrRequests', 'clipboard-list', '/hr-requests'),
         // Ті самі дозволи, що й у guard маршруту /development; із самим читанням заходів пункт веде одразу на «Заходи».
-        it(has(P.learningRequestHandle, P.learningRuleManage, P.learningIdpManage, P.learningEventsRead), 'development', 'graduation', this.developmentLink()),
-        it(has(P.learningAssignmentManage), 'learningAdmin', 'book-open', '/development/assignments'),
+        it(has(P.learningRequestHandle, P.learningRuleManage, P.learningIdpManage, P.learningEventsRead, P.learningAssignmentManage, P.learningLmsImport), 'development', 'graduation', this.developmentLink()),
         it(has(P.learningTeamRead), 'teamLearning', 'book-open', '/development/team'),
         it(asm && has(P.assessmentManage), 'assessments', 'star', '/development/assessments'),
         it(asm && has(P.assessmentRead), 'teamAssessments', 'star', '/development/assessments/team'),
@@ -164,7 +163,9 @@ export class NavModel {
   }
 
   private developmentLink(): string {
-    return [PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage].some((p) => this.auth.hasPermission(p))
-      ? '/development' : '/development/events';
+    const has = (p: string) => this.auth.hasPermission(p);
+    if ([PERMISSIONS.learningRequestHandle, PERMISSIONS.learningRuleManage, PERMISSIONS.learningIdpManage].some(has)) return '/development';
+    if (has(PERMISSIONS.learningEventsRead)) return '/development/events';
+    return has(PERMISSIONS.learningAssignmentManage) ? '/development/assignments' : '/development/lms';
   }
 }

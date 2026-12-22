@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { Observable } from 'rxjs';
-import { ExitCardDto, ExitReferenceDto, FilesService, OnboardingService, TaskDto } from 'api';
+import { ExitCardDto, ExitReferenceDto, FilesService, OffboardingService, OnboardingService, TaskDto } from 'api';
 import { UiButton, UiIcon, UiStatusBadge, UiToastService } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../../core/auth/has-permission.directive';
@@ -20,7 +20,8 @@ type Dialog =
   | { kind: 'document'; task: TaskDto }
   | { kind: 'reject'; task: TaskDto }
   | { kind: 'skip'; task: TaskDto }
-  | { kind: 'form'; task: TaskDto | null };
+  | { kind: 'form'; task: TaskDto | null }
+  | { kind: 'remind' };
 
 /**
  * Вкладка «Обхідний лист»: пункти за фазами (до останнього дня, в останній день, після) або за виконавцями, строки, статуси, погодження, «не потрібно».
@@ -37,6 +38,9 @@ type Dialog =
       </div>
       <span class="ui-mute" data-test="plan-progress">{{ 'onboarding.plan.progress' | transloco: { done: card().tasksDone, total: card().tasksTotal } }}</span>
       <span class="grow"></span>
+      @if (editable() && card().canManage && openCount() > 0) {
+        <button uiButton size="sm" type="button" [disabled]="busy()" (click)="dialog.set({ kind: 'remind' })" data-test="remind"><ui-icon name="bell" [size]="14" /> {{ 'offboarding.remind.do' | transloco }}</button>
+      }
       @if (editable() && card().canEditPlan && reference()) {
         <button *hasPermission="perms.onboardingPlanEdit" uiButton size="sm" variant="primary" type="button" (click)="dialog.set({ kind: 'form', task: null })" data-test="task-add">
           <ui-icon name="plus" [size]="14" /> {{ 'onboarding.plan.add' | transloco }}
@@ -113,6 +117,10 @@ type Dialog =
           <app-reason-dialog [title]="'onboarding.task.skipTitle' | transloco" [message]="'offboarding.task.skipText' | transloco: { title: d.task.title }"
                              [withText]="false" [confirmLabel]="'onboarding.task.skip' | transloco" (confirmed)="skip(d.task)" (closed)="dialog.set(null)" />
         }
+        @case ('remind') {
+          <app-reason-dialog [title]="'offboarding.remind.title' | transloco" [message]="'offboarding.remind.text' | transloco: { n: openCount() }"
+                             [withText]="false" [confirmLabel]="'offboarding.remind.do' | transloco" (confirmed)="remind()" (closed)="dialog.set(null)" />
+        }
         @case ('form') {
           @if (reference(); as ref) {
             <app-exit-task-dialog [caseId]="card().id" [reference]="ref" [task]="d.task" (saved)="finish('onboarding.task.saved')" (closed)="dialog.set(null)" />
@@ -146,6 +154,7 @@ export class ExitPlan {
   readonly changed = output<void>();
 
   private readonly api = inject(OnboardingService);
+  private readonly offboarding = inject(OffboardingService);
   private readonly auth = inject(AuthService);
   private readonly files = inject(FilesService);
   private readonly toast = inject(UiToastService);
@@ -155,6 +164,7 @@ export class ExitPlan {
   protected readonly grouping = signal<Grouping>('phase');
   protected readonly dialog = signal<Dialog | null>(null);
   protected readonly busy = signal(false);
+  protected readonly openCount = computed(() => this.card().tasks.filter((t) => t.status === 'open').length);
   protected readonly editable = computed(() => EXIT_ACTIVE.includes(this.card().status));
 
   protected readonly groups = computed(() => {
@@ -220,6 +230,23 @@ export class ExitPlan {
       a.download = `${t.title}`;
       a.click();
       URL.revokeObjectURL(url);
+    });
+  }
+
+  /** Одне повідомлення кожному виконавцю з відкритими пунктами. Частоту обмежує сервер: його пояснення показує загальний обробник помилок. */
+  protected remind(): void {
+    this.dialog.set(null);
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.offboarding.remindExitAssignees({ id: this.card().id, 'Idempotency-Key': crypto.randomUUID(), body: { taskIds: null } }).subscribe({
+      next: (r) => {
+        this.busy.set(false);
+        const skipped = num(r.skippedNoRecipient);
+        if (num(r.assigneesReminded) > 0) this.toast.success(this.i18n.translate('offboarding.remind.done', { people: num(r.recipients), tasks: num(r.tasksReminded) }));
+        if (skipped > 0) this.toast.error(this.i18n.translate('offboarding.remind.skipped', { n: skipped }));
+        this.changed.emit();
+      },
+      error: () => this.busy.set(false),
     });
   }
 }

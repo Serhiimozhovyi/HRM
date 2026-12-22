@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningMonthlyReportDto, LearningMonthlyReportListDto } from 'api';
 import { UiButton, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { DevelopmentNav } from './development-nav';
 import { kyivDay } from './kyiv-time';
 
 /**
@@ -13,11 +13,10 @@ import { kyivDay } from './kyiv-time';
  */
 @Component({
   selector: 'app-monthly-reports',
-  imports: [TranslocoPipe, RouterLink, KyivDatePipe, UiFormField, UiPageHeader, UiEmptyState, UiButton, UiStatusBadge],
+  imports: [TranslocoPipe, DevelopmentNav, KyivDatePipe, UiFormField, UiPageHeader, UiEmptyState, UiButton, UiStatusBadge],
   template: `
-    <ui-page-header [title]="'development.reports.title' | transloco" [subtitle]="'development.reports.subtitle' | transloco">
-      <a routerLink="/development/dashboard">{{ 'development.dashboard.title' | transloco }}</a>
-    </ui-page-header>
+    <ui-page-header [title]="'development.reports.title' | transloco" [subtitle]="'development.reports.subtitle' | transloco" />
+    <app-development-nav />
     @if (off()) {
       <ui-empty-state icon="graduation" [title]="'development.reports.title' | transloco" [description]="'development.events.off' | transloco" data-test="mr-off" />
     } @else if (failed()) {

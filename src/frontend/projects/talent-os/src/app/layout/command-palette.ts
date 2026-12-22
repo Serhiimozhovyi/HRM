@@ -1,10 +1,11 @@
 import { A11yModule } from '@angular/cdk/a11y';
-import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { toObservable, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { UiIcon } from 'ui';
 import { combineLatest, map, of, startWith, switchMap, timer } from 'rxjs';
+import { Hotkeys } from './hotkeys';
 import { matches } from './keyboard-layout';
 import { GO_KEYS, NavModel } from './nav-model';
 import { PaletteGroup, PaletteItem, PaletteSearch } from './palette-search';
@@ -126,6 +127,10 @@ export class CommandPalette implements OnInit {
   protected readonly active = computed(() => this.flat().find((i) => i.id === this.activeId()) ?? this.flat()[0] ?? null);
   protected readonly nothing = computed(() => this.query().trim() !== '' && this.groups().length === 0);
 
+  private readonly keys = inject(Hotkeys);
+  private readonly injector = inject(Injector);
+  private readonly box = viewChild.required<ElementRef<HTMLInputElement>>('box');
+
   constructor() {
     effect(() => { this.query(); this.activeId.set(null); });
     toObservable(this.query).pipe(
@@ -145,7 +150,14 @@ export class CommandPalette implements OnInit {
     ).subscribe((r) => this.remote.set(r));
   }
 
-  ngOnInit(): void { this.search.reset(); }
+  ngOnInit(): void {
+    this.search.reset();
+    afterNextRender(() => {
+      this.box().nativeElement.focus();
+      const typed = this.keys.takeTyped();
+      if (typed) this.query.set(typed);
+    }, { injector: this.injector });
+  }
 
   protected key(e: KeyboardEvent): void {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.closed.emit(); return; }
