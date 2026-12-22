@@ -36,6 +36,7 @@ describe('Моє навчання', () => {
   it('адреса не https — лише текст', () => {
     expect(safeUrl('javascript:alert(1)')).toBeNull();
     expect(safeUrl('Teams, кімната 5')).toBeNull();
+    expect(safeUrl('https://zoom.example.com/j/1 код 456')).toBeNull();
     expect(safeUrl(' https://lms.example.com ')).toBe('https://lms.example.com');
   });
 

@@ -12,7 +12,10 @@ const TONES: Record<string, 'ok' | 'warn' | 'bad' | 'neutral'> = { expired: 'bad
 
 /** Адреса з довідника чи заходу відкривається лише як https: решта показується текстом. */
 export function safeUrl(v: string | null | undefined): string | null {
-  try { return v && new URL(v.trim()).protocol === 'https:' ? v.trim() : null; } catch { return null; }
+  const s = v?.trim() ?? '';
+  // Адреса з текстом поруч («https://… код 123») — не адреса: інакше код потрапив би в посилання.
+  if (!s || /\s/.test(s)) return null;
+  try { return new URL(s).protocol === 'https:' ? s : null; } catch { return null; }
 }
 
 /**
@@ -27,7 +30,9 @@ export function safeUrl(v: string | null | undefined): string | null {
     @if (off()) {
       <ui-empty-state icon="graduation" [title]="'development.mine.offTitle' | transloco" [description]="'development.mine.offText' | transloco" data-test="mine-off" />
     } @else if (failed()) {
-      <ui-empty-state icon="alert" [title]="'development.fact.failedTitle' | transloco" [description]="'development.fact.failedText' | transloco" data-test="mine-failed" />
+      <ui-empty-state icon="alert" [title]="'development.fact.failedTitle' | transloco" [description]="'development.fact.failedText' | transloco" data-test="mine-failed">
+        <button uiButton type="button" (click)="load()" data-test="mine-retry">{{ 'manager.failed.retry' | transloco }}</button>
+      </ui-empty-state>
     } @else if (data(); as d) {
       @if (!d.linked) {
         <ui-empty-state icon="graduation" [title]="'development.mine.unlinkedTitle' | transloco" [description]="'development.mine.unlinkedText' | transloco" data-test="mine-unlinked" />
@@ -109,7 +114,7 @@ export function safeUrl(v: string | null | undefined): string | null {
           </section>
         }
       }
-    }
+    } @else { <p class="muted" data-test="mine-loading">{{ 'app.loading' | transloco }}</p> }
 
     <ng-template #courses let-items let-key="key">
       <section>
@@ -124,9 +129,9 @@ export function safeUrl(v: string | null | undefined): string | null {
                 <td><ui-status-badge [tone]="tone(a.displayStatus)">{{ 'development.mine.ast.' + a.displayStatus | transloco }}</ui-status-badge></td>
                 <td>@if (a.dueOn) { {{ a.dueOn | kyivDate }} } @else { — }</td>
                 <td class="act">
-                  @if (url(a.courseUrl); as u) { <a [href]="u" target="_blank" rel="noopener noreferrer">{{ 'development.mine.open' | transloco }}</a> }
+                  @if (url(a.courseUrl); as u) { <a [href]="u" target="_blank" rel="noopener noreferrer" [attr.aria-label]="('development.mine.open' | transloco) + ': ' + a.courseTitle">{{ 'development.mine.open' | transloco }}</a> }
                   @if (key === 'recommended' && a.status === 'assigned') {
-                    <button uiButton type="button" [disabled]="busy() !== null" (click)="start(a)" data-test="mine-start">{{ 'development.mine.start' | transloco }}</button>
+                    <button uiButton type="button" [disabled]="busy() !== null" (click)="start(a)" [attr.aria-label]="('development.mine.start' | transloco) + ': ' + a.courseTitle" data-test="mine-start">{{ 'development.mine.start' | transloco }}</button>
                   }
                 </td>
               </tr>
@@ -184,10 +189,10 @@ export class MyLearning {
 
   private settle(): void { this.busy.set(null); this.load(); }
 
-  private load(): void {
+  protected load(): void {
     this.api.getMyLearning(undefined, new HttpContext().set(SILENT_ERRORS, true)).subscribe({
       next: (d) => { this.data.set(d); this.failed.set(false); },
-      error: (e: unknown) => { if (e instanceof HttpErrorResponse && e.status === 404) this.off.set(true); else this.failed.set(true); },
+      error: (e: unknown) => { if (e instanceof HttpErrorResponse && e.status === 404) this.off.set(true); else if (!this.data()) this.failed.set(true); },
     });
   }
 }

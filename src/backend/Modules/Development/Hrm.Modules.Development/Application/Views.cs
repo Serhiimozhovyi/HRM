@@ -81,7 +81,7 @@ internal sealed class LearningViews(
         if (departmentId is { } d)
         {
             if (!scope.Allows(d)) throw new NotFoundException("department_not_found", "Підрозділ не знайдено.");
-            return (await org.GetSubtree(d, ct)).ToList();
+            return (await org.GetSubtree(d, ct)).Where(scope.Allows).ToList();
         }
         if (scope.Unrestricted) return (await overview.GetDepartmentTree(null, ct)).Select(n => n.Id).ToList();
         return scope.DepartmentIds.ToList();

@@ -70,7 +70,7 @@ import { MANAGER_STYLES, ManagerScope, num, quiet } from './manager-common';
           } @else { <p class="mute" data-test="tr-no-events">{{ 'manager.training.noEvents' | transloco }}</p> }
         </section>
       </div>
-    }
+    } @else { <p class="mute" data-test="tr-loading">{{ 'app.loading' | transloco }}</p> }
   `,
   styles: MANAGER_STYLES,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -100,6 +100,9 @@ export class ManagerTraining {
 
   private load(departmentId: string | null): void {
     const id = ++this.seq;
+    // Цифри попереднього підрозділу під новою назвою вводили б в оману.
+    this.data.set(null);
+    this.failed.set(false);
     this.api.getTeamMandatoryTraining(departmentId ? { departmentId } : {}, quiet()).subscribe({
       next: (d) => { if (id === this.seq) { this.data.set(d); this.off.set(false); this.failed.set(false); } },
       error: (e: unknown) => {

@@ -68,13 +68,17 @@ internal sealed class MandatoryTraining(DevelopmentDbContext db, LearningPeople 
         return new LearningMyNextEventDto(e.Id, course, e.StartsAt, e.EndsAt, e.Status, e.Location, e.OnlineLinkText, responsible);
     }
 
-    private IQueryable<TrainingEvent> MyEvents(Guid me) =>
-        db.TrainingEvents.AsNoTracking().Where(e => (e.Status == TrainingEventStatuses.Planned || e.Status == TrainingEventStatuses.InProgress)
+    /// <summary>Захід, що вже скінчився, але чекає на факт, найближчим не є.</summary>
+    private IQueryable<TrainingEvent> MyEvents(Guid me)
+    {
+        var now = time.GetUtcNow();
+        return db.TrainingEvents.AsNoTracking().Where(e => e.EndsAt >= now && (e.Status == TrainingEventStatuses.Planned || e.Status == TrainingEventStatuses.InProgress)
                                                     && db.TrainingParticipants.Any(p => p.EventId == e.Id && p.PersonId == me));
+    }
 
     /// <summary>
-    /// Показники області за поточний рік, лише кількості. Потреба й «пройшли» — ті самі, що на дашборді HR; «записані», «строк сплив» і «ще не проходили» рахуються
-    /// серед тих, хто ще не пройшов.
+    /// Показники області за поточний рік, лише кількості. Потреба й «пройшли» — ті самі, що на дашборді HR; «строк сплив» і «ще не проходили» — стан
+    /// на сьогодні (вид із коротким строком може бути пройдений цього року й уже спливти), «записані» — серед тих, хто не пройшов або чий строк сплив.
     /// </summary>
     public async Task<LearningTeamMandatoryDto> Team(DepartmentScope scope, CancellationToken ct)
     {
@@ -86,15 +90,24 @@ internal sealed class MandatoryTraining(DevelopmentDbContext db, LearningPeople 
 
         var q = db.NeedPeople.AsNoTracking().Where(p => p.CalcId == need.CalcId);
         if (!scope.Unrestricted) q = q.Where(p => ids.Contains(p.DepartmentId));
-        var open = await TrainingDashboard.Pairs(db, q, today.Year, today).Where(x => !x.Done)
+        var now = time.GetUtcNow();
+        // Стан — за останнім проходженням на сьогодні, а не за строком з розрахунку: проходження могли внести пізніше, а короткий строк — сплинути ще цього року.
+        var open = await TrainingDashboard.Pairs(db, q, today.Year, today)
             .Select(x => new
             {
-                x.CourseId, x.ValidUntil,
-                Enrolled = db.TrainingParticipants.Any(p => p.PersonId == x.PersonId && db.TrainingEvents.Any(e => e.Id == p.EventId && e.CourseId == x.CourseId
+                x.CourseId, x.PersonId, x.Done, Months = db.Courses.Where(c => c.Id == x.CourseId).Select(c => c.PeriodicityMonths).First(),
+                Last = db.Completions.Where(c => c.CourseId == x.CourseId && c.PersonId == x.PersonId).Max(c => (DateOnly?)c.CompletedOn)
+            })
+            .Select(x => new { x.CourseId, x.PersonId, x.Done, Never = x.Last == null, Expired = x.Last != null && x.Months != null && x.Last.Value.AddMonths(x.Months.Value) < today })
+            .Where(x => !x.Done || x.Expired)
+            .Select(x => new
+            {
+                x.CourseId, x.Never, x.Expired,
+                Enrolled = db.TrainingParticipants.Any(p => p.PersonId == x.PersonId && db.TrainingEvents.Any(e => e.Id == p.EventId && e.CourseId == x.CourseId && e.EndsAt >= now
                                                                                              && (e.Status == TrainingEventStatuses.Planned || e.Status == TrainingEventStatuses.InProgress)))
             })
             .GroupBy(x => x.CourseId)
-            .Select(g => new { g.Key, Enrolled = g.Count(x => x.Enrolled), Expired = g.Count(x => x.ValidUntil < today), Never = g.Count(x => x.ValidUntil == null) }).ToDictionaryAsync(x => x.Key, ct);
+            .Select(g => new { g.Key, Enrolled = g.Count(x => x.Enrolled), Expired = g.Count(x => x.Expired), Never = g.Count(x => x.Never) }).ToDictionaryAsync(x => x.Key, ct);
         var courseIds = need.Rows.Select(r => r.CourseId).Distinct().ToList();
         var titles = await db.Courses.AsNoTracking().Where(c => courseIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Title, ct);
         var rows = need.Rows.GroupBy(r => r.CourseId).Select(g =>
@@ -109,7 +122,8 @@ internal sealed class MandatoryTraining(DevelopmentDbContext db, LearningPeople 
 
     private async Task<(List<LearningTeamEventDto> Items, int Total)> UpcomingEvents(DepartmentScope scope, List<Guid> ids, CancellationToken ct)
     {
-        var q = db.TrainingEvents.AsNoTracking().Where(e => (e.Status == TrainingEventStatuses.Planned || e.Status == TrainingEventStatuses.InProgress)
+        var now = time.GetUtcNow();
+        var q = db.TrainingEvents.AsNoTracking().Where(e => e.EndsAt >= now && (e.Status == TrainingEventStatuses.Planned || e.Status == TrainingEventStatuses.InProgress)
                                                             && db.TrainingParticipants.Any(p => p.EventId == e.Id && (scope.Unrestricted || ids.Contains(p.DepartmentId))));
         var total = await q.CountAsync(ct);
         var items = await q.OrderBy(e => e.StartsAt).ThenBy(e => e.Id).Take(MaxEvents)

@@ -71,6 +71,21 @@ public class DevelopmentMyMandatoryTests(HrmFixture fixture) : DevelopmentHarnes
             // Пройшов — пара виконана, записаним і простроченим більше не рахується.
             await Completed(w.Admin, expired, a, today);
             Row(await w.Manager.GetJson(url), expired).ShouldBe((1, 1, 0, 0, 0));
+
+            // Захід скінчився, а факту ще немає: найближчим він уже не є й записаним не рахується.
+            await fx.Exec($"update develop.training_event set starts_at = now() - interval '2 days', ends_at = now() - interval '1 day', status = 'in_progress' where id = '{ev}'");
+            (await mine.GetJson(Api + "/me"))["nextEvent"].ShouldBeNull();
+            team = await w.Manager.GetJson(url);
+            team["events"]!.AsArray().ShouldBeEmpty();
+            Row(team, never).ShouldBe((1, 0, 0, 0, 1));
+
+            // Короткий строк, пройдений цього року, теж може спливти: виконано, але прострочено.
+            if (today.DayOfYear > 40)
+            {
+                (await w.Admin.Put($"{Api}/courses/{never}/mandatory", new { isMandatory = true, periodicityMonths = 1, enterpriseIds = new[] { w.Org.EnterpriseId } })).StatusCode.ShouldBe(HttpStatusCode.OK);
+                await Completed(w.Admin, never, a, today.AddDays(-35));
+                Row(await w.Manager.GetJson(url), never).ShouldBe((1, 1, 0, 1, 0));
+            }
             await fx.Exec($"delete from develop.need_calc where year = {today.Year}");
         });
         await WithEvents(false, async () => (await w.Manager.Get(Api + "/team/mandatory")).StatusCode.ShouldBe(HttpStatusCode.NotFound));
