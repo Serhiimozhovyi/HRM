@@ -66,13 +66,18 @@ public sealed class ChecklistItem : Entity
     /// <summary>Процес шаблону, якому належить пункт (дублює <see cref="ChecklistTemplate.Process"/>).</summary>
     public string Process { get; private set; } = TemplateProcesses.Onboarding;
 
+    /// <summary>Документ особової справи: пункт закривають із файлом або з позначкою «паперовий оригінал» (лише <c>hr_document</c>).</summary>
+    public bool DocumentRequired { get; private set; }
+
     private ChecklistItem() { }
 
     public ChecklistItem(
         Guid templateId, string phase, string category, string title, string? description, string assigneeKind, string? assigneeRole,
-        int? offsetDays, bool requiresApproval, int sortOrder, int? processStep, string process = TemplateProcesses.Onboarding)
+        int? offsetDays, bool requiresApproval, int sortOrder, int? processStep, string process = TemplateProcesses.Onboarding,
+        bool documentRequired = false)
     {
         Process = process;
+        DocumentRequired = documentRequired && category == Categories.HrDocument;
         TemplateId = templateId;
         Phase = phase;
         Category = category;

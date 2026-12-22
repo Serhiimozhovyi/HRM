@@ -47,6 +47,8 @@ describe('TemplateEdit', () => {
     expect(body.body.positionId).toBe('p1');
     expect(body.body.items.map((i) => i.title)).toEqual(['Обліковий запис і пошта', 'Спецодяг']);
     expect(body.body.items[0].assigneeRole).toBe('it_admin');
+    // Крок процесу екран не редагує, тож збереження його не губить.
+    expect(body.body.items[0]).toEqual(expect.objectContaining({ processStep: 6, documentRequired: false }));
   });
 
   it('шаблон звільнення: фази, категорії й виконавці звільнення; зберігається з процесом і кроком процесу', async () => {
@@ -93,5 +95,23 @@ describe('TemplateEdit', () => {
     const { el } = await setup('tpl1', ['onboarding.template.read']);
     expect(el.querySelector('[data-test="template-save"]')).toBeNull();
     expect(el.querySelector('[data-test="item-add"]')).toBeNull();
+  });
+
+  it('ознака документа є лише в кадрового документа й зберігається; зміна категорії її знімає', async () => {
+    const item = { ...template.items[0], category: 'hr_document', documentRequired: true };
+    TestBed.overrideProvider(OnboardingService, { useValue: { getOnboardingReference: () => of(reference()), getOnboardingTemplate: () => of({ ...template, items: [item] }), updateOnboardingTemplate: update } });
+    const { fixture, el } = await setup('tpl1');
+    const save = async () => {
+      (el.querySelector('[data-test="template-save"]') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      return (update.mock.lastCall as unknown as [{ body: { items: { documentRequired: boolean }[] } }])[0].body.items[0].documentRequired;
+    };
+    expect((el.querySelector('[data-test="item-document"]') as HTMLInputElement).checked).toBe(true);
+    expect(await save()).toBe(true);
+    const category = [...el.querySelectorAll('select')].find((x) => [...x.options].some((o) => o.value === 'learning')) as HTMLSelectElement;
+    category.value = 'learning'; category.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="item-document"]')).toBeNull();
+    expect(await save()).toBe(false);
   });
 });

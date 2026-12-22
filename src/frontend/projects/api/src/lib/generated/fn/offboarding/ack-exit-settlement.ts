@@ -7,12 +7,12 @@ import { filter, map } from 'rxjs/operators';
 import { StrictHttpResponse } from '../../strict-http-response';
 import { RequestBuilder } from '../../request-builder';
 
-import { ExitAckRequest } from '../../models/exit-ack-request';
 import { ExitCardDto } from '../../models/exit-card-dto';
+import { ExitSettlementAckRequest } from '../../models/exit-settlement-ack-request';
 
 export interface AckExitSettlement$Params {
   id: string;
-      body?: (null | ExitAckRequest)
+      body?: (null | ExitSettlementAckRequest)
 }
 
 export function ackExitSettlement(http: HttpClient, rootUrl: string, params: AckExitSettlement$Params, context?: HttpContext): Observable<StrictHttpResponse<ExitCardDto>> {

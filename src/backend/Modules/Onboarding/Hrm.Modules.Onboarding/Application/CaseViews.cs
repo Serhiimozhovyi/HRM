@@ -25,7 +25,10 @@ internal sealed class CaseViews(
         t.Id, t.Phase, t.Category, t.Title, t.Description, t.AssigneeKind, t.AssigneeRole, t.AssigneeUserId,
         t.AssigneeUserId is { } a && users.TryGetValue(a, out var assignee) ? assignee.Name : null,
         t.DueDate, IsOverdue(t, today), t.Status, t.RequiresApproval, t.ProcessStep, t.ApprovedBy, t.ApprovedAt, t.DoneBy,
-        t.DoneBy is { } d && users.TryGetValue(d, out var done) ? done.Name : null, t.DoneAt, t.Comment, t.FileId, t.ItemId is null);
+        t.DoneBy is { } d && users.TryGetValue(d, out var done) ? done.Name : null, t.DoneAt, t.Comment, t.FileId, t.ItemId is null)
+    {
+        DocumentRequired = t.DocumentRequired, PaperOriginal = t.PaperOriginal, DocumentMissing = t.DocumentMissing
+    };
 
     public static CheckpointDto ToDto(Checkpoint c, IReadOnlyCollection<string> submitted) =>
         new(c.Id, c.Day, c.Title, c.MeetingWith, c.Forms, submitted.ToList(), c.DueDate, c.Status, c.MeetingHeldAt);

@@ -10,6 +10,8 @@ import { BaseService } from '../base-service';
 import { ApiConfiguration } from '../api-configuration';
 import { StrictHttpResponse } from '../strict-http-response';
 
+import { ackExitArchive } from '../fn/offboarding/ack-exit-archive';
+import { AckExitArchive$Params } from '../fn/offboarding/ack-exit-archive';
 import { ackExitOrder } from '../fn/offboarding/ack-exit-order';
 import { AckExitOrder$Params } from '../fn/offboarding/ack-exit-order';
 import { ackExitSettlement } from '../fn/offboarding/ack-exit-settlement';
@@ -314,6 +316,41 @@ export class OffboardingService extends BaseService {
    */
   ackExitSettlement(params: AckExitSettlement$Params, context?: HttpContext): Observable<ExitCardDto> {
     const resp = this.ackExitSettlement$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<ExitCardDto>): ExitCardDto => r.body)
+    );
+  }
+
+  /** Path part for operation `ackExitArchive()` */
+  static readonly AckExitArchivePath = '/api/v1/offboarding/cases/{id}/archive-ack';
+
+  /**
+   * Документи справи передано в особову справу.
+   *
+   * Статус separated або closed, інакше 409 exit_not_separated; бракує документів — 409 exit_documents_missing; повтор — 409 exit_archive_acked.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `ackExitArchive()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  ackExitArchive$Response(params: AckExitArchive$Params, context?: HttpContext): Observable<StrictHttpResponse<ExitCardDto>> {
+    const obs = ackExitArchive(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Документи справи передано в особову справу.
+   *
+   * Статус separated або closed, інакше 409 exit_not_separated; бракує документів — 409 exit_documents_missing; повтор — 409 exit_archive_acked.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `ackExitArchive$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  ackExitArchive(params: AckExitArchive$Params, context?: HttpContext): Observable<ExitCardDto> {
+    const resp = this.ackExitArchive$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<ExitCardDto>): ExitCardDto => r.body)
     );

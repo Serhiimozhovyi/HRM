@@ -26,6 +26,17 @@ public sealed record ExitCardDto(
     /// <summary>Кадрова подія звільнення (HR Admin), що веде наказ і дату з Org для справи; null — немає (TDD «hr-events-orders», PR 4).</summary>
     public OnboardingHrEventDto? HrEvent { get; init; }
 
+    /// <summary>Дата виплати й номер відомості: лише кадровику справи. Підтвердження ручне, зв'язку з 1С немає.</summary>
+    public DateOnly? SettledOn { get; init; }
+    public string? SettlementRef { get; init; }
+    public string? SettlementAckByName { get; init; }
+
+    /// <summary>Документи передано в особову справу; <see cref="DocumentsMissing"/> — скільки пунктів-документів без файлу й паперового оригіналу.</summary>
+    public DateTimeOffset? ArchiveAckAt { get; init; }
+    public string? ArchiveAckByName { get; init; }
+    public string? ArchiveRef { get; init; }
+    public int DocumentsMissing { get; init; }
+
     /// <summary>«Наказ оформлено» поставила кадрова подія з цим номером (<c>HE-…</c>), а не кадровик вручну; інакше null.</summary>
     public string? OrderAckFromHrEventNumber { get; init; }
 }

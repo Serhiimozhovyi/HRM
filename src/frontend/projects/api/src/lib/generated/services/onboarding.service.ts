@@ -26,6 +26,7 @@ import { AssignOnboardingMentor$Params } from '../fn/onboarding/assign-onboardin
 import { cancelOnboardingCase } from '../fn/onboarding/cancel-onboarding-case';
 import { CancelOnboardingCase$Params } from '../fn/onboarding/cancel-onboarding-case';
 import { CaseCardDto } from '../models/case-card-dto';
+import { CaseControlDto } from '../models/case-control-dto';
 import { CheckpointDto } from '../models/checkpoint-dto';
 import { completeOnboardingTask } from '../fn/onboarding/complete-onboarding-task';
 import { CompleteOnboardingTask$Params } from '../fn/onboarding/complete-onboarding-task';
@@ -62,6 +63,8 @@ import { GetOnboardingWelcomeLetter$Params } from '../fn/onboarding/get-onboardi
 import { HistoryItemDto } from '../models/history-item-dto';
 import { linkOnboardingUser } from '../fn/onboarding/link-onboarding-user';
 import { LinkOnboardingUser$Params } from '../fn/onboarding/link-onboarding-user';
+import { listCaseControl } from '../fn/onboarding/list-case-control';
+import { ListCaseControl$Params } from '../fn/onboarding/list-case-control';
 import { listMyMentees } from '../fn/onboarding/list-my-mentees';
 import { ListMyMentees$Params } from '../fn/onboarding/list-my-mentees';
 import { listOnboardingCases } from '../fn/onboarding/list-onboarding-cases';
@@ -72,6 +75,8 @@ import { listOnboardingTemplates } from '../fn/onboarding/list-onboarding-templa
 import { ListOnboardingTemplates$Params } from '../fn/onboarding/list-onboarding-templates';
 import { markOnboardingMeeting } from '../fn/onboarding/mark-onboarding-meeting';
 import { MarkOnboardingMeeting$Params } from '../fn/onboarding/mark-onboarding-meeting';
+import { markOnboardingPaperOriginal } from '../fn/onboarding/mark-onboarding-paper-original';
+import { MarkOnboardingPaperOriginal$Params } from '../fn/onboarding/mark-onboarding-paper-original';
 import { MenteeDto } from '../models/mentee-dto';
 import { MyPlanDto } from '../models/my-plan-dto';
 import { PageOfCaseListItemDto } from '../models/page-of-case-list-item-dto';
@@ -645,6 +650,68 @@ export class OnboardingService extends BaseService {
     const resp = this.uploadOnboardingTaskFile$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<TaskDto>): TaskDto => r.body)
+    );
+  }
+
+  /** Path part for operation `markOnboardingPaperOriginal()` */
+  static readonly MarkOnboardingPaperOriginalPath = '/api/v1/onboarding/tasks/{id}/paper-original';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `markOnboardingPaperOriginal()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  markOnboardingPaperOriginal$Response(params: MarkOnboardingPaperOriginal$Params, context?: HttpContext): Observable<StrictHttpResponse<TaskDto>> {
+    const obs = markOnboardingPaperOriginal(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `markOnboardingPaperOriginal$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  markOnboardingPaperOriginal(params: MarkOnboardingPaperOriginal$Params, context?: HttpContext): Observable<TaskDto> {
+    const resp = this.markOnboardingPaperOriginal$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<TaskDto>): TaskDto => r.body)
+    );
+  }
+
+  /** Path part for operation `listCaseControl()` */
+  static readonly ListCaseControlPath = '/api/v1/onboarding/control';
+
+  /**
+   * Незавершені кроки, строки й документи справ прийому та звільнення.
+   *
+   * Рядки прийому — за onboarding.case.manage, рядки звільнення — за offboarding.case.manage і тоглом offboarding, у межах області дозволу. Види проблем (issue): overdue, approval, documents, settlement, archive; без issue — усі справи хоча б з однією проблемою. Власна справа користувача не показується. Причин звільнення, рекомендацій, коментарів і відповідей анкет у відповіді немає.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `listCaseControl()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listCaseControl$Response(params?: ListCaseControl$Params, context?: HttpContext): Observable<StrictHttpResponse<CaseControlDto>> {
+    const obs = listCaseControl(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Незавершені кроки, строки й документи справ прийому та звільнення.
+   *
+   * Рядки прийому — за onboarding.case.manage, рядки звільнення — за offboarding.case.manage і тоглом offboarding, у межах області дозволу. Види проблем (issue): overdue, approval, documents, settlement, archive; без issue — усі справи хоча б з однією проблемою. Власна справа користувача не показується. Причин звільнення, рекомендацій, коментарів і відповідей анкет у відповіді немає.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `listCaseControl$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  listCaseControl(params?: ListCaseControl$Params, context?: HttpContext): Observable<CaseControlDto> {
+    const resp = this.listCaseControl$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<CaseControlDto>): CaseControlDto => r.body)
     );
   }
 

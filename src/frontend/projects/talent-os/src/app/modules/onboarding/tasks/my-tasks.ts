@@ -62,7 +62,7 @@ const PAGE_SIZE = 25;
       </ui-data-table>
     }
     @if (completing(); as t) {
-      <app-complete-dialog [taskId]="t.taskId" [title]="t.title" [category]="t.category" [workEmail]="t.workEmail" (done)="onDone()" (closed)="completing.set(null)" />
+      <app-complete-dialog [taskId]="t.taskId" [title]="t.title" [category]="t.category" [documentRequired]="t.documentRequired" [workEmail]="t.workEmail" (done)="onDone()" (closed)="completing.set(null)" />
     }
   `,
   styles: ONBOARDING_STYLES,

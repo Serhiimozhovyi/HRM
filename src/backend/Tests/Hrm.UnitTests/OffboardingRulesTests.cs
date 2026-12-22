@@ -22,6 +22,44 @@ public class OffboardingRulesTests
             approval, 1, null, Today);
 
     [Fact]
+    public void Control_step_is_the_nearest_unfinished_task_and_an_approval_waits_for_the_manager_or_hr()
+    {
+        var c = NewCase(new DateOnly(2026, 12, 20));
+        var later = Task(c, AssigneeKinds.Role, 1);
+        var nearest = Task(c, AssigneeKinds.Role, -2, "facilities");
+        var approval = Task(c, AssigneeKinds.Role, -1, approval: true);
+        CaseControl.NextStep([later, nearest, approval])!.Id.ShouldBe(nearest.Id);
+        CaseControl.Responsible(nearest, c.ManagerUserId).ShouldBe((AssigneeKinds.Role, "facilities", null));
+
+        nearest.Complete(Guid.NewGuid(), DateTimeOffset.UtcNow, null);
+        CaseControl.NextStep([later, nearest, approval])!.Id.ShouldBe(approval.Id);
+        CaseControl.Responsible(approval, c.ManagerUserId).ShouldBe((AssigneeKinds.Manager, null, c.ManagerUserId));
+        CaseControl.Responsible(approval, null).ShouldBe((AssigneeKinds.Role, "hr_admin", null));
+        CaseControl.NextStep([nearest]).ShouldBeNull();
+    }
+
+    [Fact]
+    public void Document_is_missing_only_after_a_person_closed_the_task_without_a_file_or_paper_original()
+    {
+        var c = NewCase(new DateOnly(2026, 12, 20));
+        ExitTask Document(string category = Categories.HrDocument) => ExitTask.Create(c, null, ExitPhases.LastDay, category, "Наказ", null, AssigneeKinds.Role,
+            "hr_admin", 0, null, false, false, 1, null, Today, documentRequired: true);
+
+        Document(Categories.Handover).DocumentRequired.ShouldBeFalse();
+        var byHand = Document();
+        byHand.DocumentMissing.ShouldBeFalse();
+        byHand.Complete(Guid.NewGuid(), DateTimeOffset.UtcNow, null);
+        byHand.DocumentMissing.ShouldBeTrue();
+        byHand.MarkPaperOriginal();
+        byHand.DocumentMissing.ShouldBeFalse();
+        // Наказ із кадрової події: документ лежить у події.
+        var bySystem = Document();
+        bySystem.CompleteBySystem(DateTimeOffset.UtcNow, "HE-1").ShouldBeTrue();
+        bySystem.DocumentMissing.ShouldBeFalse();
+        Should.Throw<AppException>(() => Task(c, AssigneeKinds.Role, 0).MarkPaperOriginal()).Code.ShouldBe("paper_original_not_applicable");
+    }
+
+    [Fact]
     public void Templates_are_selected_within_their_own_process_and_defaults_never_cross()
     {
         var onboardingDefault = new TemplateKey(Guid.NewGuid(), null, null, true);

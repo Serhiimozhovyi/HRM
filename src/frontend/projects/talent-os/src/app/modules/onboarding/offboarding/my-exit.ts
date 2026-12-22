@@ -83,7 +83,7 @@ import { EXIT_FORM_LEAVER, INTERVIEW_TONE, interviewState } from './offboarding-
     }
 
     @if (completing(); as t) {
-      <app-complete-dialog [taskId]="t.id" [title]="t.title" [category]="t.category" (done)="onTaskDone()" (closed)="completing.set(null)" />
+      <app-complete-dialog [taskId]="t.id" [title]="t.title" [category]="t.category" [documentRequired]="t.documentRequired" [ownCase]="true" (done)="onTaskDone()" (closed)="completing.set(null)" />
     }
     @if (declining()) {
       <app-reason-dialog [title]="'offboarding.my.declineTitle' | transloco" [message]="'offboarding.my.declineText' | transloco" [withText]="false"

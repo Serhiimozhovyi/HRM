@@ -15,6 +15,9 @@ public sealed record UpdateExitCaseRequest(uint Version, DateOnly LastDay, DateO
 public sealed record SetExitReasonRequest(string Category, string? Code, string? LegalBasis, string? Comment);
 public sealed record ConfirmExitRequest(string Rehire, string? Comment);
 public sealed record ExitAckRequest(Guid? FileId);
+/// <summary><c>settledOn</c> — дата виплати, <c>reference</c> — номер відомості (без сум); обидва необов'язкові.</summary>
+public sealed record ExitSettlementAckRequest(Guid? FileId, DateOnly? SettledOn = null, string? Reference = null);
+public sealed record ExitArchiveAckRequest(string? Reference);
 public sealed record CancelExitRequest(string Reason);
 /// <summary><c>taskIds</c>: null чи порожній — усі відкриті пункти справи; інакше лише вибрані (до 100).</summary>
 public sealed record RemindExitAssigneesRequest(IReadOnlyList<Guid>? TaskIds);
@@ -72,9 +75,15 @@ internal static class OffboardingEndpoints
                 d.Send(new AckExitOrderCommand(id, body?.FileId), ct))
             .WithName("ackExitOrder").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseManage);
 
-        g.MapPost("/cases/{id:guid}/settlement-ack", (Guid id, ExitAckRequest? body, IDispatcher d, CancellationToken ct) =>
-                d.Send(new AckExitSettlementCommand(id, body?.FileId), ct))
+        g.MapPost("/cases/{id:guid}/settlement-ack", (Guid id, ExitSettlementAckRequest? body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new AckExitSettlementCommand(id, body?.FileId, body?.SettledOn, body?.Reference), ct))
             .WithName("ackExitSettlement").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseManage);
+
+        g.MapPost("/cases/{id:guid}/archive-ack", (Guid id, ExitArchiveAckRequest? body, IDispatcher d, CancellationToken ct) =>
+                d.Send(new AckExitArchiveCommand(id, body?.Reference), ct))
+            .WithName("ackExitArchive").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseManage)
+            .WithSummary("Документи справи передано в особову справу.")
+            .WithDescription("Статус separated або closed, інакше 409 exit_not_separated; бракує документів — 409 exit_documents_missing; повтор — 409 exit_archive_acked.");
 
         g.MapPost("/cases/{id:guid}/close", (Guid id, IDispatcher d, CancellationToken ct) => d.Send(new CloseExitCaseCommand(id), ct))
             .WithName("closeExitCase").RequireFeature(module).RequireFeature(feature).RequirePermission(OffboardingPermissions.CaseManage);

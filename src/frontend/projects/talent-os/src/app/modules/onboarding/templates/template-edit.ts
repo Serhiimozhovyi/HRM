@@ -10,7 +10,7 @@ import { EXIT_ROLES } from '../offboarding/offboarding-common';
 
 interface ItemRow {
   phase: string; category: string; title: string; description: string; assigneeKind: string; assigneeRole: string;
-  offsetDays: number | null; requiresApproval: boolean; processStep: number | null;
+  offsetDays: number | null; requiresApproval: boolean; documentRequired: boolean; processStep: number | null;
 }
 
 /** Довідкові значення пунктів: для адаптації й для звільнення різні фази, категорії й виконавці; `*Key` — префікс ключів перекладу. */
@@ -19,7 +19,7 @@ interface Options {
 }
 
 const blankItem = (phase: string): ItemRow => ({
-  phase, category: 'other', title: '', description: '', assigneeKind: 'role', assigneeRole: 'hr_admin', offsetDays: null, requiresApproval: false, processStep: null,
+  phase, category: 'other', title: '', description: '', assigneeKind: 'role', assigneeRole: 'hr_admin', offsetDays: null, requiresApproval: false, documentRequired: false, processStep: null,
 });
 
 /** Редактор шаблону: назва, посада й/або підрозділ, пункти (фаза, категорія, виконавець, строк від виходу, погодження). */
@@ -87,6 +87,9 @@ const blankItem = (phase: string): ItemRow => ({
                 <input [id]="t6.controlId" type="number" min="-60" max="365" [value]="it.offsetDays ?? ''" [disabled]="!canManage" (input)="patch(i, { offsetDays: $any($event.target).value === '' ? null : +$any($event.target).value })" />
               </ui-form-field>
               <label class="check"><input type="checkbox" [checked]="it.requiresApproval" [disabled]="!canManage" (change)="patch(i, { requiresApproval: $any($event.target).checked })" /> {{ 'onboarding.task.requiresApproval' | transloco }}</label>
+              @if (it.category === 'hr_document') {
+                <label class="check doc"><input type="checkbox" [checked]="it.documentRequired" [disabled]="!canManage" (change)="patch(i, { documentRequired: $any($event.target).checked })" data-test="item-document" /> {{ 'onboarding.document.required' | transloco }}</label>
+              }
               @if (canManage) {
                 <div class="row ctl">
                   <button uiButton size="sm" variant="ghost" type="button" [disabled]="i === 0" (click)="move(i, -1)" [attr.aria-label]="'onboarding.templates.up' | transloco">↑</button>
@@ -102,8 +105,10 @@ const blankItem = (phase: string): ItemRow => ({
   `,
   styles: `${ONBOARDING_STYLES}
     .meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
-    .item { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr 110px auto auto; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--ui-line); }
+    .item { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr 110px auto; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--ui-line); }
     .item:first-child { border-top: 0; }
+    .item .check { order: 1; }
+    .item .doc { grid-column: 2 / -1; }
     .ctl { flex-wrap: nowrap; }
     .notice { margin: 0 0 12px; }
   `,
@@ -170,7 +175,7 @@ export class TemplateEdit implements OnInit {
     this.isDefault.set(t.isDefault);
     this.items.set(t.items.map((i) => ({
       phase: i.phase, category: i.category, title: i.title, description: i.description ?? '', assigneeKind: i.assigneeKind,
-      assigneeRole: i.assigneeRole ?? 'hr_admin', offsetDays: i.offsetDays == null ? null : Number(i.offsetDays), requiresApproval: i.requiresApproval,
+      assigneeRole: i.assigneeRole ?? 'hr_admin', offsetDays: i.offsetDays == null ? null : Number(i.offsetDays), requiresApproval: i.requiresApproval, documentRequired: i.documentRequired,
       processStep: i.processStep == null ? null : Number(i.processStep),
     })));
   }
@@ -191,7 +196,7 @@ export class TemplateEdit implements OnInit {
       items: this.items().map((i) => ({
         phase: i.phase, category: i.category, title: i.title.trim(), description: trimOrNull(i.description), assigneeKind: i.assigneeKind,
         assigneeRole: i.assigneeKind === 'role' ? i.assigneeRole : null, offsetDays: i.offsetDays, requiresApproval: i.requiresApproval,
-        processStep: this.flow() === 'offboarding' ? i.processStep : null,
+        documentRequired: i.category === 'hr_document' && i.documentRequired, processStep: i.processStep,
       })),
     };
     const id = this.id();

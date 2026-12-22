@@ -11,6 +11,7 @@ import { PERMISSIONS } from '../../../core/permissions';
 import { RealtimeService } from '../../../core/realtime/realtime.service';
 import { ONBOARDING_STYLES, initials, num } from '../common';
 import { ReasonDialog } from '../dialogs/reason-dialog';
+import { ExitAckDialog } from './dialogs/exit-ack-dialog';
 import { ExitConfirmDialog } from './dialogs/exit-confirm-dialog';
 import { ExitEditDialog } from './dialogs/exit-edit-dialog';
 import { ExitReasonDialog } from './dialogs/exit-reason-dialog';
@@ -22,7 +23,7 @@ import { OffboardingFeatures } from './offboarding-features';
 import { ListMemory } from '../../../core/list-state';
 
 type Tab = 'plan' | 'history';
-type Dialog = 'edit' | 'confirm' | 'reason' | 'cancel' | 'close' | 'order' | 'settlement';
+type Dialog = 'edit' | 'confirm' | 'reason' | 'cancel' | 'close' | 'order' | 'settlement' | 'archive';
 
 /**
  * «Справа звільнення»: шапка, п'ять кроків процесу, деталі зі звіркою з 1С, одноступеневі дії (підтвердження керівника, наказ, розрахунок),
@@ -32,7 +33,7 @@ type Dialog = 'edit' | 'confirm' | 'reason' | 'cancel' | 'close' | 'order' | 'se
   selector: 'app-exit-page',
   imports: [
     RouterLink, TranslocoPipe, UiButton, UiEmptyState, UiIcon, UiStatusBadge, KyivDatePipe, ReasonDialog,
-    ExitEditDialog, ExitConfirmDialog, ExitReasonDialog, ExitPlan, ExitHistory, ExitInterviewPanel,
+    ExitEditDialog, ExitAckDialog, ExitConfirmDialog, ExitReasonDialog, ExitPlan, ExitHistory, ExitInterviewPanel,
   ],
   template: `
     @if (notFound()) {
@@ -131,10 +132,26 @@ type Dialog = 'edit' | 'confirm' | 'reason' | 'cancel' | 'close' | 'order' | 'se
           <div class="act" data-test="act-settlement">
             <div class="grow">
               <strong>{{ 'offboarding.actions.settlement' | transloco }}</strong>
-              <div class="ui-mute">@if (c.settlementAckAt) { {{ 'offboarding.actions.doneAt' | transloco }} <span class="ui-mono">{{ c.settlementAckAt | kyivDate }}</span> } @else { {{ 'offboarding.actions.settlementWait' | transloco }} }</div>
+              <div class="ui-mute">@if (c.settlementAckAt) { {{ 'offboarding.actions.doneAt' | transloco }} <span class="ui-mono">{{ c.settlementAckAt | kyivDate }}</span>@if (c.settlementAckByName) {, {{ c.settlementAckByName }}}
+                @if (c.settledOn) { · {{ 'offboarding.actions.settledOnShort' | transloco }} <span class="ui-mono">{{ c.settledOn | kyivDate }}</span> }
+                @if (c.settlementRef) { · {{ 'offboarding.actions.settlementRef' | transloco }} {{ c.settlementRef }} }
+                <div>{{ 'offboarding.actions.settlementManual' | transloco }}</div> } @else { {{ 'offboarding.actions.settlementWait' | transloco }} }</div>
             </div>
             @if (active() && c.canManage && !c.settlementAckAt) {
               <button uiButton size="sm" variant="primary" type="button" [disabled]="busy()" (click)="dialog.set('settlement')" data-test="settlement-ack">{{ 'offboarding.actions.settlementDo' | transloco }}</button>
+            }
+          </div>
+          <div class="act" data-test="act-archive">
+            <div class="grow">
+              <strong>{{ 'offboarding.actions.archive' | transloco }}</strong>
+              <div class="ui-mute">@if (c.archiveAckAt) { {{ 'offboarding.actions.doneAt' | transloco }} <span class="ui-mono">{{ c.archiveAckAt | kyivDate }}</span>@if (c.archiveAckByName) {, {{ c.archiveAckByName }}}
+                @if (c.archiveRef) { · {{ c.archiveRef }} } }
+                @else if (!canArchive()) { {{ 'offboarding.actions.archiveWait' | transloco }} }
+                @else if (n(c.documentsMissing) > 0) { {{ 'offboarding.actions.archiveMissing' | transloco: { n: n(c.documentsMissing) } }} }
+                @else { {{ 'offboarding.actions.archiveReady' | transloco }} }</div>
+            </div>
+            @if (canArchive() && c.canManage && !c.archiveAckAt) {
+              <button uiButton size="sm" variant="primary" type="button" [disabled]="n(c.documentsMissing) > 0" (click)="dialog.set('archive')" data-test="archive-ack">{{ 'offboarding.actions.archiveDo' | transloco }}</button>
             }
           </div>
           @if (c.status === 'separated' && c.canManage && c.tasksDone !== c.tasksTotal) {
@@ -200,8 +217,10 @@ type Dialog = 'edit' | 'confirm' | 'reason' | 'cancel' | 'close' | 'order' | 'se
                              [confirmLabel]="'offboarding.actions.orderDo' | transloco" (confirmed)="orderAck()" (closed)="dialog.set(null)" />
         }
         @case ('settlement') {
-          <app-reason-dialog [title]="'offboarding.actions.settlementTitle' | transloco" [message]="'offboarding.actions.settlementText' | transloco" [withText]="false"
-                             [confirmLabel]="'offboarding.actions.settlementDo' | transloco" (confirmed)="settlementAck()" (closed)="dialog.set(null)" />
+          <app-exit-ack-dialog kind="settlement" [caseId]="c.id" (saved)="onSaved($event, 'offboarding.actions.settlementDone')" (closed)="dialog.set(null)" />
+        }
+        @case ('archive') {
+          <app-exit-ack-dialog kind="archive" [caseId]="c.id" (saved)="onSaved($event, 'offboarding.actions.archiveDone')" (closed)="dialog.set(null)" />
         }
       }
     }
@@ -253,6 +272,8 @@ export class ExitPage implements OnInit {
   protected readonly n = num;
   protected readonly reference = this.features.reference;
   protected readonly active = computed(() => EXIT_ACTIVE.includes(this.card()?.status ?? ''));
+  /** Документи передають після останнього дня, зокрема в уже закритій справі. */
+  protected readonly canArchive = computed(() => ['separated', 'closed'].includes(this.card()?.status ?? ''));
   protected readonly statusTone = computed(() => EXIT_STATUS_TONE[this.card()?.status ?? ''] ?? 'neutral');
 
   ngOnInit(): void {
@@ -284,7 +305,6 @@ export class ExitPage implements OnInit {
   protected cancel(reason: string): void { this.run(this.api.cancelExitCase({ id: this.id(), body: { reason } }), 'offboarding.case.cancelled'); }
   protected close(): void { this.run(this.api.closeExitCase({ id: this.id() }), 'offboarding.case.closed'); }
   protected orderAck(): void { this.run(this.api.ackExitOrder({ id: this.id(), body: { fileId: null } }), 'offboarding.actions.orderDone'); }
-  protected settlementAck(): void { this.run(this.api.ackExitSettlement({ id: this.id(), body: { fileId: null } }), 'offboarding.actions.settlementDone'); }
 
   private run(call: Observable<ExitCardDto>, doneKey: string): void {
     this.dialog.set(null);

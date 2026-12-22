@@ -14,6 +14,10 @@ export const ONBOARDING_ROUTES: Routes = [
     loadComponent: () => import('./tasks/my-tasks').then((m) => m.MyTasks),
   },
   {
+    path: 'control', canActivate: [permissionGuard(PERMISSIONS.onboardingCaseManage)],
+    loadComponent: () => import('./control/case-control').then((m) => m.CaseControl),
+  },
+  {
     path: 'templates', canActivate: [permissionGuard(PERMISSIONS.onboardingTemplateRead)],
     children: [
       { path: '', pathMatch: 'full', loadComponent: () => import('./templates/template-list').then((m) => m.TemplateList) },

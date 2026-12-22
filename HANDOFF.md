@@ -304,7 +304,7 @@ Angular розбита на 8 PR:
 5. Дрібне:
    - кешувати `LearningAccess.Selves()` у межах запиту;
    - анкета PR 3.
-6. Решта P1: HR-метрики (R-MET) — `tdd/hr-metrics-gaps.md`, сторінка `/reports/hr-metrics` (#138); адаптація й звільнення — `tdd/case-control.md`, далі код.
+6. Решта P1: HR-метрики (R-MET) — `tdd/hr-metrics-gaps.md`, сторінка `/reports/hr-metrics` (#138); адаптація й звільнення — `tdd/case-control.md`, сторінка `/onboarding/control`.
 7. Постійно:
    - оновлювати таблицю опрацювання й open-questions;
    - живий стенд оновлювати лише з бекапом (§8);

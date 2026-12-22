@@ -101,6 +101,7 @@ export class Shell {
         ...slice('file-up', 'orgImport', '/org/import', PERMISSIONS.orgImport),
         ...(this.onboarding.moduleOn() ? [
           ...slice('log-in', 'onboarding', '/onboarding', PERMISSIONS.onboardingCaseRead),
+          ...slice('calendar', 'caseControl', '/onboarding/control', PERMISSIONS.onboardingCaseManage),
           ...slice('clipboard-list', 'onboardingTasks', '/onboarding/tasks', PERMISSIONS.onboardingTaskExecute),
           ...slice('file-text', 'onboardingTemplates', '/onboarding/templates', PERMISSIONS.onboardingTemplateRead),
           ...(this.onboarding.cabinetOn() ? [
