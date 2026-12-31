@@ -6,7 +6,7 @@ status: in-dev
 owners: [Serhii Mozhovyi]
 prd: ../brd.md
 jira: []
-pr: []
+pr: [160]
 created: 2026-12-31
 updated: 2026-12-31
 ---
