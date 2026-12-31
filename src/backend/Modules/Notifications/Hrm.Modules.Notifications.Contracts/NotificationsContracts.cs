@@ -260,6 +260,21 @@ public interface IUserNotifications
     Task<int> Send(
         IReadOnlyCollection<Guid> userIds, string templateCode, IReadOnlyDictionary<string, string> model, string dedupeKey,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Те саме всім, хто має <paramref name="permission"/> в області підрозділу: модуль-джерело не знає ролей. Посилання — зі змінної <c>link</c> моделі.
+    /// </summary>
+    Task<int> SendToHolders(
+        string permission, Guid departmentId, string templateCode, IReadOnlyDictionary<string, string> model, string dedupeKey,
+        CancellationToken ct = default);
+}
+
+/// <summary>Сповіщення про анкету кандидата (лише в застосунку): назва вакансії й посилання, без ПІБ і змісту анкети.</summary>
+public static class QuestionnaireNoticeCodes
+{
+    public const string Submitted = "portal.questionnaire-submitted";
+    public const string SecurityQueue = "portal.questionnaire-security";
+    public const string Verified = "portal.questionnaire-verified";
 }
 
 /// <summary>

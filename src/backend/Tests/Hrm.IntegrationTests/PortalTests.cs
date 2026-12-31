@@ -174,6 +174,12 @@ public sealed partial class PortalTests(HrmFixture fx)
         var opened = await f.S.Hr.Read<JsonNode>(await f.S.Hr.Get($"{Api}/applications/{f.Application}/questionnaire"));
         opened["status"]!.GetValue<string>().ShouldBe("opened");
 
+        // Відоме з вакансії й картки кандидата вже підставлено.
+        var form = JsonNode.Parse(await (await http.GetAsync(Pub)).Content.ReadAsStringAsync())!["data"]!;
+        form["header"]!["enterprise"]!.GetValue<string>().ShouldNotBeNullOrWhiteSpace();
+        form["header"]!["manager_name"]!.GetValue<string>().ShouldNotBeNullOrWhiteSpace();
+        form["personal"]!["email"]!.GetValue<string>().ShouldBe(f.Email);
+
         await FillAndSubmit(http, f);
         var submitted = await f.S.Hr.Read<JsonNode>(await f.S.Hr.Get($"{Api}/applications/{f.Application}/questionnaire"));
         submitted["status"]!.GetValue<string>().ShouldBe("submitted");
@@ -624,6 +630,61 @@ public sealed partial class PortalTests(HrmFixture fx)
     }
 
     private async Task<int> Count(string from) => await fx.Sql<int>($"select count(*)::int as \"Value\" from {from}");
+
+    [Fact]
+    public async Task Submitted_questionnaire_reaches_hr_and_security_with_the_name_only_in_their_queues()
+    {
+        var f = await Start();
+        var hrUser = await fx.CreateUser("hr_admin", ScopeKind.Subtree, f.S.Org.East);
+        var foreignHr = await fx.CreateUser("hr_admin", ScopeKind.Subtree, f.S.Org.West);
+        var securityUser = await fx.CreateUser("security", ScopeKind.All, null);
+        var (hr, security) = (fx.ClientFor(hrUser), fx.ClientFor(securityUser));
+        async Task<JsonNode?> Action(ApiClient client) => (await client.GetJson("/api/v1/manager/inbox?limit=200"))["items"]!.AsArray()
+            .SingleOrDefault(i => i!["key"]!.GetValue<string>() == $"portal.questionnaire-verify:{f.Questionnaire}");
+        (await Action(hr)).ShouldBeNull();
+
+        await FillAndSubmit(await Login(f), f);
+        await fx.Drain();
+        async Task<string> Links(Guid user) => await fx.Sql<string>(
+            $"select coalesce(string_agg(link, ' '), '') as \"Value\" from notify.inbox_item where user_id = '{user}' and dedupe_key like 'portal.questionnaire-%{f.Questionnaire}'");
+        (await Links(hrUser.Id)).ShouldBe($"/portal/questionnaires/{f.Questionnaire}");
+        (await Links(securityUser.Id)).ShouldBe($"/security/questionnaires/{f.Questionnaire}");
+        (await Links(foreignHr.Id)).ShouldBe("");
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from notify.inbox_item where dedupe_key like 'portal.questionnaire-%{f.Questionnaire}' and (title || body) like '%Кандидатенко%'")).ShouldBe(0);
+
+        var action = (await Action(hr))!;
+        action["link"]!.GetValue<string>().ShouldBe($"/portal/questionnaires/{f.Questionnaire}");
+        action["personName"]!.GetValue<string>().ShouldBe("Кандидатенко Іван Петрович");
+        (await Action(fx.ClientFor(foreignHr))).ShouldBeNull();
+        (await Action(f.S.RecruiterEast)).ShouldBeNull();
+
+        string? Name(JsonNode list) => list.AsArray().Single(q => q!["id"]!.GetValue<Guid>() == f.Questionnaire)!["candidateName"]?.GetValue<string>();
+        Name(await hr.GetJson($"{Api}/questionnaires?status=submitted&limit=100")).ShouldBe("Кандидатенко Іван Петрович");
+        Name(await security.GetJson($"{Api}/security/questionnaires?status=submitted&limit=100")).ShouldBe("Кандидатенко Іван Петрович");
+
+        // Перевірили — черга порожня, рекрутер знає.
+        (await hr.Post($"{Api}/questionnaires/{f.Questionnaire}/verify")).EnsureSuccessStatusCode();
+        await fx.Drain();
+        (await Action(hr)).ShouldBeNull();
+        (await Count($"notify.inbox_item where dedupe_key = 'portal.questionnaire-verified:{f.Questionnaire}' and link = '/recruiting/applications/{f.Application}'")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Auto_send_skips_a_candidate_without_email_instead_of_showing_sent()
+    {
+        await SetToggle("portal.auto-send", true);
+        try
+        {
+            var s = await Slice1Scenario.Create(fx);
+            var candidate = await s.NewCandidate(s.Hr, "Безадресний Кандидат");
+            await fx.Exec($"update recruit.candidate set email = null where id = '{candidate}'");
+            var application = await s.Apply(s.Hr, await s.OpenVacancy(), candidate, sendLetter: false);
+            await s.MoveOk(s.Hr, application, "security_check", sendLetter: false);
+            await fx.Drain();
+            (await Count($"portal.questionnaire where application_id = '{application}'")).ShouldBe(0);
+        }
+        finally { await SetToggle("portal.auto-send", false); }
+    }
 }
 
 internal static class PublicFactoryExtensions

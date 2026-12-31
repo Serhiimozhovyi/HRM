@@ -21,7 +21,7 @@ namespace Hrm.Modules.CandidatePortal.Application;
 /// </summary>
 internal sealed class ApplicationStageChangedHandler(
     PortalDbContext db, IFeatureToggles toggles, IApplicationDirectory applications, QuestionnaireIssuer issuer,
-    FutureEmployeeRegistrar registrar, QuestionnaireCloser closer, TimeProvider time)
+    FutureEmployeeRegistrar registrar, QuestionnaireCloser closer, ICandidateContactDirectory contacts, TimeProvider time)
     : IIntegrationEventHandler<ApplicationStageChanged>
 {
     public async Task Handle(ApplicationStageChanged evt, CancellationToken ct)
@@ -41,6 +41,8 @@ internal sealed class ApplicationStageChangedHandler(
             || !await toggles.IsEnabled(CandidatePortalModule.AutoSendFeature.Key, ct)) return;
         var application = await applications.Get(evt.ApplicationId, ct);
         if (application is null || application.Status != ApplicationStatuses.Active) return;
+        // Без email лист не піде, а статус «Надіслано» був би неправдою: анкету надішле рекрутер, коли додасть адресу.
+        if (string.IsNullOrWhiteSpace((await contacts.Get(application.CandidateId, ct))?.Email)) return;
         // Анкета вже є (повторна подія, ручне надсилання раніше) — нічого не дублюємо.
         await issuer.Issue(application, resend: false, ct);
     }
@@ -59,6 +61,38 @@ internal sealed class ApplicationStageChangedHandler(
         if (questionnaire is null || questionnaire.PurgedAt is not null) return;
         await closer.Close(questionnaire, time.GetUtcNow(), ct);
     }
+}
+
+/// <summary>
+/// Надіслану анкету перевіряє кадровик, розділ IV — служба безпеки: обидва дізнаються одразу. Сповіщення лише в застосунку, без ПІБ і змісту.
+/// Дедуплікація за анкетою, тож повтор події нічого не додає.
+/// </summary>
+internal sealed class QuestionnaireNotices(PortalDbContext db, IUserNotifications notifications, IApplicationNoticeDirectory applications)
+    : IIntegrationEventHandler<QuestionnaireSubmitted>, IIntegrationEventHandler<QuestionnaireVerified>
+{
+    public async Task Handle(QuestionnaireSubmitted evt, CancellationToken ct)
+    {
+        if (await db.Questionnaires.AsNoTracking().FirstOrDefaultAsync(q => q.Id == evt.QuestionnaireId, ct) is { PurgedAt: null } q)
+        {
+            await notifications.SendToHolders(PortalPermissions.QuestionnaireVerify, evt.DepartmentId, QuestionnaireNoticeCodes.Submitted,
+                Model(q, $"/portal/questionnaires/{q.Id}"), $"{QuestionnaireNoticeCodes.Submitted}:{q.Id}", ct);
+            await notifications.SendToHolders(PortalPermissions.QuestionnaireSecurity, evt.DepartmentId, QuestionnaireNoticeCodes.SecurityQueue,
+                Model(q, $"/security/questionnaires/{q.Id}"), $"{QuestionnaireNoticeCodes.SecurityQueue}:{q.Id}", ct);
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task Handle(QuestionnaireVerified evt, CancellationToken ct)
+    {
+        if (await db.Questionnaires.AsNoTracking().FirstOrDefaultAsync(q => q.Id == evt.QuestionnaireId, ct) is { PurgedAt: null } q
+            && await applications.Get(evt.ApplicationId, ct) is { } notice)
+            await notifications.Send(notice.Recruiters, QuestionnaireNoticeCodes.Verified, Model(q, $"/recruiting/applications/{q.ApplicationId}"),
+                $"{QuestionnaireNoticeCodes.Verified}:{q.Id}", ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static Dictionary<string, string> Model(Questionnaire q, string link) =>
+        new() { ["vacancy"] = q.VacancyTitle, ["department"] = q.DepartmentName, ["link"] = link };
 }
 
 /// <summary>

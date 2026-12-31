@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { DevelopmentService, LearningTeamRowDto, LearningTeamSummaryDto } from 'api';
+import { DevelopmentService, LearningTeamEffectivenessDto, LearningTeamRowDto, LearningTeamSummaryDto } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiEmptyState, UiPageHeader } from 'ui';
 import { AuthService } from '../../../core/auth/auth.service';
 import { listState } from '../../../core/list-state';
@@ -31,6 +31,20 @@ const TILES = ['employees', 'inLearningPercent', 'assigned', 'inProgress', 'comp
             <div class="tile"><small>{{ 'devTeam.team.tile.' + t | transloco }}</small><b [class.bad]="t === 'overdue' && +s[t] > 0">{{ s[t] }}{{ t.endsWith('Percent') ? ' %' : '' }}</b></div>
           }
         </div>
+      }
+      @if (effect(); as e) {
+        <section class="effect" data-test="team-effect">
+          <h2>{{ 'devTeam.effect.title' | transloco }}</h2>
+          <div class="tiles">
+            <div class="tile"><small>{{ 'devTeam.effect.hours' | transloco }}</small><b>{{ e.hours }}</b></div>
+            <div class="tile"><small>{{ 'devTeam.effect.perPerson' | transloco }}</small><b>{{ e.hoursPerPerson ?? '—' }}</b></div>
+            <div class="tile"><small>{{ 'devTeam.effect.completions' | transloco }}</small><b>{{ e.completions }}</b></div>
+            <div class="tile"><small>{{ 'devTeam.effect.rating' | transloco }}</small><b>{{ e.averageRating ?? '—' }}</b>@if (e.averageRating === null) { <small>{{ 'devTeam.effect.fewRatings' | transloco }}</small> }</div>
+          </div>
+          @if (e.topCourses.length) {
+            <p class="hint" data-test="team-top">{{ 'devTeam.effect.top' | transloco }} @for (c of e.topCourses; track c.courseId; let last = $last) { {{ c.courseTitle }} ({{ c.completions }}){{ last ? '' : ', ' }} }</p>
+          }
+        </section>
       }
       <div class="ui-filters">
         <input type="search" [value]="q()" [placeholder]="'devTeam.team.search' | transloco" [attr.aria-label]="'devTeam.team.search' | transloco" (change)="setQ($any($event.target).value)" (search)="setQ($any($event.target).value)" data-test="team-q" />
@@ -67,7 +81,7 @@ const TILES = ['employees', 'inLearningPercent', 'assigned', 'inProgress', 'comp
     @if (open(); as id) { <app-person-panel [personId]="id" (closed)="open.set(null)" (changed)="reload()" /> }
     @if (recommending()) { <app-recommend-drawer [people]="chosen()" (closed)="recommending.set(false)" (saved)="recommending.set(false); chosen.set([]); reload()" /> }
   `,
-  styles: DEV_STYLES,
+  styles: [DEV_STYLES, `h2 { font-size: 14px; font-weight: 600; margin: 0 0 8px; } .effect { margin-bottom: 16px; } .effect .tiles { margin-bottom: 8px; }`],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TeamPage implements OnInit {
@@ -82,6 +96,8 @@ export class TeamPage implements OnInit {
 
   protected readonly q = signal(this.ls.text('q'));
   protected readonly summary = signal<LearningTeamSummaryDto | null>(null);
+  /** Ефективність навчання за 365 днів (БВ-6). Не відкрилася — сторінка працює без неї. */
+  protected readonly effect = signal<LearningTeamEffectivenessDto | null>(null);
   protected readonly rows = signal<LearningTeamRowDto[]>([]);
   protected readonly cursor = signal<string | null>(null);
   protected readonly loading = signal(false);
@@ -122,6 +138,9 @@ export class TeamPage implements OnInit {
     const department = this.ls.v('department');
     this.api.getLearningTeamSummary({ departmentId: department || undefined }, quiet()).subscribe({
       next: (s) => { if (department === this.ls.v('department')) this.summary.set(s); }, error: () => this.summary.set(null),
+    });
+    this.api.getLearningTeamEffectiveness({ departmentId: department || undefined }, quiet()).subscribe({
+      next: (e) => { if (department === this.ls.v('department')) this.effect.set(e); }, error: () => this.effect.set(null),
     });
     this.load(false);
   }

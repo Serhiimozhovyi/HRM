@@ -17,6 +17,8 @@ export type { RevokeRole$Params as RevokeRole$Params } from './fn/access/revoke-
 export { revokeRole as revokeRole } from './fn/access/revoke-role';
 export type { SearchAccessUsers$Params as SearchAccessUsers$Params } from './fn/access/search-access-users';
 export { searchAccessUsers as searchAccessUsers } from './fn/access/search-access-users';
+export type { GetAccessUserNames$Params as GetAccessUserNames$Params } from './fn/access/get-access-user-names';
+export { getAccessUserNames as getAccessUserNames } from './fn/access/get-access-user-names';
 export type { ListAssignableRoles$Params as ListAssignableRoles$Params } from './fn/access/list-assignable-roles';
 export { listAssignableRoles as listAssignableRoles } from './fn/access/list-assignable-roles';
 export type { ListToggles$Params as ListToggles$Params } from './fn/settings/list-toggles';
@@ -775,6 +777,8 @@ export type { StartMyLearning$Params as StartMyLearning$Params } from './fn/deve
 export { startMyLearning as startMyLearning } from './fn/development/start-my-learning';
 export type { GetLearningTeamSummary$Params as GetLearningTeamSummary$Params } from './fn/development/get-learning-team-summary';
 export { getLearningTeamSummary as getLearningTeamSummary } from './fn/development/get-learning-team-summary';
+export type { GetLearningTeamEffectiveness$Params as GetLearningTeamEffectiveness$Params } from './fn/development/get-learning-team-effectiveness';
+export { getLearningTeamEffectiveness as getLearningTeamEffectiveness } from './fn/development/get-learning-team-effectiveness';
 export type { ListLearningTeam$Params as ListLearningTeam$Params } from './fn/development/list-learning-team';
 export { listLearningTeam as listLearningTeam } from './fn/development/list-learning-team';
 export type { GetLearningPerson$Params as GetLearningPerson$Params } from './fn/development/get-learning-person';
@@ -797,6 +801,10 @@ export type { ListLearningAssignments$Params as ListLearningAssignments$Params }
 export { listLearningAssignments as listLearningAssignments } from './fn/development/list-learning-assignments';
 export type { CreateLearningAssignment$Params as CreateLearningAssignment$Params } from './fn/development/create-learning-assignment';
 export { createLearningAssignment as createLearningAssignment } from './fn/development/create-learning-assignment';
+export type { GetLearningCompletionReport$Params as GetLearningCompletionReport$Params } from './fn/development/get-learning-completion-report';
+export { getLearningCompletionReport as getLearningCompletionReport } from './fn/development/get-learning-completion-report';
+export type { ExportLearningCompletions$Params as ExportLearningCompletions$Params } from './fn/development/export-learning-completions';
+export { exportLearningCompletions as exportLearningCompletions } from './fn/development/export-learning-completions';
 export type { ExportLearningAssignments$Params as ExportLearningAssignments$Params } from './fn/development/export-learning-assignments';
 export { exportLearningAssignments as exportLearningAssignments } from './fn/development/export-learning-assignments';
 export type { ListLearningPositions$Params as ListLearningPositions$Params } from './fn/development/list-learning-positions';

@@ -98,7 +98,7 @@ public sealed record QuestionnaireTemplate(int Version, IReadOnlyList<TemplateSe
             new("manager_name", "ПІБ керівника", FieldType.Text, MaxLength: 300),
             new("manager_position", "Посада керівника", FieldType.Text, MaxLength: 300),
             new("vacancy", "Вакантна посада", FieldType.Text, Required: true, MaxLength: 300, PersonalSheet: true)
-        ], Description: "Підрозділ і посада заповнені з вакансії; перевірте їх. Фото додайте в розділі «Документи».");
+        ], Description: "Відомі нам поля вже заповнено; перевірте їх. Фото додайте в розділі «Документи».");
 
         var personal = new TemplateSection("personal", "I. Персональні дані", [
             new("last_name", "Прізвище", FieldType.Text, Required: true, MaxLength: 100, PersonalSheet: true),

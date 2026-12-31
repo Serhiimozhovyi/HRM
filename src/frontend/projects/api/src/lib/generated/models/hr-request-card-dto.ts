@@ -57,4 +57,5 @@ export interface HrRequestCardDto {
   typeName: string;
   version: (number | string);
   visibility: string;
+  warnings?: Array<string>;
 }

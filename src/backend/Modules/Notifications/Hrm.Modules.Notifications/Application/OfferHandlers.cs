@@ -1,3 +1,4 @@
+using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Notifications.Infrastructure;
 using Hrm.Modules.Recruiting.Contracts;
 using Hrm.Platform.Features;
@@ -12,6 +13,7 @@ public static class OfferTemplateCodes
     public const string Approved = "recruiting.offer.approved";
     public const string Returned = "recruiting.offer.returned";
     public const string Response = "recruiting.offer.response";
+    public const string SalaryNeeded = "recruiting.offer.salary-needed";
 }
 
 /// <summary>
@@ -46,10 +48,10 @@ internal sealed class OfferDecidedNotice(NotificationsDbContext db, OfferNotifie
 
     public async Task Handle(OfferDecided evt, CancellationToken ct)
     {
-        // ТЗ-Р 6.2: про погоджений офер дізнаються рекрутер і керівник; повернутий доопрацьовує рекрутер.
+        // ТЗ-Р 6.2: про погоджений і про повернутий офер дізнаються рекрутер і керівник; доопрацьовує рекрутер.
         // Запізніла доставка: погоджений офер могли вже скасувати, «можна надсилати» було б неправдою.
         if (await offers.Notice(evt.OfferId, ct) is { } n && (!evt.Approved || n.Status == OfferApproved))
-            await offers.Send(evt.Approved ? n.Recruiters.Concat(n.Managers) : n.Recruiters, evt.Approved ? OfferTemplateCodes.Approved : OfferTemplateCodes.Returned, n, ct);
+            await offers.Send(n.Recruiters.Concat(n.Managers), evt.Approved ? OfferTemplateCodes.Approved : OfferTemplateCodes.Returned, n, ct);
         await InboxSaver.Save(db, realtime, ct);
     }
 }
@@ -98,6 +100,20 @@ internal sealed class OfferRespondedNotice(NotificationsDbContext db, OfferNotif
                 "declined" => "кандидат відмовився",
                 _ => "немає відповіді у строк"
             });
+        await InboxSaver.Save(db, realtime, ct);
+    }
+}
+
+/// <summary>Чернетка оферу без окладу: тим, хто вносить оклад у підрозділі вакансії. Без них офер не рухається, тому ще й лист.</summary>
+internal sealed class OfferSalaryNeededNotice(NotificationsDbContext db, OfferNotifier offers, IAccessDirectory access, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<OfferSalaryNeeded>
+{
+    private const string SalaryPermission = "recruiting.offer.salary";
+
+    public async Task Handle(OfferSalaryNeeded evt, CancellationToken ct)
+    {
+        if (await offers.Notice(evt.OfferId, ct) is { } n)
+            await offers.Send((await access.FindUsersByPermission(SalaryPermission, evt.DepartmentId, ct)).Select(u => u.UserId), OfferTemplateCodes.SalaryNeeded, n, ct);
         await InboxSaver.Save(db, realtime, ct);
     }
 }

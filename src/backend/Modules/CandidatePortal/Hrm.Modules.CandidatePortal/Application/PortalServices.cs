@@ -109,7 +109,8 @@ internal sealed class QuestionnaireAccess(PortalDbContext db, IDataScope scope, 
 }
 
 /// <summary>Створює анкету за заявкою й випускає нове посилання (старі відкликаються); лист ставить у чергу подія portal.email-requested.</summary>
-internal sealed class QuestionnaireIssuer(PortalDbContext db, ISettings settings, IFieldProtector protector, TimeProvider time)
+internal sealed class QuestionnaireIssuer(
+    PortalDbContext db, ISettings settings, IFieldProtector protector, IOrgDirectory org, ICandidateContactDirectory contacts, TimeProvider time)
 {
     /// <summary>Нова анкета або повторне надсилання. null — анкета вже заповнена й повторне надсилання неможливе.</summary>
     public async Task<Questionnaire?> Issue(ApplicationRef application, bool resend, CancellationToken ct)
@@ -118,10 +119,7 @@ internal sealed class QuestionnaireIssuer(PortalDbContext db, ISettings settings
         var questionnaire = await db.Questionnaires.FirstOrDefaultAsync(q => q.ApplicationId == application.ApplicationId, ct);
         if (questionnaire is null)
         {
-            var initial = new JsonObject
-            {
-                ["header"] = new JsonObject { ["department"] = application.DepartmentName, ["vacancy"] = application.VacancyTitle }
-            };
+            var initial = await Prefill(application, ct);
             questionnaire = Questionnaire.Create(application.CandidateId, application.ApplicationId, application.VacancyId,
                 application.DepartmentId, application.VacancyTitle, application.DepartmentName, now, initial.ToJsonString());
             db.Questionnaires.Add(questionnaire);
@@ -147,6 +145,22 @@ internal sealed class QuestionnaireIssuer(PortalDbContext db, ISettings settings
         db.FormLinks.Add(link);
         db.OutgoingEmails.Add(OutgoingEmail.Request(OutgoingEmailKinds.Link, link.Id, token, (v, c) => protector.Protect(v, c)));
         return questionnaire;
+    }
+
+    /// <summary>
+    /// Те, що HRM уже знає (БВ-2 анкети): кандидат перевіряє й виправляє. ПІБ не підставляємо: у картці воно одним рядком, і порядок слів
+    /// буває різний, а в документах помилка дорога.
+    /// </summary>
+    private async Task<JsonObject> Prefill(ApplicationRef application, CancellationToken ct)
+    {
+        var header = new JsonObject { ["department"] = application.DepartmentName, ["vacancy"] = application.VacancyTitle };
+        var unit = application.StaffingUnitId is { } id ? await org.GetStaffingUnit(id, ct) : null;
+        if (!string.IsNullOrWhiteSpace(unit?.EnterpriseName)) header["enterprise"] = unit.EnterpriseName;
+        if (!string.IsNullOrWhiteSpace(unit?.ManagerName)) header["manager_name"] = unit.ManagerName;
+        var initial = new JsonObject { ["header"] = header };
+        if ((await contacts.Get(application.CandidateId, ct))?.Email is { Length: > 0 } email)
+            initial["personal"] = new JsonObject { ["email"] = email };
+        return initial;
     }
 
     private static void RegisterHiredIfSo(Questionnaire questionnaire, ApplicationRef application, DateTimeOffset now)

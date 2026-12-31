@@ -250,11 +250,12 @@ public sealed class ExitCase : Entity, ITaskCase
         ReasonComment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
     }
 
-    /// <summary>Підтвердження керівника (крок 2) і рекомендація щодо повторного найму; змінити можна до «наказ оформлено».</summary>
+    /// <summary>Підтвердження керівника (крок 2) і рекомендація щодо повторного найму. Змінити можна до «наказ оформлено»; якщо
+    /// керівник не встиг, уперше внести можна й після наказу, доки справу не закрито: інакше звільнення лишилося б без відповіді (БВ-9).</summary>
     public void ConfirmByManager(Guid by, string rehire, string? comment, DateTimeOffset now, bool commentRequiredOnNo)
     {
         EnsureActive();
-        if (OrderAckAt is not null) throw new AppException("exit_order_acked", "Наказ уже оформлено: змінити підтвердження не можна.", 409);
+        if (OrderAckAt is not null && ManagerConfirmedAt is not null) throw new AppException("exit_order_acked", "Наказ уже оформлено: змінити підтвердження не можна.", 409);
         if (!ExitRehire.All.Contains(rehire)) throw new AppException("validation", "Повторний найм: yes або no.");
         if (rehire == ExitRehire.No && commentRequiredOnNo && string.IsNullOrWhiteSpace(comment))
             throw new AppException("rehire_comment_required", "Для «повторний найм: ні» вкажіть коментар.");

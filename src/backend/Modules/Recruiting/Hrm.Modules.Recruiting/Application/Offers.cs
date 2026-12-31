@@ -230,6 +230,7 @@ internal sealed class SaveOfferHandler(RecruitingDbContext db, OfferAccess acces
 
         var current = await access.Current(application.Id, ct);
         Offer offer;
+        var created = false;
         if (current is { IsDraft: true })
         {
             if (command.RowVersion is { } expected) db.Entry(current).Property<uint>("xmin").OriginalValue = expected;
@@ -240,6 +241,7 @@ internal sealed class SaveOfferHandler(RecruitingDbContext db, OfferAccess acces
             offer = new Offer(application.Id, (current?.Version ?? 0) + 1, application.DepartmentId);
             if (current is not null) offer.CopyFrom(current);
             db.Offers.Add(offer);
+            created = true;
         }
         else throw new AppException("offer_not_draft", "Офер на погодженні або вже надісланий: змінювати можна лише чернетку.", 409);
 
@@ -250,6 +252,7 @@ internal sealed class SaveOfferHandler(RecruitingDbContext db, OfferAccess acces
         offer.SetTerms(position, command.StartDate, command.ProbationMonths, command.Conditions, command.RespondBy);
         if (command.ClearSalary) offer.SetSalary(null, offer.SalaryCurrency, user.UserId, time.GetUtcNow());
         else if (command.SalaryAmount is { } amount) offer.SetSalary(amount, command.SalaryCurrency ?? "UAH", user.UserId, time.GetUtcNow());
+        if (created) offer.RequestSalary();
         Concurrency.Touch(db, offer);
         await access.Save(ct);
         return OfferDto.From(offer, salaryVisible, access.RowVersion(offer));

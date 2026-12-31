@@ -195,8 +195,23 @@ internal sealed class AnnualNeed(
                     .GroupBy(p => new { p.CourseId, p.EnterpriseId }).Select(g => new { g.Key.CourseId, g.Key.EnterpriseId, Count = g.Count() }).ToListAsync(ct))
                 .Select(r => Row(r.CourseId, r.EnterpriseId, r.Count, null, null, titles, enterprises)).ToList();
         }
+        var enrolled = await Enrolled(calcId, scope, ct);
+        rows = rows.Select(r => r with { EnrolledCount = enrolled.GetValueOrDefault((r.CourseId, r.EnterpriseId)) }).ToList();
         rows = rows.OrderBy(r => r.CourseTitle, StringComparer.CurrentCulture).ThenBy(r => r.EnterpriseName, StringComparer.CurrentCulture).ToList();
         return new LearningNeedDto(Dto(calc), rows, !scope.Unrestricted);
+    }
+
+    /// <summary>Скільки людей із потреби вже записано в заходи, що не завершились, — за видом і підприємством.</summary>
+    private async Task<Dictionary<(Guid, Guid), int>> Enrolled(Guid calcId, DepartmentScope scope, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var ids = scope.DepartmentIds.ToList();
+        var all = scope.Unrestricted;
+        return (await db.NeedPeople.AsNoTracking().Where(p => p.CalcId == calcId && (all || ids.Contains(p.DepartmentId))
+                && db.TrainingParticipants.Any(x => x.PersonId == p.PersonId && db.TrainingEvents.Any(e => e.Id == x.EventId && e.CourseId == p.CourseId && e.EndsAt >= now
+                    && (e.Status == TrainingEventStatuses.Planned || e.Status == TrainingEventStatuses.InProgress))))
+            .GroupBy(p => new { p.CourseId, p.EnterpriseId }).Select(g => new { g.Key.CourseId, g.Key.EnterpriseId, Count = g.Count() }).ToListAsync(ct))
+            .ToDictionary(x => (x.CourseId, x.EnterpriseId), x => x.Count);
     }
 
     /// <summary>Поіменна розгортка: лише <c>development.events.manage</c> в області, кожен перегляд — у журнал доступу (кількість, без ПІБ).</summary>
@@ -267,7 +282,11 @@ public sealed record LearningNeedCalcListDto(IReadOnlyList<LearningNeedCalcDto> 
 /// (null, якщо область користувача вужча за «все»). <c>Cluster</c> — кластер підприємства: на момент перегляду (Q-291); null — «не визначено».
 /// </summary>
 public sealed record LearningNeedRowDto(
-    Guid CourseId, string CourseTitle, int? PeriodicityMonths, Guid EnterpriseId, string EnterpriseName, string? Cluster, int PeopleCount, int? CoveredCount, int? ValidCount);
+    Guid CourseId, string CourseTitle, int? PeriodicityMonths, Guid EnterpriseId, string EnterpriseName, string? Cluster, int PeopleCount, int? CoveredCount, int? ValidCount)
+{
+    /// <summary>Із тих, хто потребує: уже записані в майбутню групу цього виду. Решта (<c>PeopleCount − EnrolledCount</c>) ще без групи.</summary>
+    public int EnrolledCount { get; init; }
+}
 
 /// <summary><c>Partial</c> — область вужча за «все»: рядки пораховані лише за підрозділами області.</summary>
 public sealed record LearningNeedDto(LearningNeedCalcDto Calc, IReadOnlyList<LearningNeedRowDto> Rows, bool Partial);

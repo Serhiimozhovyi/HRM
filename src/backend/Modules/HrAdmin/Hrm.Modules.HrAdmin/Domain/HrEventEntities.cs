@@ -246,7 +246,7 @@ public static class HrEventChecks
         var codes = new List<string>();
         var placement = f.Kind is HrEventKinds.Hire or HrEventKinds.Transfer;
         if (placement && f.StaffingUnitId is null) codes.Add(HrEventCheckCodes.StaffingUnitMissing);
-        if (placement && f.StaffingUnitId is not null && f.StaffingUnitOccupied) codes.Add(HrEventCheckCodes.StaffingUnitOccupied);
+        if (placement && f.StaffingUnitOccupied) codes.Add(HrEventCheckCodes.StaffingUnitOccupied);
         if (placement && f.TargetPositionId is not null && !f.PositionInTargetDepartment) codes.Add(HrEventCheckCodes.PositionNotInDepartment);
         if (f.Kind == HrEventKinds.Hire && !f.PersonRegistered) codes.Add(HrEventCheckCodes.PersonNotRegistered);
         if (f.EmploymentEndDate is { } end && end < f.Today && end < f.EffectiveDate) codes.Add(HrEventCheckCodes.EmploymentEnded);
@@ -569,7 +569,9 @@ public sealed class HrEvent : Entity
     {
         if (Kind != HrEventKinds.Transfer || AccessStatus is not null) return;
         AccessStatus = HrEventAccessStates.Open;
-        AccessDueOn = WorkingDays.Add(EffectiveDate > today ? EffectiveDate : today, terms.AccessDays);
+        var dueOn = WorkingDays.Add(EffectiveDate > today ? EffectiveDate : today, terms.AccessDays);
+        AccessDueOn = dueOn;
+        Raise(new HrEventAccessChangeOpened(Id, DepartmentId, TargetDepartmentId, PersonId, dueOn));
     }
 
     private void DropAccessChange()

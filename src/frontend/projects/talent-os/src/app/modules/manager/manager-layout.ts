@@ -8,6 +8,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { HasPermissionDirective } from '../../core/auth/has-permission.directive';
 import { KyivDatePipe } from '../../core/format/format.pipes';
 import { PERMISSIONS } from '../../core/permissions';
+import { PsychFeatures } from '../psych/psych-features';
 import { EngagementFeatures } from '../engagement/engagement-common';
 import { MANAGER_STYLES, ManagerScope, kyivToday } from './manager-common';
 
@@ -93,6 +94,7 @@ interface CabinetGroup { key: string; label: string; pages: CabinetPage[] }
 export class ManagerLayout implements OnInit {
   protected readonly scope = inject(ManagerScope);
   protected readonly engagement = inject(EngagementFeatures);
+  private readonly psych = inject(PsychFeatures);
   protected readonly perms = PERMISSIONS;
   protected readonly today = kyivToday();
 
@@ -117,7 +119,7 @@ export class ManagerLayout implements OnInit {
       group('team', page(s.team, 'team'), page(s.absences, 'absences'), page(s.team, 'deadlines')),
       group('hiring', page(s.vacancies, 'vacancies'), page(s.newcomers, 'newcomers')),
       group('growth', page(s.people, 'people'), page(has(PERMISSIONS.learningTeamRead), 'training')),
-      group('metrics', page(e.kpiOn(), 'kpi'), page(e.enpsOn() && has(PERMISSIONS.engagementResultRead), 'engagement'), page(s.risks, 'risks')),
+      group('metrics', page(e.kpiOn(), 'kpi'), page(e.enpsOn() && has(PERMISSIONS.engagementResultRead), 'engagement'), page(s.risks, 'risks'), this.psych.statsOn() && has(PERMISSIONS.psychStatsRead) ? [{ key: 'psychStats', url: '/reports/psych-stats', label: this.i18n.translate('nav.items.psychStats') }] : []),
       group('agenda', page(e.agendaOn(), 'agenda')),
     ].filter((g) => g.pages.length > 0);
   });
@@ -131,6 +133,7 @@ export class ManagerLayout implements OnInit {
 
   ngOnInit(): void {
     void this.scope.load();
+    void this.psych.load();
     void this.engagement.load();
     void this.engagement.loadManager();
   }

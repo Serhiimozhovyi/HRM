@@ -46,7 +46,7 @@ internal sealed class LearningOverview(LearningStats stats) : ILearningOverview
 /// <summary>«Моє навчання», навчання команди й картка працівника.</summary>
 internal sealed class LearningViews(
     DevelopmentDbContext db, LearningAccess access, LearningPeople people, LearningStats stats, CursorProtector cursors, IOrgOverview overview, IOrgDirectory org,
-    IEmployeeDirectory directory, IEmploymentFacts facts, IAccessLog accessLog, LearningPrograms programs, MandatoryTraining mandatory, Hrm.Platform.Features.IFeatureToggles toggles, TimeProvider time)
+    IEmployeeDirectory directory, IEmploymentFacts facts, IAccessLog accessLog, LearningPrograms programs, MandatoryTraining mandatory, CompletionReport report, Hrm.Platform.Features.IFeatureToggles toggles, TimeProvider time)
 {
     private sealed record TeamCursor(string? Inner);
 
@@ -96,6 +96,10 @@ internal sealed class LearningViews(
         return new LearningTeamSummaryDto(s.Employees, s.Assigned, s.InProgress, s.Completed, s.Overdue, s.Employees == 0 ? 0 : (int)Math.Round(100.0 * inLearning / s.Employees),
             s.MandatoryCompletionPercent);
     }
+
+    /// <summary>Ефективність навчання вибраного підрозділу чи всієї області (БВ-6).</summary>
+    public async Task<LearningTeamEffectivenessDto> TeamEffectiveness(Guid? departmentId, CancellationToken ct) =>
+        await report.Effectiveness(await Departments(await access.Team(ct), departmentId, ct), ct);
 
     /// <summary>Обов'язкове навчання області (БВ-22): лише кількості й найближчі заходи.</summary>
     public async Task<LearningTeamMandatoryDto> TeamMandatory(Guid? departmentId, CancellationToken ct)

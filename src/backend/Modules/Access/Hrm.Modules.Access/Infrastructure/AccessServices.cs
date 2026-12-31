@@ -7,16 +7,23 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hrm.Modules.Access.Infrastructure;
 
-internal sealed class AccessResolver(AccessDbContext db, TimeProvider time, ICorrelation correlation) : IAccessResolver
+internal sealed class AccessResolver(AccessDbContext db, TimeProvider time, ICorrelation correlation, EmployeeRoleGrant employeeRole) : IAccessResolver
 {
-    public async Task<UserAccess> Provision(string subject, string name, string? email, CancellationToken ct)
+    public async Task<UserAccess> Provision(string subject, string name, string? email, bool emailVerified, CancellationToken ct)
     {
         var user = await FindOrCreate(subject, name, email, ct);
         if (user.Name != name || user.Email != email)
         {
             user.UpdateProfile(name, email);
-            await db.SaveChangesAsync(ct);
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Паралельний вхід того самого користувача вже оновив профіль: читаємо актуальний запис.
+                db.ChangeTracker.Clear();
+                user = await FindOrCreate(subject, name, email, ct);
+            }
         }
+        if (emailVerified && email is not null) await employeeRole.TryGrant(user, email, ct);
         return await Load(user, subject, ct);
     }
 
@@ -70,6 +77,41 @@ internal sealed class AccessResolver(AccessDbContext db, TimeProvider time, ICor
             .Select(a => new RoleGrant(a.Code, permissions.GetValueOrDefault(a.RoleId) ?? new HashSet<string>(), a.Scope, a.RootDepartmentId))
             .ToList();
         return new UserAccess(user.Id, subject, user.Name, user.Email, user.EmployeeId, grants);
+    }
+}
+
+/// <summary>
+/// Роль «працівник» (область «власні») під час входу тому, кого HRM уже знає (Q-402, рішення Сергія 2026-12-31): за підтвердженим email — особа з
+/// чинним чи майбутнім місцем роботи в Org або чинна справа новачка. Незнайомий, звільнений чи вимкнений користувач ролі не отримує.
+/// </summary>
+internal sealed class EmployeeRoleGrant(
+    AccessDbContext db, IEmployeeDirectory employees, IEmploymentFacts facts, IEnumerable<INewcomerSource> newcomers, TimeProvider time)
+{
+    private const string EmployeeRole = "employee";
+    private static readonly TimeZoneInfo Kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
+
+    public async Task TryGrant(AccessUser user, string email, CancellationToken ct)
+    {
+        if (!user.IsActive || user.EmployeeRoleGrantedAt is not null || !await IsKnown(email, ct)) return;
+        var roleId = await db.Roles.Where(r => r.Code == EmployeeRole).Select(r => r.Id).FirstAsync(ct);
+        if (!await db.RoleAssignments.AnyAsync(a => a.UserId == user.Id && a.RoleId == roleId, ct))
+            db.RoleAssignments.Add(new RoleAssignment(user.Id, roleId, ScopeKind.Own, null));
+        user.MarkEmployeeRoleGranted(time.GetUtcNow());
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        {
+            // Паралельний вхід уже видав роль.
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    private async Task<bool> IsKnown(string email, CancellationToken ct)
+    {
+        var persons = (await employees.FindPersonsByEmail([email], ct)).Select(p => p.PersonId).ToList();
+        if (persons.Count > 0 && (await facts.GetHeldPositions(persons, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), Kyiv).DateTime), true, ct)).Count > 0) return true;
+        foreach (var source in newcomers)
+            if (await source.HasActiveCase(email, ct)) return true;
+        return false;
     }
 }
 

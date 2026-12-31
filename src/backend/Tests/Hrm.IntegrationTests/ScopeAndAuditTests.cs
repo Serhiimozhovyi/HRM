@@ -77,6 +77,29 @@ public class ScopeAndAuditTests(HrmFixture fx)
         var employments = (await hr.Read<JsonNode>(await hr.Get("/api/v1/audit?entity=Employment"))).AsArray();
         employments.ShouldNotBeEmpty();
         employments[0]!["changes"]!["Salary"]!["masked"]!.GetValue<bool>().ShouldBeTrue();
+
+        // Фільтри екрана «Журнал змін»: модуль, хто змінив, «показати ще».
+        var module = unitAudit.Single()!["module"]!.GetValue<string>();
+        var userId = unitAudit.Single()!["userId"]!.GetValue<Guid>();
+        async Task<JsonArray> Audit(string query) => (await hr.Read<JsonNode>(await hr.Get($"/api/v1/audit?{query}"))).AsArray();
+        (await Audit($"module={module}&userId={userId}")).ShouldAllBe(e => e!["module"]!.GetValue<string>() == module && e["userId"]!.GetValue<Guid>() == userId);
+        (await Audit($"module={module}&userId={userId}")).ShouldNotBeEmpty();
+        (await Audit($"userId={Guid.NewGuid()}")).ShouldBeEmpty();
+        (await Audit("peopleOnly=true")).ShouldAllBe(e => e!["userId"]!.GetValue<string>() != "system");
+        (await Audit($"peopleOnly=true&entity=StaffingUnit&id={org.EastUnit}")).ShouldNotBeEmpty();
+        var at = unitAudit.Single()!["occurredAt"]!.GetValue<DateTimeOffset>();
+        (await Audit($"entity=StaffingUnit&id={org.EastUnit}&before={Uri.EscapeDataString(at.ToString("O"))}")).ShouldBeEmpty();
+
+        // Рядки одного збереження мають однаковий час: наступна сторінка продовжує з id, нічого не губить і не повторює.
+        var persons = await Audit($"entity=Person&userId={userId}");
+        persons.Count.ShouldBeGreaterThan(1);
+        var next = await Audit($"entity=Person&userId={userId}&before={Uri.EscapeDataString(persons[0]!["occurredAt"]!.GetValue<string>())}&beforeId={persons[0]!["id"]}");
+        next.Select(e => e!["id"]!.GetValue<Guid>()).ShouldBe(persons.Skip(1).Select(e => e!["id"]!.GetValue<Guid>()));
+
+        // Імена авторів змін: лише ім'я і лише тим, хто читає журнал.
+        var names = (await hr.Read<JsonNode>(await hr.Post("/api/v1/access/users/names", new { ids = new[] { userId } }))).AsArray();
+        names.Single()!.AsObject().Select(p => p.Key).ShouldBe(["id", "name"]);
+        (await recruiter.Post("/api/v1/access/users/names", new { ids = new[] { userId } })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
     [Fact]

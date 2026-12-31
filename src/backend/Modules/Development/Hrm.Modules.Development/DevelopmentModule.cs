@@ -156,6 +156,7 @@ public sealed class DevelopmentModule : ModuleBase
         services.AddScoped<ILearningNoticeDirectory, LearningNoticeDirectory>();
         services.AddScoped<Hrm.Modules.Compensation.Contracts.ILearningYearSource, LearningYears>();
         services.AddScoped<ITrainingIntakeLookup, TrainingIntakeLookup>();
+        services.AddScoped<CompletionReport>();
         services.AddScoped<IDevelopmentJobs, DevelopmentJobs>();
         services.AddScoped<IPendingActionSource, DevelopmentActionSource>();
 

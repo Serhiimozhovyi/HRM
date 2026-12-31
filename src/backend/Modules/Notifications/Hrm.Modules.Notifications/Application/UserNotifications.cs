@@ -24,6 +24,11 @@ internal sealed class UserNotifications(NotificationsDbContext db, IAccessDirect
         [CareTemplateCodes.StaffDay] = "/psych/schedule"
     };
 
+    public async Task<int> SendToHolders(
+        string permission, Guid departmentId, string templateCode, IReadOnlyDictionary<string, string> model, string dedupeKey,
+        CancellationToken ct = default) =>
+        await Send((await access.FindUsersByPermission(permission, departmentId, ct)).Select(u => u.UserId).Distinct().ToList(), templateCode, model, dedupeKey, ct);
+
     public async Task<int> Send(
         IReadOnlyCollection<Guid> userIds, string templateCode, IReadOnlyDictionary<string, string> model, string dedupeKey,
         CancellationToken ct = default)
@@ -38,7 +43,7 @@ internal sealed class UserNotifications(NotificationsDbContext db, IAccessDirect
 
         var templates = await db.Templates.AsNoTracking().Where(t => t.Code == templateCode).ToListAsync(ct);
         var users = await access.GetUsers(userIds, ct);
-        var link = Links.GetValueOrDefault(templateCode);
+        var link = Links.GetValueOrDefault(templateCode) ?? model.GetValueOrDefault("link");
         var added = 0;
         foreach (var user in users)
         {

@@ -22,7 +22,13 @@ internal sealed class HrEventChecker(IOrgDirectory org, IOrgOverview overview, I
             var staffing = await overview.GetStaffing([dep], effective, ct);
             if (unitId is { } u && await org.GetStaffingUnit(u, ct) is { PositionId: { } unitPosition })
                 occupied = staffing.Where(r => r.PositionId == unitPosition).Sum(r => r.PlannedRate - r.FilledFte) <= 0;
-            if (targetPosition is { } p) positionInDepartment = staffing.Any(r => r.PositionId == p);
+            if (targetPosition is { } p)
+            {
+                positionInDepartment = staffing.Any(r => r.PositionId == p);
+                // Штатну одиницю ще не вказано (переведення із запиту): вільну ставку рахуємо за цільовою посадою в цільовому підрозділі.
+                if (unitId is null && positionInDepartment)
+                    occupied = staffing.Where(r => r.PositionId == p).Sum(r => r.PlannedRate - r.FilledFte) <= 0;
+            }
         }
         var backdate = await settings.Get(HrAdminSettings.BackdateDays, HrAdminSettings.DefaultBackdateDays, ct);
         return HrEventChecks.Evaluate(new HrEventCheckFacts(kind, personRegistered, unitId, occupied, targetPosition, positionInDepartment, employment?.EndDate, effective, today,

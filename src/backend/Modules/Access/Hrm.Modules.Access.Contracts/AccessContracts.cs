@@ -123,3 +123,13 @@ public interface IUserAccountLifecycle
     /// <summary>Вмикає запис лише тоді, коли його вимкнув той самий module із тим самим reference.</summary>
     Task<AccountLifecycleResult> Reactivate(Guid userId, string module, string reference, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Порт, який реалізує Onboarding (Access на нього не посилається): чи є чинна справа новачка з цим робочим email. Потрібен, щоб під час першого
+/// входу видати роль «працівник» людині, якої ще немає в 1С.
+/// </summary>
+public interface INewcomerSource
+{
+    /// <param name="email">Email, підтверджений Keycloak.</param>
+    Task<bool> HasActiveCase(string email, CancellationToken ct = default);
+}

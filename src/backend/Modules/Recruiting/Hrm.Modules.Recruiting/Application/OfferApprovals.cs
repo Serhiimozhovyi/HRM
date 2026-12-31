@@ -361,6 +361,20 @@ internal sealed class OfferRunsCleanup(OfferApprovals approvals)
     public Task Handle(OfferCancelled evt, CancellationToken ct) => approvals.CloseRuns(evt.OfferId, ct);
 }
 
+internal sealed class ApplicationNoticeDirectory(RecruitingDbContext db, OfferApprovals approvals) : IApplicationNoticeDirectory
+{
+    public async Task<ApplicationNotice?> Get(Guid applicationId, CancellationToken ct = default)
+    {
+        var row = await (from a in db.Applications.AsNoTracking()
+                         join v in db.Vacancies.AsNoTracking() on a.VacancyId equals v.Id
+                         where a.Id == applicationId
+                         select new { a.VacancyId, a.DepartmentId, a.RecruiterId, a.CreatedBy, v.Title, v.DepartmentName }).FirstOrDefaultAsync(ct);
+        if (row is null) return null;
+        IReadOnlyList<Guid> recruiters = (row.RecruiterId ?? row.CreatedBy) is { } recruiter ? [recruiter] : [];
+        return new ApplicationNotice(applicationId, row.DepartmentId, row.Title, row.DepartmentName, recruiters, await approvals.Managers(row.VacancyId, ct));
+    }
+}
+
 internal sealed class OfferNoticeDirectory(RecruitingDbContext db, OfferApprovals approvals) : IOfferNoticeDirectory
 {
     public async Task<OfferNotice?> Get(Guid offerId, CancellationToken ct = default)

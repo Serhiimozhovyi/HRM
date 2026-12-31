@@ -69,6 +69,7 @@ public sealed class NotificationsModule : ModuleBase
         services.AddScoped<OffboardingNotifier>();
         services.AddScoped<HrRequestNotifier>();
         services.AddScoped<OfferNotifier>();
+        services.AddScoped<ApplicationNotifier>();
         services.AddScoped<HrControlNotifier>();
         services.AddScoped<HrEventNotifier>();
         services.AddScoped<DevelopmentNotifier>();

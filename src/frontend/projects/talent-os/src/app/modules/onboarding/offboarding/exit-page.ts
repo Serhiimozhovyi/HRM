@@ -115,7 +115,7 @@ type Dialog = 'edit' | 'confirm' | 'reason' | 'cancel' | 'close' | 'order' | 'se
               <strong>{{ 'offboarding.actions.confirm' | transloco }}</strong>
               <div class="ui-mute">@if (c.managerConfirmedAt) { {{ 'offboarding.actions.confirmedAt' | transloco }} <span class="ui-mono">{{ c.managerConfirmedAt | kyivDate }}</span> } @else { {{ 'offboarding.actions.confirmWait' | transloco }} }</div>
             </div>
-            @if (active() && c.canApprove && !c.orderAckAt) {
+            @if (active() && c.canApprove && (!c.orderAckAt || !c.managerConfirmedAt)) {
               <button uiButton size="sm" [variant]="c.managerConfirmedAt ? 'secondary' : 'primary'" type="button" (click)="dialog.set('confirm')" data-test="confirm-open">
                 {{ (c.managerConfirmedAt ? 'offboarding.actions.confirmChange' : 'offboarding.actions.confirmDo') | transloco }}</button>
             }
@@ -209,7 +209,7 @@ type Dialog = 'edit' | 'confirm' | 'reason' | 'cancel' | 'close' | 'order' | 'se
                              [confirmLabel]="'offboarding.case.cancel' | transloco" [danger]="true" (confirmed)="cancel($event)" (closed)="dialog.set(null)" />
         }
         @case ('close') {
-          <app-reason-dialog [title]="'offboarding.case.closeTitle' | transloco" [message]="'offboarding.case.closeText' | transloco" [withText]="false"
+          <app-reason-dialog [title]="'offboarding.case.closeTitle' | transloco" [message]="(c.managerConfirmedAt ? 'offboarding.case.closeText' : 'offboarding.case.closeTextNoRehire') | transloco" [withText]="false"
                              [confirmLabel]="'offboarding.case.close' | transloco" (confirmed)="close()" (closed)="dialog.set(null)" />
         }
         @case ('order') {

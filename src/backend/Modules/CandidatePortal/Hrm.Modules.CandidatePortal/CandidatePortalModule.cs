@@ -69,6 +69,7 @@ public sealed class CandidatePortalModule : ModuleBase
         services.AddSingleton(new FileUploadRules(Application.PortalFileOwner.Module, new HashSet<string> { "pdf", "jpg", "png" }, RequireScan: true));
         services.AddScoped<IQuestionnaireStatusSource, QuestionnaireStatusSource>();
         services.AddScoped<IFutureEmployeeLookup, FutureEmployeeLookup>();
+        services.AddScoped<Hrm.Platform.Work.IPendingActionSource, PortalActionSource>();
         services.AddScoped<IPortalJobs, Application.PortalJobs>();
         services.AddHandlersFrom(typeof(CandidatePortalModule).Assembly);
     }

@@ -536,7 +536,7 @@ internal sealed class DecideHandler(RecruitingDbContext db, Visibility visibilit
         if (!await visibility.RunsOrManagesVacancy(application, ct)) throw Visibility.NotVacancyManager();
         if (application.Status != ApplicationStatus.Active)
             throw new AppException("application_not_active", "Заявка вже закрита: рішення не приймається.", 409);
-        var decision = new ManagerDecision(application.Id, command.Decision, command.Comment);
+        var decision = new ManagerDecision(application.Id, command.Decision, command.Comment, user.UserId);
         db.Decisions.Add(decision);
         await db.SaveChangesAsync(ct);
         return new DecisionDto(decision.Id, decision.Decision, decision.Comment, user.UserId, user.Name, time.GetUtcNow());
@@ -565,7 +565,7 @@ internal sealed class RecordSecurityCheckHandler(RecruitingDbContext db, Visibil
     public async Task<SecurityCheckDto> Handle(RecordSecurityCheckCommand command, CancellationToken ct)
     {
         var application = await visibility.Application(command.ApplicationId, RecruitingPermissions.SecurityCheckWrite, ct);
-        var record = new SecurityCheck(application.Id, command.Conclusion, command.Comment);
+        var record = new SecurityCheck(application.Id, command.Conclusion, command.Comment, user.UserId);
         db.SecurityChecks.Add(record);
         await db.SaveChangesAsync(ct);
         return new SecurityCheckDto(record.Id, record.Conclusion, record.Comment, user.UserId, user.Name, time.GetUtcNow());

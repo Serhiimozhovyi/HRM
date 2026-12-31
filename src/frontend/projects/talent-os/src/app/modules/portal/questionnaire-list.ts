@@ -37,6 +37,7 @@ export const QUESTIONNAIRE_STATUSES = ['sent', 'opened', 'submitted', 'verified'
       [loadingLabel]="'app.loading' | transloco"
       (rowActivate)="open($any($event))"
     >
+      <ng-template uiCell="candidateName" let-row><strong>{{ $any(row).candidateName ?? '—' }}</strong></ng-template>
       <ng-template uiCell="status" let-row>
         <ui-status-badge [tone]="tone($any(row).status)">{{ 'questionnaire.status.' + $any(row).status | transloco }}</ui-status-badge>
       </ng-template>
@@ -60,7 +61,7 @@ export class QuestionnaireList implements OnInit {
   protected readonly rows = signal<QuestionnaireStatusDto[]>([]);
   protected readonly loading = signal(false);
   protected readonly tone = statusTone;
-  protected readonly columns: UiColumn[] = ['vacancyTitle', 'departmentName', 'status', 'sentAt', 'submittedAt'].map((k) => ({
+  protected readonly columns: UiColumn[] = ['candidateName', 'vacancyTitle', 'departmentName', 'status', 'sentAt', 'submittedAt'].map((k) => ({
     key: k, header: this.i18n.translate(`questionnaire.list.columns.${k}`), mono: k.endsWith('At'),
   }));
 

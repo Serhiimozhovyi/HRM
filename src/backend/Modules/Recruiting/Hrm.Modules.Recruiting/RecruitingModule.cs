@@ -164,6 +164,7 @@ public sealed class RecruitingModule : ModuleBase
         services.AddScoped<Application.OfferAccess>();
         services.AddScoped<Application.OfferApprovals>();
         services.AddScoped<IOfferNoticeDirectory, Application.OfferNoticeDirectory>();
+        services.AddScoped<IApplicationNoticeDirectory, Application.ApplicationNoticeDirectory>();
         services.AddScoped<Application.CandidateViews>();
         services.AddScoped<Application.CandidateDuplicates>();
         services.AddScoped<Application.CandidateSearchEngine>();

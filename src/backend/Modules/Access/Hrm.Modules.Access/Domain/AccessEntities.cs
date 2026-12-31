@@ -11,6 +11,9 @@ public sealed class AccessUser : Entity
     public Guid? EmployeeId { get; private set; }
     public bool IsActive { get; private set; } = true;
 
+    /// <summary>Коли роль «працівник» видано автоматично (Q-402). Видаємо один раз: зняту адміністратором роль наступний вхід не повертає.</summary>
+    public DateTimeOffset? EmployeeRoleGrantedAt { get; private set; }
+
     private AccessUser() { }
 
     public AccessUser(string keycloakId, string name, string? email)
@@ -52,6 +55,8 @@ public sealed class AccessUser : Entity
 
     public bool IsDeactivatedBy(string module, string reference) =>
         !IsActive && DeactivatedByModule == module && DeactivationRef == reference;
+
+    public void MarkEmployeeRoleGranted(DateTimeOffset at) => EmployeeRoleGrantedAt = at;
 
     public void LinkEmployee(Guid employeeId) => EmployeeId = employeeId;
 }

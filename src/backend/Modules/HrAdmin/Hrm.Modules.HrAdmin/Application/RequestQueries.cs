@@ -21,7 +21,7 @@ namespace Hrm.Modules.HrAdmin.Application;
 /// </summary>
 internal sealed class RequestViews(
     HrAdminDbContext db, RequestCrypto crypto, IAccessDirectory directory, IFileStore files, IProcessEngine engine, IEmployeeDirectory employees,
-    IAccessLog accessLog, RequestAccess access, RequestAvailability availability, HrEventRequestLink hrEvents, HrEventAccess hrEventAccess, TimeProvider time)
+    IAccessLog accessLog, RequestAccess access, RequestAvailability availability, HrEventRequestLink hrEvents, HrEventAccess hrEventAccess, HrEventChecker checker, TimeProvider time)
 {
     private static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
 
@@ -89,7 +89,19 @@ internal sealed class RequestViews(
             r.PayReview is { } state && engineName != ProcessEngines.Bpms && await availability.PayReviewOn(ct)
                 ? new HrRequestPayReviewDto(state, Name(r.PayReviewBy), r.PayReviewAt, isHr ? Text(r, "pay_review_comment", r.PayReviewComment) : null,
                     isHr && r.Status == HrRequestStatuses.InApproval && s.PayReview.Allows(r.DepartmentId))
-                : null);
+                : null)
+        {
+            Warnings = await Warnings(r, isHr && !purged, today, ct)
+        };
+    }
+
+    /// <summary>Чи є куди переводити: лише HR, лише до рішення. Після погодження те саме показує кадрова подія.</summary>
+    private async Task<IReadOnlyList<string>> Warnings(HrRequest r, bool visible, DateOnly today, CancellationToken ct)
+    {
+        if (!visible || r.TypeCode != HrRequestTypes.Transfer || r.Status is not (HrRequestStatuses.Submitted or HrRequestStatuses.InApproval) || string.IsNullOrEmpty(r.Payload)
+            || RequestForms.Parse(r.TypeCode, crypto.Unprotect(r.Id, "payload", r.Payload)) is not TransferForm t) return [];
+        var codes = await checker.Evaluate(HrEventKinds.Transfer, true, null, t.TargetDepartmentId, t.TargetPositionId, null, t.EffectiveDate ?? r.EffectiveDate ?? today, today, ct);
+        return codes.Where(c => c is HrEventCheckCodes.StaffingUnitOccupied or HrEventCheckCodes.PositionNotInDepartment).ToList();
     }
 
     /// <summary>

@@ -73,7 +73,7 @@ internal sealed class OnboardingActionSource(
         var manageScope = user.Has(OffboardingPermissions.CaseManage)
             ? await scope.DepartmentIds(OffboardingPermissions.CaseManage, ct) : DepartmentScope.None;
         var ids = manageScope.DepartmentIds.ToList();
-        var query = db.ExitCases.AsNoTracking().Where(c => c.Status == ExitStatuses.InProgress && c.ManagerConfirmedAt == null
+        var query = db.ExitCases.AsNoTracking().Where(c => (c.Status == ExitStatuses.InProgress || c.Status == ExitStatuses.Separated) && c.ManagerConfirmedAt == null
             && (c.LeaverUserId == null || c.LeaverUserId != me)
             && (c.ManagerUserId == me || (c.ManagerUserId == null && (manageScope.Unrestricted || ids.Contains(c.DepartmentId)))))
             .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay, c.LeaverName });

@@ -102,6 +102,13 @@ public class DevelopmentEventTests(HrmFixture fixture) : DevelopmentHarness(fixt
             fill["rows"]!.AsArray().Sum(x => x!["count"]!.GetValue<int>()).ShouldBe(3);
             fill["rows"]!.AsArray().Select(x => x!["departmentId"]!.GetValue<Guid>()).ShouldContain(w.Other.Id);
 
+            // Адміністратор навчання може записати понад місця, якщо підтвердив (БВ-11: попередження, а не заборона).
+            var extra = await NewEmployee(w);
+            (await w.Admin.Post($"{Events}/{ev}/participants", new { personIds = new[] { extra.Person.Id } })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            var forced = await w.Admin.Read<JsonNode>(await w.Admin.Post($"{Events}/{ev}/participants", new { personIds = new[] { extra.Person.Id }, allowOver = true }));
+            (forced["added"]!.GetValue<int>(), forced["freeSeats"]!.GetValue<int>()).ShouldBe((1, 0));
+            (await w.Admin.GetJson($"{Events}/{ev}/fill"))["freeSeats"]!.GetValue<int>().ShouldBe(0);
+
             // У журналі змін — лише id, без ПІБ.
             (await Count($"audit.change_log where changes::text like '%{a.Person.LastName}%'")).ShouldBe(0);
         });
@@ -129,6 +136,8 @@ public class DevelopmentEventTests(HrmFixture fixture) : DevelopmentHarness(fixt
             // Решта піддерева (тренер і ще одна людина) — понад вільне місце.
             await NewEmployee(w);
             (await w.Manager.Post($"{Events}/{ev}/participants", new { departmentIds = new[] { w.Dept.Id } })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            // Підтвердження «понад місця» керівнику не допомагає (Q-293).
+            (await w.Manager.Post($"{Events}/{ev}/participants", new { departmentIds = new[] { w.Dept.Id }, allowOver = true })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
 
             // Чужий керівник бачить захід, але не імена людей іншого піддерева; наповнення — «інші» числом.
             (await ParticipantIds(w.ForeignManager, ev)).ShouldBeEmpty();
@@ -167,6 +176,12 @@ public class DevelopmentEventTests(HrmFixture fixture) : DevelopmentHarness(fixt
             var ids = await ParticipantIds(w.Admin, ev);
             ids.ShouldContain(a.Person.Id);
             ids.ShouldContain(b.Person.Id);
+
+            // У потребі видно, скільки людей уже в групах: решта ще без групи.
+            var late = await NewEmployee(w);
+            await fx.Exec($"insert into develop.need_person (id, created_at, calc_id, course_id, person_id, enterprise_id, department_id) values (gen_random_uuid(), now(), '{calc}', '{course}', '{late.Person.Id}', '{w.Org.EnterpriseId}', '{w.Dept.Id}')");
+            var need = (await w.Admin.GetJson($"{Api}/needs/{calc}"))["rows"]!.AsArray().Single(x => x!["enterpriseId"]!.GetValue<Guid>() == w.Org.EnterpriseId)!;
+            need["enrolledCount"]!.GetValue<int>().ShouldBe(ids.Count(i => i != late.Person.Id));
         });
     }
 

@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 import { AiAvailability } from '../../core/ai/ai-availability.service';
 import { RealtimeService } from '../../core/realtime/realtime.service';
 import { NotificationsStore } from '../../core/notifications/notifications.store';
+import { NavModel } from '../../layout/nav-model';
 import { Shell } from '../../layout/shell';
 import { provideFakeAuth, provideTestI18n } from '../../../testing/test-providers';
 import { AssessmentFeatures } from '../assessments/assessments-common';
@@ -18,7 +19,7 @@ import { HrEventsFeatures } from './hr-events-features';
 describe('Меню: «Кадрові події»', () => {
   function setup(perms: string[], on = true, assessments = { on: false, own: false }) {
     TestBed.resetTestingModule();
-    const flag = (v: boolean) => ({ moduleOn: () => v, cabinetOn: () => v, proposalsOn: () => false, hasMentees: () => false, hasMyExit: () => false, intentOn: () => false, load: () => Promise.resolve() });
+    const flag = (v: boolean) => ({ moduleOn: () => v, accessOn: () => v, cabinetOn: () => v, proposalsOn: () => false, hasMentees: () => false, hasMyExit: () => false, intentOn: () => false, load: () => Promise.resolve() });
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]), provideTestI18n(), provideFakeAuth(perms),
@@ -47,6 +48,18 @@ describe('Меню: «Кадрові події»', () => {
     const off = setup(['hradmin.hr-event.read'], false);
     await off.whenStable();
     expect(link(off)).toBeNull();
+  });
+
+  it('ІТ бачить «Зміна доступів» і «Журнал змін», решта — ні', async () => {
+    const hrefs = async (perms: string[], on = true) => {
+      const f = setup(perms, on);
+      await f.whenStable();
+      const links = TestBed.inject(NavModel).items().map((i) => i.link);
+      return ['/hr-events/access', '/admin/audit'].filter((h) => links.includes(h));
+    };
+    expect(await hrefs(['access.assignment.write', 'audit.read.all'])).toEqual(['/hr-events/access', '/admin/audit']);
+    expect(await hrefs(['access.assignment.write', 'audit.read.all'], false)).toEqual(['/admin/audit']);
+    expect(await hrefs(['hradmin.hr-event.read'])).toEqual([]);
   });
 
   it('оцінка 360: HR і керівник бачать свої пункти за тоглом, «Оцінювання» — кожен, у кого є анкети', async () => {

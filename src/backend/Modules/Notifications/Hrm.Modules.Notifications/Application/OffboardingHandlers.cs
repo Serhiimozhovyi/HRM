@@ -299,10 +299,12 @@ internal sealed class OffboardingCaseCancelledHandler(NotificationsDbContext db,
     {
         if (await notifier.Enabled(ct) && await notifier.Contact(evt.CaseId, ct) is { } c)
         {
-            var recipients = (await notifier.Inner.Users([c.ManagerUserId], ct)).Concat(await notifier.Role("it_admin", c, ct))
-                .Concat(await notifier.Role("facilities", c, ct));
-            await notifier.Inner.Send(recipients, OffboardingNoticeCodes.CaseCancelled, OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}"),
-                $"{OffboardingNoticeCodes.CaseCancelled}:{evt.CaseId}", ct, email: false);
+            var key = $"{OffboardingNoticeCodes.CaseCancelled}:{evt.CaseId}";
+            await notifier.Inner.Send(await notifier.Inner.Users([c.ManagerUserId], ct), OffboardingNoticeCodes.CaseCancelled,
+                OffboardingNotifier.Model(c, $"/offboarding/{evt.CaseId}"), key, ct, email: false);
+            // ІТ й АГВ картки справи не бачать: їхня сторінка — черга задач.
+            await notifier.Inner.Send((await notifier.Role("it_admin", c, ct)).Concat(await notifier.Role("facilities", c, ct)), OffboardingNoticeCodes.CaseCancelled,
+                OffboardingNotifier.Model(c, "/onboarding/tasks"), key, ct, email: false);
         }
         await InboxSaver.Save(db, realtime, ct);
     }

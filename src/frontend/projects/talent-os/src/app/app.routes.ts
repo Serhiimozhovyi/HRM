@@ -292,6 +292,11 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/admin/settings-values').then((m) => m.SettingsValues),
       },
       {
+        path: 'admin/audit',
+        canActivate: [permissionGuard(PERMISSIONS.auditReadAll)],
+        loadComponent: () => import('./modules/admin/audit-log').then((m) => m.AuditLog),
+      },
+      {
         path: 'admin/ai',
         canActivate: [permissionGuard(PERMISSIONS.aiAgentClientManage)],
         loadComponent: () => import('./modules/admin/ai-agents').then((m) => m.AiAgents),

@@ -536,6 +536,16 @@ internal static class NewcomerLinkRules
 
 // ---- Джерела для Notifications ----
 
+internal sealed class NewcomerSource(OnboardingDbContext db) : INewcomerSource
+{
+    public Task<bool> HasActiveCase(string email, CancellationToken ct = default)
+    {
+        var norm = OnboardingCase.NormalizeEmail(email);
+        return db.Cases.AsNoTracking().AnyAsync(c => c.WorkEmailNorm == norm
+            && (c.Status == CaseStatuses.Preboarding || c.Status == CaseStatuses.Probation || c.Status == CaseStatuses.Extended), ct);
+    }
+}
+
 internal sealed class NewcomerContactDirectory(OnboardingDbContext db, IFeatureToggles toggles) : INewcomerContactDirectory
 {
     public async Task<NewcomerContact?> Get(Guid caseId, CancellationToken ct = default)

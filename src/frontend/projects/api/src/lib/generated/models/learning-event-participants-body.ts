@@ -3,6 +3,7 @@
 
 import { LearningEventNeedSource } from '../models/learning-event-need-source';
 export interface LearningEventParticipantsBody {
+  allowOver?: (boolean | null);
   departmentIds: (Array<string> | null);
   fromNeed: (null | LearningEventNeedSource);
   personIds: (Array<string> | null);

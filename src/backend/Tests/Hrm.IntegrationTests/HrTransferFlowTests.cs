@@ -90,6 +90,25 @@ public class HrTransferFlowTests(HrmFixture fixture) : HrRequestHarness(fixture)
     }
 
     [Fact]
+    public async Task Approver_sees_before_the_decision_that_the_target_position_has_no_free_rate()
+    {
+        await using var w = await NewWorld();
+        var id = await SentRaw(w, Form(w, null));
+        async Task<List<string>> Warnings(ApiClient client) => (await Card(client, id))["warnings"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
+        // Посади немає в штатному розкладі цільового підрозділу.
+        (await Warnings(w.Hr)).ShouldBe(["position_not_in_department"]);
+        // Є посада з вільною ставкою — попереджень немає.
+        var unit = await w.Org.Unit(w.Other, w.Pos, 1m);
+        (await Warnings(w.Hr)).ShouldBeEmpty();
+        // Ставку зайняли: HR бачить до рішення, керівник — ні; погодити це не заважає.
+        await w.Org.Employ((await NewEmployee(w)).Person, unit, Today().AddDays(-5));
+        (await Warnings(w.Hr)).ShouldBe(["staffing_unit_occupied"]);
+        (await Warnings(w.Manager)).ShouldBeEmpty();
+        (await Decide(w.Hr, id, true)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Warnings(w.Hr)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Registered_transfer_order_gives_it_a_task_to_change_access()
     {
         var was = await fx.Sql<bool>("select enabled as \"Value\" from settings.feature_toggle where key = 'hr-events'");
@@ -101,7 +120,8 @@ public class HrTransferFlowTests(HrmFixture fixture) : HrRequestHarness(fixture)
     private async Task AccessTask()
     {
         await using var w = await NewWorld();
-        var it = fx.ClientFor(await fx.CreateUser("it_admin", ScopeKind.Subtree, w.Dept.Id));
+        var itUser = await fx.CreateUser("it_admin", ScopeKind.Subtree, w.Dept.Id);
+        var it = fx.ClientFor(itUser);
         var foreignIt = fx.ClientFor(await fx.CreateUser("it_admin", ScopeKind.Subtree, (await w.Org.Dept("Третій Запитів")).Id));
         var e = await NewEmployee(w);
         await w.Hr.EnsureAntiforgery();
@@ -139,6 +159,9 @@ public class HrTransferFlowTests(HrmFixture fixture) : HrRequestHarness(fixture)
         item["targetDepartmentName"]!.GetValue<string>().ShouldBe(w.Other.Name);
         item.ToJsonString().ShouldNotContain("П-77");
         (await InboxKeys(it)).ShouldContain($"hr-events.access-change:{id}");
+        await fx.Drain();
+        // Помилковий наказ повертали: строк той самий, тож повідомлення одне.
+        (await fx.Sql<int>($"select count(*)::int from notify.inbox_item where user_id = '{itUser.Id}' and dedupe_key like 'hr-events.access-change:{id}:%' and link = '/hr-events/access'")).ShouldBe(1);
         // Кадровик веде подію: стан бачить у картці, зайвої вхідної не має. Чужий ІТ не бачить нічого, керівник не має дозволу.
         (await InboxKeys(w.Hr)).ShouldNotContain($"hr-events.access-change:{id}");
         (await Open(foreignIt)).ShouldNotContain(id);

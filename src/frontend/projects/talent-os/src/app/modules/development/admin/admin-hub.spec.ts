@@ -28,7 +28,7 @@ describe('Керування навчанням: вкладки', () => {
 
   it('видно лише вкладки з правом; вкладка змінює адресу', async () => {
     const { el, h, url } = await mount([PERM.read, PERM.assign], '/development/courses');
-    expect(tabs(el)).toEqual(['Призначення', 'Каталог курсів', 'Програми']);
+    expect(tabs(el)).toEqual(['Призначення', 'Пройдене', 'Каталог курсів', 'Програми']);
     expect(el.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toContain('Каталог курсів');
     el.querySelector<HTMLElement>('[role="tab"]')!.click();
     await h.fixture.whenStable();
@@ -37,7 +37,7 @@ describe('Керування навчанням: вкладки', () => {
   });
 
   it('кожна адреса вимагає права своєї сторінки', async () => {
-    for (const [path, perm] of [['courses', PERM.read], ['programs', PERM.read], ['assignments', PERM.assign], ['rules', PERM.rule], ['lms', PERM.lms]]) {
+    for (const [path, perm] of [['courses', PERM.read], ['programs', PERM.read], ['assignments', PERM.assign], ['completed', PERM.assign], ['rules', PERM.rule], ['lms', PERM.lms]]) {
       expect((await mount([perm], `/development/${path}`)).url()).toBe(`/development/${path}`);
       TestBed.resetTestingModule();
       expect((await mount(Object.values(PERM).filter((x) => x !== perm), `/development/${path}`)).url()).toBe('/forbidden');

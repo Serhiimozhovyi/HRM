@@ -6,7 +6,7 @@ import {
   DevelopmentService, LearningEventDepartmentDto, LearningEventDto, LearningEventRescheduleDto, LearningEventFillDto, LearningEventParticipantDto, LearningEventParticipantsBody, LearningEventPersonHitDto,
   LearningNeedCalcDto, LearningTrainingTypeDto,
 } from 'api';
-import { UiButton, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput, UiTimeInput } from 'ui';
+import { UiButton, UiDialog, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService, UiDateInput, UiTimeInput } from 'ui';
 import { EventChange, EventChangeForm } from './event-change';
 import { kyivDate, kyivDay, kyivIso, kyivTime } from './kyiv-time';
 import { AuthService } from '../../core/auth/auth.service';
@@ -14,6 +14,7 @@ import { listState } from '../../core/list-state';
 import { PERMISSIONS } from '../../core/permissions';
 import { EventRating } from './event-rating';
 import { DevelopmentNav } from './development-nav';
+import { DevErrors, problemOf, quiet } from './team/dev-common';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -46,7 +47,7 @@ interface Draft {
  */
 @Component({
   selector: 'app-training-events',
-  imports: [DevelopmentNav, UiDateInput, UiTimeInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm, EventRating],
+  imports: [DevelopmentNav, UiDateInput, UiTimeInput, TranslocoPipe, RouterLink, UiPageHeader, UiEmptyState, UiDialog, UiDrawer, UiButton, UiFormField, UiStatusBadge, EventChangeForm, EventRating],
   template: `
     <ui-page-header [title]="'development.events.title' | transloco" [subtitle]="'development.events.subtitle' | transloco">
       @if (canManage) { <button uiButton variant="primary" type="button" (click)="create()" data-test="ev-create">{{ 'development.events.create' | transloco }}</button> }
@@ -61,12 +62,22 @@ interface Draft {
         <button uiButton variant="ghost" size="sm" type="button" (click)="shift(1)" data-test="ev-next" [attr.aria-label]="(week() ? 'development.events.nextWeek' : 'development.events.next') | transloco">›</button>
         <button uiButton size="sm" type="button" [disabled]="days().includes(today)" (click)="go(today)" data-test="ev-today">{{ 'development.events.today' | transloco }}</button>
         <span class="grow"></span>
+        @for (x of filters(); track x.key) {
+          <select [attr.aria-label]="x.label" (change)="pick(x.key, $any($event.target).value)" [attr.data-test]="'ev-filter-' + x.key">
+            <option value="">{{ x.any }}</option>
+            @for (o of x.options; track o.id) { <option [value]="o.id" [selected]="o.id === ls.v(x.key)">{{ o.name }}</option> }
+          </select>
+        }
         <div class="ui-seg" role="group" [attr.aria-label]="'development.events.view' | transloco">
           <button type="button" [attr.aria-pressed]="!week()" (click)="setWeek(false)" data-test="ev-view-month">{{ 'development.events.month' | transloco }}</button>
           <button type="button" [attr.aria-pressed]="week()" (click)="setWeek(true)" data-test="ev-view-week">{{ 'development.events.week' | transloco }}</button>
         </div>
       </div>
-      @if (loaded() && events().length === 0) {
+      @if (loaded() && filtered() && shown().length === 0) {
+        <ui-empty-state icon="search" [title]="'app.nothingFound' | transloco" [description]="'app.nothingFoundText' | transloco" data-test="ev-none">
+          <button uiButton type="button" (click)="resetFilters()" data-test="ev-reset">{{ 'app.resetFilters' | transloco }}</button>
+        </ui-empty-state>
+      } @else if (loaded() && events().length === 0) {
         <ui-empty-state icon="graduation" [title]="(week() ? 'development.events.empty.titleWeek' : 'development.events.empty.title') | transloco"
                         [description]="(canManage ? 'development.events.empty.textManage' : 'development.events.empty.textRead') | transloco" data-test="ev-empty" />
       }
@@ -149,6 +160,15 @@ interface Draft {
       </ui-drawer>
     }
 
+    @if (over(); as body) {
+      <ui-dialog [title]="'development.events.add.overTitle' | transloco" (closed)="over.set(null)">
+        <p data-test="ev-over">{{ 'development.events.add.overText' | transloco: { cap: selected()?.capacity, taken: selected()?.participantsCount } }}</p>
+        <div uiDialogActions class="row">
+          <button uiButton variant="ghost" type="button" (click)="over.set(null)">{{ 'app.cancel' | transloco }}</button>
+          <button uiButton variant="primary" type="button" [disabled]="adding()" (click)="send(body, true)" data-test="ev-over-confirm">{{ 'development.events.add.overConfirm' | transloco }}</button>
+        </div>
+      </ui-dialog>
+    }
     @if (selected(); as e) {
       <ui-drawer [title]="e.title || e.courseTitle" [subtitle]="day(e.startsAt) + ' ' + time(e.startsAt) + '–' + time(e.endsAt)" [width]="720" (closed)="close()">
         <dl class="facts">
@@ -198,7 +218,7 @@ interface Draft {
 
         @if (canEnroll && e.status === 'planned') {
           <h3>{{ 'development.events.add.title' | transloco }}</h3>
-          @if (e.freeSeats === 0) { <p class="muted" data-test="ev-no-seats">{{ 'development.events.add.noSeats' | transloco }}</p> }
+          @if (e.freeSeats === 0 && !canManage) { <p class="muted" data-test="ev-no-seats">{{ 'development.events.add.noSeats' | transloco }}</p> }
           @else {
             <p class="muted">{{ (canManage ? 'development.events.add.hintManage' : 'development.events.add.hintManager') | transloco: { free: e.freeSeats } }}</p>
             <fieldset class="tree" data-test="ev-tree">
@@ -282,7 +302,7 @@ export class TrainingEvents {
   protected readonly weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
   protected readonly today = kyivDay(new Date().toISOString());
   /** Вигляд і день — в адресі: «Назад» і посилання відкривають той самий тиждень. */
-  private readonly ls = listState('training-events');
+  protected readonly ls = listState('training-events');
   protected readonly week = computed(() => this.ls.v('view') === 'week');
   /** День, навколо якого показано місяць або тиждень. */
   protected readonly anchor = computed(() => (/^\d{4}-(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(this.ls.v('day')) ? this.ls.v('day') : this.today));
@@ -290,12 +310,28 @@ export class TrainingEvents {
   protected readonly events = signal<LearningEventDto[]>([]);
   protected readonly loaded = signal(false);
   protected readonly off = signal(false);
+  protected readonly filtered = computed(() => !!(this.ls.v('course') || this.ls.v('enterprise')));
+  protected readonly shown = computed(() => {
+    const course = this.ls.v('course');
+    const enterprise = this.ls.v('enterprise');
+    return this.events().filter((e) => (!course || e.courseId === course) && (!enterprise || e.enterpriseId === enterprise));
+  });
+  /** Фільтри виду й підприємства — із заходів показаного періоду; обране лишається в переліку, навіть коли в періоді його немає. */
+  protected readonly filters = computed(() => ([['course', (e: LearningEventDto) => [e.courseId, e.courseTitle]], ['enterprise', (e: LearningEventDto) => [e.enterpriseId, e.enterpriseName]]] as const)
+    .map(([key, of]) => {
+      const map = new Map<string, string>();
+      for (const e of this.events()) { const [id, name] = of(e); if (id) map.set(id, name ?? '—'); }
+      const chosen = this.ls.v(key);
+      if (chosen && !map.has(chosen)) map.set(chosen, this.t.translate('development.events.filter.chosen'));
+      return { key, label: this.t.translate(`development.events.filter.${key}`), any: this.t.translate(`development.events.filter.${key}Any`),
+        options: [...map].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'uk')) };
+    }));
   protected readonly grid = computed(() => (this.week() ? [weekOf(this.anchor())] : monthGrid(this.month().y, this.month().m)));
   /** Показані дні за порядком. */
   protected readonly days = computed(() => this.grid().flat().filter((d): d is string => !!d));
   protected readonly byDay = computed(() => {
     const map = new Map<string, LearningEventDto[]>();
-    for (const e of this.events()) {
+    for (const e of this.shown()) {
       const d = kyivDay(e.startsAt);
       map.set(d, [...(map.get(d) ?? []), e]);
     }
@@ -323,6 +359,9 @@ export class TrainingEvents {
   protected readonly hits = signal<LearningEventPersonHitDto[]>([]);
   protected readonly hitsFor = signal<'responsible' | 'participant' | null>(null);
   protected readonly adding = signal(false);
+  /** Запис, який не вмістився у вільні місця й чекає підтвердження. */
+  protected readonly over = signal<LearningEventParticipantsBody | null>(null);
+  private readonly errors = inject(DevErrors);
   protected readonly needCalc = signal<LearningNeedCalcDto | null>(null);
   protected readonly change = signal<EventChange | null>(null);
   protected readonly history = signal<LearningEventRescheduleDto[]>([]);
@@ -348,6 +387,9 @@ export class TrainingEvents {
     void this.ls.set({ day: day === this.today ? '' : day });
     this.load();
   }
+
+  protected pick(key: string, value: string): void { void this.ls.set({ [key]: value }); }
+  protected resetFilters(): void { void this.ls.set({ course: '', enterprise: '' }); }
 
   protected setWeek(on: boolean): void {
     if (on === this.week()) return;
@@ -475,20 +517,27 @@ export class TrainingEvents {
     if (calc) this.send({ departmentIds: null, positionIds: null, personIds: null, fromNeed: { calcId: calc.id, enterpriseId: this.selected()?.enterpriseId ?? null } });
   }
 
-  private send(body: LearningEventParticipantsBody): void {
+  protected send(body: LearningEventParticipantsBody, allowOver = false): void {
     const e = this.selected();
     if (!e) return;
     this.adding.set(true);
-    this.api.addTrainingEventParticipants({ id: e.id, body }).subscribe({
+    this.api.addTrainingEventParticipants({ id: e.id, body: { ...body, allowOver } }, quiet()).subscribe({
       next: (r) => {
         this.adding.set(false);
+        this.over.set(null);
         this.picked.set(new Set());
         this.persons.set([]);
         this.toast.success(this.t.translate('development.events.add.done', { added: r.added, existing: r.skippedExisting, inactive: r.skippedInactive }));
         this.refreshCard(e.id);
         this.load();
       },
-      error: () => this.adding.set(false),
+      error: (err: unknown) => {
+        this.adding.set(false);
+        // Місць не вистачає: адміністратор навчання може записати понад місткість, але свідомо; керівникові сервер відмовляє.
+        if (this.canManage && !allowOver && problemOf(err).code === 'capacity_exceeded') { this.over.set(body); return; }
+        this.over.set(null);
+        this.errors.show(err);
+      },
     });
   }
 

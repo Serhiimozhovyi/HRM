@@ -518,7 +518,7 @@ export const SECURITY_LIMIT = 100;
 export function securityPage(items: readonly QuestionnaireStatusDto[]): HomePage {
   const rows = [...items]
     .sort((a, b) => (a.submittedAt ?? a.sentAt).localeCompare(b.submittedAt ?? b.sentAt))
-    .map((q): HomeRow => ({ key: q.id, title: q.vacancyTitle, subject: q.departmentName, dueOn: q.submittedAt, link: `/security/questionnaires/${q.id}` }));
+    .map((q): HomeRow => ({ key: q.id, title: q.candidateName ?? q.vacancyTitle, subject: q.candidateName ? `${q.vacancyTitle}, ${q.departmentName}` : q.departmentName, dueOn: q.submittedAt, link: `/security/questionnaires/${q.id}` }));
   return { rows, note: items.length >= SECURITY_LIMIT ? 'home.queue.security.limitNote' : null };
 }
 

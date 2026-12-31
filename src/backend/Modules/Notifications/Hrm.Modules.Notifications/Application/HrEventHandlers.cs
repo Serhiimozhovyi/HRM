@@ -13,6 +13,7 @@ public static class HrEventNoticeCodes
     public const string Opened = "hr-events.opened";
     public const string StepOverdue = "hr-events.step-overdue";
     public const string Mismatch = "hr-events.mismatch";
+    public const string AccessChange = "hr-events.access-change";
 
     /// <summary>Текст розбіжності з копією 1С за кодом (без дат і посад: лише що саме розходиться).</summary>
     public static string MismatchText(string code) => code switch
@@ -111,5 +112,28 @@ internal sealed class HrEventPurgedHandler(NotificationsDbContext db) : IIntegra
         db.EmailOutbox.RemoveRange(await db.EmailOutbox.Where(e => e.DedupeKey.StartsWith("hr-events.") && e.DedupeKey.Contains(id)).ToListAsync(ct));
         db.InboxItems.RemoveRange(await db.InboxItems.Where(e => e.DedupeKey.StartsWith("hr-events.") && e.DedupeKey.Contains(id)).ToListAsync(ct));
         await db.SaveChangesAsync(ct);
+    }
+}
+
+/// <summary>Задача ІТ «змінити доступи»: тим, хто видає доступи в одному з двох підрозділів переведення, крім самого переведеного. ПІБ — лише на сторінці задачі.</summary>
+internal sealed class HrEventAccessChangeHandler(NotificationsDbContext db, HrEventNotifier notifier, IAccessDirectory access, IFeatureToggles toggles, IRealtimePublisher realtime)
+    : IIntegrationEventHandler<HrEventAccessChangeOpened>
+{
+    private const string Permission = "access.assignment.write";
+
+    public async Task Handle(HrEventAccessChangeOpened evt, CancellationToken ct)
+    {
+        if (await notifier.Enabled(ct) && await toggles.IsEnabled(HrEventFeatureKeys.AccessChanges, ct) && await notifier.Notice(evt.EventId, ct) is { } n)
+        {
+            var users = (await access.FindUsersByPermission(Permission, evt.DepartmentId, ct)).Select(u => u.UserId).ToList();
+            if (evt.TargetDepartmentId is { } target && target != evt.DepartmentId)
+                users.AddRange((await access.FindUsersByPermission(Permission, target, ct)).Select(u => u.UserId));
+            if (evt.PersonId is { } person && (await access.FindUsersByEmployees([person], ct)).TryGetValue(person, out var self)) users.RemoveAll(u => u == self);
+            var model = HrEventNotifier.Model(n, null);
+            model["date"] = evt.DueOn.ToString("dd.MM.yyyy");
+            model["link"] = "/hr-events/access";
+            await notifier.Send(users, HrEventNoticeCodes.AccessChange, model, $"{HrEventNoticeCodes.AccessChange}:{evt.EventId}:{evt.DueOn:yyyy-MM-dd}", ct, email: true);
+        }
+        await InboxSaver.Save(db, realtime, ct);
     }
 }

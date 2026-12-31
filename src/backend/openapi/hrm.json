@@ -46,6 +46,43 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "module",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "beforeId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "peopleOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -365,6 +402,40 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccessUserPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access/users/names": {
+      "post": {
+        "tags": [
+          "Access"
+        ],
+        "description": "Імена користувачів за id для журналу змін (до 200 за раз). Лише ім'я: без email і ролей.",
+        "operationId": "getAccessUserNames",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserNamesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserNameDto"
+                  }
                 }
               }
             }
@@ -15124,6 +15195,37 @@
         }
       }
     },
+    "/api/v1/development/team/effectiveness": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Години, проходження, популярні курси й середня оцінка заходів команди за 365 днів. averageRating = null — оцінок замало. Код: department_not_found (404).",
+        "operationId": "getLearningTeamEffectiveness",
+        "parameters": [
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningTeamEffectivenessDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/development/team": {
       "get": {
         "tags": [
@@ -15566,6 +15668,101 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LearningAssignmentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/completions/report": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Пройдене навчання за період (за замовчуванням — з початку року) за підприємством і напрямом. Коди: department_not_found (404); too_many_rows (409); range_invalid (422).",
+        "operationId": "getLearningCompletionReport",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningCompletionReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/development/completions/export.xlsx": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "description": "Те саме поіменно, xlsx: працівник, підприємство, підрозділ, курс, напрям, дата, години. Вивантаження — у журналі доступу. Коди — як у звіті.",
+        "operationId": "exportLearningCompletions",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "departmentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "byte"
                 }
               }
             }
@@ -40828,6 +41025,12 @@
                 "$ref": "#/components/schemas/HrRequestPayReviewDto"
               }
             ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -43446,6 +43649,107 @@
           }
         }
       },
+      "LearningCompletionReportDto": {
+        "required": [
+          "from",
+          "to",
+          "people",
+          "completions",
+          "hours",
+          "rows"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "completions": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningCompletionReportRowDto"
+            }
+          }
+        }
+      },
+      "LearningCompletionReportRowDto": {
+        "required": [
+          "enterpriseId",
+          "enterpriseName",
+          "direction",
+          "people",
+          "completions",
+          "hours"
+        ],
+        "type": "object",
+        "properties": {
+          "enterpriseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "enterpriseName": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "completions": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "LearningCourseBody": {
         "required": [
           "title",
@@ -44718,6 +45022,12 @@
                 "$ref": "#/components/schemas/LearningEventNeedSource"
               }
             ]
+          },
+          "allowOver": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -45857,6 +46167,14 @@
               "string"
             ],
             "format": "int32"
+          },
+          "enrolledCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -45983,6 +46301,31 @@
             "items": {
               "$ref": "#/components/schemas/LearningCompletionDto"
             }
+          }
+        }
+      },
+      "LearningPopularCourseDto": {
+        "required": [
+          "courseId",
+          "courseTitle",
+          "completions"
+        ],
+        "type": "object",
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "completions": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -47071,6 +47414,67 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "LearningTeamEffectivenessDto": {
+        "required": [
+          "people",
+          "completions",
+          "hours",
+          "hoursPerPerson",
+          "averageRating",
+          "topCourses"
+        ],
+        "type": "object",
+        "properties": {
+          "people": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "completions": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hours": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "hoursPerPerson": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "averageRating": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "topCourses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearningPopularCourseDto"
+            }
           }
         }
       },
@@ -55898,6 +56302,12 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "candidateName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -56903,6 +57313,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "vacancyId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -60133,6 +60550,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "candidateName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -63283,6 +63706,40 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "UserNameDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "UserNamesRequest": {
+        "required": [
+          "ids"
+        ],
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },

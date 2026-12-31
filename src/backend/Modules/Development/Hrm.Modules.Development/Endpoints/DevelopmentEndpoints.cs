@@ -36,6 +36,10 @@ internal static class DevelopmentEndpoints
         g.MapGet("/team/summary", (Guid? departmentId, LearningViews v, CancellationToken ct) => v.TeamSummary(departmentId, ct))
             .WithName("getLearningTeamSummary").RequirePermission(DevelopmentPermissionCodes.TeamRead);
 
+        g.MapGet("/team/effectiveness", (Guid? departmentId, LearningViews v, CancellationToken ct) => v.TeamEffectiveness(departmentId, ct))
+            .WithName("getLearningTeamEffectiveness").RequirePermission(DevelopmentPermissionCodes.TeamRead)
+            .WithDescription("Години, проходження, популярні курси й середня оцінка заходів команди за 365 днів. averageRating = null — оцінок замало. Код: department_not_found (404).");
+
         g.MapGet("/team", (Guid? departmentId, string? status, string? q, string? cursor, LearningViews v, CancellationToken ct) => v.Team(departmentId, status, q, cursor, ct))
             .WithName("listLearningTeam").RequirePermission(DevelopmentPermissionCodes.TeamRead);
 
@@ -248,6 +252,18 @@ internal static class DevelopmentEndpoints
         g.MapGet("/assignments", (Guid? courseId, Guid? departmentId, string? status, string? kind, string? source, bool? overdue, string? cursor, int? limit,
                 LearningAssignments a, CancellationToken ct) => a.List(new LearningAssignmentFilter(courseId, departmentId, status, kind, source, overdue), cursor, limit, ct))
             .WithName("listLearningAssignments").RequirePermission(DevelopmentPermissionCodes.AssignmentManage);
+
+        g.MapGet("/completions/report", (DateOnly? from, DateOnly? to, Guid? departmentId, CompletionReport r, CancellationToken ct) => r.Get(from, to, departmentId, ct))
+            .WithName("getLearningCompletionReport").RequirePermission(DevelopmentPermissionCodes.AssignmentManage)
+            .WithDescription("Пройдене навчання за період (за замовчуванням — з початку року) за підприємством і напрямом. Коди: department_not_found (404); too_many_rows (409); range_invalid (422).");
+
+        g.MapGet("/completions/export.xlsx", async (DateOnly? from, DateOnly? to, Guid? departmentId, CompletionReport r, CancellationToken ct) =>
+            {
+                var (content, name) = await r.Export(from, to, departmentId, ct);
+                return Results.File(content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", name);
+            })
+            .WithName("exportLearningCompletions").Produces<byte[]>(StatusCodes.Status200OK, "application/octet-stream").RequirePermission(DevelopmentPermissionCodes.AssignmentManage)
+            .WithDescription("Те саме поіменно, xlsx: працівник, підприємство, підрозділ, курс, напрям, дата, години. Вивантаження — у журналі доступу. Коди — як у звіті.");
 
         g.MapGet("/assignments/export.xlsx", async (Guid? courseId, Guid? departmentId, string? status, string? kind, string? source, bool? overdue, LearningAssignments a, CancellationToken ct) =>
             {

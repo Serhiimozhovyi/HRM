@@ -34,6 +34,13 @@ internal sealed class CandidateContactDirectory(RecruitingDbContext db) : ICandi
     public async Task<CandidateContact?> Get(Guid candidateId, CancellationToken ct = default) =>
         await db.Candidates.AsNoTracking().Where(c => c.Id == candidateId)
             .Select(c => new CandidateContact(c.FullName, c.Email)).FirstOrDefaultAsync(ct);
+
+    public async Task<IReadOnlyDictionary<Guid, string>> Names(IReadOnlyCollection<Guid> candidateIds, CancellationToken ct = default)
+    {
+        var ids = candidateIds.Distinct().ToList();
+        return ids.Count == 0 ? new Dictionary<Guid, string>()
+            : await db.Candidates.AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.FullName, ct);
+    }
 }
 
 /// <summary>Прив'язка форм інших модулів до заявки: без ПІБ і контактів, без перевірки прав (їх перевіряє викликач).</summary>

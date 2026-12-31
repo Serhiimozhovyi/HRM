@@ -4,6 +4,7 @@
 export interface QuestionnaireStatusDto {
   applicationId: string;
   candidateId: string;
+  candidateName?: (string | null);
   departmentName: string;
   id: string;
   openedAt: (string | null);
