@@ -136,11 +136,14 @@ public static class WebSetup
         if (subject is null) return;
         var (name, email) = ProfileOf(ctx.Principal!, subject);
         await ctx.HttpContext.RequestServices.GetRequiredService<IAccessResolver>()
-            .Provision(subject, name, email, ctx.HttpContext.RequestAborted);
+            .Provision(subject, name, email, EmailVerified(ctx.Principal!), ctx.HttpContext.RequestAborted);
     }
 
     internal static string? SubjectOf(System.Security.Claims.ClaimsPrincipal? user) =>
         user?.FindFirst("sub")?.Value ?? user?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+    internal static bool EmailVerified(System.Security.Claims.ClaimsPrincipal user) =>
+        user.FindFirst("email_verified")?.Value is { } flag && bool.TryParse(flag, out var ok) && ok;
 
     internal static (string Name, string? Email) ProfileOf(System.Security.Claims.ClaimsPrincipal user, string subject) =>
         (user.FindFirst("name")?.Value ?? user.FindFirst("preferred_username")?.Value ?? subject, user.FindFirst("email")?.Value);
@@ -222,8 +225,7 @@ internal sealed class CurrentUserMiddleware(RequestDelegate next)
             if (subject is not null)
             {
                 var (name, email) = WebSetup.ProfileOf(ctx.User, subject);
-                var verified = ctx.User.FindFirst("email_verified")?.Value is { } flag && bool.TryParse(flag, out var ok) && ok;
-                current.Set(await resolver.Resolve(subject, name, email, ctx.RequestAborted), verified ? email : null);
+                current.Set(await resolver.Resolve(subject, name, email, ctx.RequestAborted), WebSetup.EmailVerified(ctx.User) ? email : null);
             }
         }
         await next(ctx);

@@ -47,6 +47,7 @@ public sealed class AccessModule : ModuleBase
     {
         services.AddHrmDbContext<AccessDbContext>(configuration, Schema);
         services.AddScoped<IAccessResolver, AccessResolver>();
+        services.AddScoped<EmployeeRoleGrant>();
         services.AddScoped<IDataScope, DataScope>();
         services.AddScoped<IAccessDirectory, AccessDirectory>();
         services.AddScoped<IModuleRoleAssignments, ModuleRoleAssignments>();

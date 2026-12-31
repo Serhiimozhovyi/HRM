@@ -61,6 +61,10 @@ namespace Hrm.Modules.Access.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("employee_id");
 
+                    b.Property<DateTimeOffset?>("EmployeeRoleGrantedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("employee_role_granted_at");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");

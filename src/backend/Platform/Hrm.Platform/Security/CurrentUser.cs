@@ -30,8 +30,11 @@ public interface ICurrentUser
 /// <summary>Реалізація в Access: збирає права користувача за sub із Keycloak.</summary>
 public interface IAccessResolver
 {
-    /// <summary>Створює користувача при першому вході й оновлює профіль (виклик при вході через OIDC).</summary>
-    Task<UserAccess> Provision(string subject, string name, string? email, CancellationToken ct);
+    /// <summary>
+    /// Створює користувача при першому вході й оновлює профіль (виклик при вході через OIDC). <paramref name="emailVerified"/> — Keycloak підтвердив
+    /// email: лише тоді за ним упізнаємо працівника чи новачка й видаємо роль «працівник».
+    /// </summary>
+    Task<UserAccess> Provision(string subject, string name, string? email, bool emailVerified, CancellationToken ct);
 
     /// <summary>Користувач існує й не деактивований (періодична перевірка сесії).</summary>
     Task<bool> IsActive(string subject, CancellationToken ct);

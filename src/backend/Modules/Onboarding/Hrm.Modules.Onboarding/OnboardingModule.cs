@@ -1,3 +1,4 @@
+using Hrm.Modules.Access.Contracts;
 using Hrm.Modules.Files.Contracts;
 using Hrm.Modules.Onboarding.Application;
 using Hrm.Modules.Onboarding.Contracts;
@@ -196,6 +197,7 @@ public sealed class OnboardingModule : ModuleBase
         services.AddScoped<IFileAccessPolicy, TaskFileAccessPolicy>();
         // Вкладення до задач: лише pdf/doc/docx/jpg/png й обов'язкова антивірусна перевірка (поза Local і тестами).
         services.AddSingleton(new FileUploadRules(OnboardingFileOwner.Module, new HashSet<string> { "pdf", "doc", "docx", "jpg", "png" }, RequireScan: true));
+        services.AddScoped<INewcomerSource, NewcomerSource>();
         services.AddScoped<INewcomerContactDirectory, NewcomerContactDirectory>();
         services.AddScoped<IWelcomeLetterSource, WelcomeLetterSource>();
         services.AddScoped<IOnboardingJobs, OnboardingJobs>();

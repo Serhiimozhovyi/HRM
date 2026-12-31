@@ -226,6 +226,41 @@ public partial class OnboardingTests
         (await Count($"onboard.case_event where case_id = '{h.Case}' and kind = 'user_linked' and data->>'accountIssuedBy' = '{itUser.Id}'")).ShouldBe(1);
     }
 
+    // ---- Q-402: роль «працівник» під час першого входу ----
+
+    [Fact]
+    public async Task First_login_of_a_newcomer_grants_the_employee_role_once_and_opens_the_plan()
+    {
+        var h = await Hire();
+        var it = fx.ClientFor(await fx.CreateUser("it_admin", ScopeKind.Subtree, h.S.Org.East));
+        var email = $"nc-{Guid.NewGuid():N}@talent-os.local";
+        await CompleteAccount(it, h, email);
+
+        // Непідтверджений чи незнайомий email ролі не дає.
+        var subject = Guid.NewGuid().ToString();
+        (await SignIn(subject, email, verified: false)).Grants.ShouldBeEmpty();
+        (await SignIn(Guid.NewGuid().ToString(), $"x-{Guid.NewGuid():N}@talent-os.local", verified: true)).Grants.ShouldBeEmpty();
+
+        var access = (await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => SignIn(subject, email.ToUpperInvariant(), verified: true))))[0];
+        access = await SignIn(subject, email, verified: true);
+        var grant = access.Grants.ShouldHaveSingleItem();
+        grant.RoleCode.ShouldBe("employee");
+        grant.Scope.ShouldBe(ScopeKind.Own);
+        var newcomer = fx.ClientFor(new TestUser(subject, "Новачок Вигаданий", email, access.UserId), emailVerified: true);
+        (await newcomer.Read<JsonNode>(await newcomer.Get($"{Api}/my")))["hasPlan"]!.GetValue<bool>().ShouldBeTrue();
+
+        // Адміністратор зняв роль: наступний вхід її не повертає.
+        await fx.Exec($"delete from access.role_assignment where user_id = '{access.UserId}'");
+        (await SignIn(subject, email, verified: true)).Grants.ShouldBeEmpty();
+    }
+
+    private async Task<UserAccess> SignIn(string subject, string email, bool verified)
+    {
+        await using var scope = fx.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IAccessResolver>()
+            .Provision(subject, "Новачок Вигаданий", email, verified, CancellationToken.None);
+    }
+
     [Fact]
     public async Task Account_issued_by_the_mentor_never_auto_links_the_mentor()
     {
