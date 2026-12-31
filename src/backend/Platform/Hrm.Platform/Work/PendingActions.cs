@@ -1,12 +1,16 @@
+using Hrm.Platform.Domain;
+
 namespace Hrm.Platform.Work;
 
 /// <summary>
 /// Дія, яку поточний користувач має виконати в модулі-джерелі. <see cref="Key"/> = «kind:id» (стабільний), <see cref="Link"/> —
-/// маршрут SPA на наявний екран дії. Без ПІБ кандидатів, оцінок, коментарів і окладів: лише назва дії й підрозділ.
+/// маршрут SPA на наявний екран дії. Без оцінок, коментарів і окладів: лише назва дії й підрозділ. <see cref="PersonName"/> — кого стосується дія:
+/// джерело заповнює його, лише коли той самий користувач бачить це ім'я на екрані за <see cref="Link"/>; у сповіщення й журнали він не потрапляє.
+/// Конфіденційні звернення, військовий облік і ветерани лишаються без імені.
 /// </summary>
 public sealed record PendingAction(
     string Key, string Module, string Kind, string Title, string Subject, string? DepartmentName,
-    DateOnly? DueOn, bool Overdue, string Link);
+    DateOnly? DueOn, bool Overdue, string Link, [property: Sensitive] string? PersonName = null);
 
 /// <summary>
 /// Дії одного джерела: <see cref="Items"/> — не більше <c>max</c> перших (після об'єднання видів дій джерела), а

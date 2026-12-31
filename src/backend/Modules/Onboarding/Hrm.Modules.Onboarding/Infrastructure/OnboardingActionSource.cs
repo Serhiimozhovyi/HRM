@@ -76,11 +76,11 @@ internal sealed class OnboardingActionSource(
         var query = db.ExitCases.AsNoTracking().Where(c => c.Status == ExitStatuses.InProgress && c.ManagerConfirmedAt == null
             && (c.LeaverUserId == null || c.LeaverUserId != me)
             && (c.ManagerUserId == me || (c.ManagerUserId == null && (manageScope.Unrestricted || ids.Contains(c.DepartmentId)))))
-            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay });
+            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay, c.LeaverName });
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(x => x.LastDay < today, ct);
         var rows = await query.OrderBy(x => x.LastDay).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
-        return (rows.Select(x => Make(OnboardingActionKinds.ExitManagerConfirm, x.Id, "Підтвердити звільнення й повторний найм", x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}")),
+        return (rows.Select(x => Make(OnboardingActionKinds.ExitManagerConfirm, x.Id, "Підтвердити звільнення й повторний найм", x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}", x.LeaverName)),
             total, overdue);
     }
 
@@ -91,14 +91,15 @@ internal sealed class OnboardingActionSource(
         var query = from t in db.ExitTasks.AsNoTracking()
                     join c in db.ExitCases.AsNoTracking() on t.CaseId equals c.Id
                     where t.Status == TaskStatuses.Open && t.AssigneeUserId == me && (c.Status == ExitStatuses.InProgress || c.Status == ExitStatuses.Separated)
-                    select new { t.Id, t.CaseId, t.Title, c.DepartmentName, t.DueDate, IsLeaver = c.LeaverUserId == me, IsManager = c.ManagerUserId == me };
+                    select new { t.Id, t.CaseId, t.Title, c.DepartmentName, t.DueDate, IsLeaver = c.LeaverUserId == me, IsManager = c.ManagerUserId == me, c.LeaverName };
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(x => x.DueDate != null && x.DueDate < today, ct);
         var rows = await query.OrderBy(x => x.DueDate == null).ThenBy(x => x.DueDate).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
         var canUseQueue = user.Has(OnboardingPermissions.TaskExecute);
         var canSeeCase = user.Has(OffboardingPermissions.CaseRead);
         return (rows.Select(x => Make(OnboardingActionKinds.ExitTask, x.Id, "Пункт обхідного листа", x.Title, x.DepartmentName, x.DueDate, today,
-            x.IsLeaver ? "/my-exit" : x.IsManager && canSeeCase ? $"/offboarding/{x.CaseId}" : canUseQueue ? "/onboarding/tasks" : $"/offboarding/{x.CaseId}")), total, overdue);
+            x.IsLeaver ? "/my-exit" : x.IsManager && canSeeCase ? $"/offboarding/{x.CaseId}" : canUseQueue ? "/onboarding/tasks" : $"/offboarding/{x.CaseId}",
+            x.IsLeaver ? null : x.LeaverName)), total, overdue);
     }
 
     /// <summary>Анкета керівника про звільнення: я керівник справи, анкету ще не подано.</summary>
@@ -108,11 +109,11 @@ internal sealed class OnboardingActionSource(
         var query = db.ExitCases.AsNoTracking().Where(c => c.Status == ExitStatuses.InProgress && c.ManagerUserId == me
                 && (c.LeaverUserId == null || c.LeaverUserId != me)
                 && !db.ExitInterviews.Any(i => i.CaseId == c.Id && i.FormCode == ExitFormCodes.Manager))
-            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay });
+            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay, c.LeaverName });
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(x => x.LastDay < today, ct);
         var rows = await query.OrderBy(x => x.LastDay).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
-        return (rows.Select(x => Make(OnboardingActionKinds.ExitManagerForm, x.Id, "Заповнити анкету керівника про звільнення", x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}")),
+        return (rows.Select(x => Make(OnboardingActionKinds.ExitManagerForm, x.Id, "Заповнити анкету керівника про звільнення", x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}", x.LeaverName)),
             total, overdue);
     }
 
@@ -142,7 +143,7 @@ internal sealed class OnboardingActionSource(
                     || (c.Status == ExitStatuses.Separated && c.AccountDeactivatedAt == null && (!deactivate || c.AccountIssue != null))
                     || (c.OrderAckAt == null && c.LastDay <= soon && !(eventsOwn && c.HrEventId != null && c.HrEventDoneAt == null))
                     || (c.Status == ExitStatuses.Separated && c.SettlementAckAt == null)))
-            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay, c.OrgEndDate, c.OrderAckAt, c.Status, c.LeaverUserId, c.AccountDeactivatedAt, c.AccountIssue, c.LinkedRequestId, c.LinkedRequestNumber, c.HrEventId, c.HrEventDoneAt, c.OrderAckHrEventId });
+            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, c.LastDay, c.OrgEndDate, c.OrderAckAt, c.Status, c.LeaverUserId, c.AccountDeactivatedAt, c.AccountIssue, c.LinkedRequestId, c.LinkedRequestNumber, c.HrEventId, c.HrEventDoneAt, c.OrderAckHrEventId, c.LeaverName });
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(x => x.LastDay < today, ct);
         var rows = await query.OrderBy(x => x.LastDay).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
@@ -156,7 +157,7 @@ internal sealed class OnboardingActionSource(
                 : manual ? "Вимкніть доступ до HRM вручну"
                 : x.LeaverUserId is null ? "Вкажіть обліковий запис працівника, що звільняється"
                 : x.OrderAckAt is null && !owned ? "Оформити наказ про звільнення" : "Провести розрахунок зі звільненим";
-            return Make(OnboardingActionKinds.ExitHrAttention, x.Id, title, x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}");
+            return Make(OnboardingActionKinds.ExitHrAttention, x.Id, title, x.PositionName, x.DepartmentName, x.LastDay, today, $"/offboarding/{x.Id}", x.LeaverName);
         }), total, overdue);
     }
 
@@ -185,10 +186,13 @@ internal sealed class OnboardingActionSource(
             today, $"/onboarding/template-proposals/{p.Id}")), total, 0);
     }
 
+    /// <summary>Наставник без права на картки справ працює з новачком на сторінці «Мої підопічні».</summary>
+    private const string MenteesLink = "/my/mentees";
+
     private static readonly (IEnumerable<PendingAction> Items, int Total, int Overdue) None = ([], 0, 0);
 
-    private static PendingAction Make(string kind, Guid id, string title, string subject, string department, DateOnly? due, DateOnly today, string link) =>
-        new($"{kind}:{id}", ModuleName, kind, title, subject, department, due, due is { } d && d < today, link);
+    private static PendingAction Make(string kind, Guid id, string title, string subject, string department, DateOnly? due, DateOnly today, string link, string? person = null) =>
+        new($"{kind}:{id}", ModuleName, kind, title, subject, department, due, due is { } d && d < today, link, person);
 
     /// <summary>Погодження пункту: керівник справи; без керівника — кадровик справи (<c>onboarding.case.manage</c> і його область).</summary>
     private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> TaskApprovals(Guid me, DateOnly today, int max, CancellationToken ct)
@@ -202,11 +206,11 @@ internal sealed class OnboardingActionSource(
                     where t.Status == TaskStatuses.PendingApproval && CaseStatuses.Active.Contains(c.Status)
                           && (c.NewcomerUserId == null || c.NewcomerUserId != me)
                           && (c.ManagerUserId == me || (c.ManagerUserId == null && (manageScope.Unrestricted || ids.Contains(c.DepartmentId))))
-                    select new { t.Id, t.CaseId, t.Title, c.DepartmentName, t.DueDate };
+                    select new { t.Id, t.CaseId, t.Title, c.DepartmentName, t.DueDate, c.NewcomerName };
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(x => x.DueDate != null && x.DueDate < today, ct);
         var rows = await query.OrderBy(x => x.DueDate == null).ThenBy(x => x.DueDate).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
-        return (rows.Select(x => Make(OnboardingActionKinds.TaskApproval, x.Id, "Погодити пункт плану адаптації", x.Title, x.DepartmentName, x.DueDate, today, $"/onboarding/{x.CaseId}")),
+        return (rows.Select(x => Make(OnboardingActionKinds.TaskApproval, x.Id, "Погодити пункт плану адаптації", x.Title, x.DepartmentName, x.DueDate, today, $"/onboarding/{x.CaseId}", x.NewcomerName)),
             total, overdue);
     }
 
@@ -223,14 +227,16 @@ internal sealed class OnboardingActionSource(
                     select new
                     {
                         t.Id, t.CaseId, t.Title, c.DepartmentName, t.DueDate, IsNewcomer = c.NewcomerUserId == me,
-                        IsCaseOwner = c.ManagerUserId == me || c.MentorUserId == me
+                        IsCaseOwner = c.ManagerUserId == me || c.MentorUserId == me, IsMentor = c.MentorUserId == me, c.NewcomerName
                     };
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(x => x.DueDate != null && x.DueDate < today, ct);
         var rows = await query.OrderBy(x => x.DueDate == null).ThenBy(x => x.DueDate).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
         var canUseQueue = user.Has(OnboardingPermissions.TaskExecute);
+        var canSeeCase = user.Has(OnboardingPermissions.CaseRead);
         return (rows.Select(x => Make(OnboardingActionKinds.Task, x.Id, "Задача адаптації", x.Title, x.DepartmentName, x.DueDate, today,
-            x.IsNewcomer ? "/my" : x.IsCaseOwner || !canUseQueue ? $"/onboarding/{x.CaseId}" : "/onboarding/tasks")), total, overdue);
+            x.IsNewcomer ? "/my" : x.IsMentor && !canSeeCase ? MenteesLink : x.IsCaseOwner || !canUseQueue ? $"/onboarding/{x.CaseId}" : "/onboarding/tasks",
+            x.IsNewcomer ? null : x.NewcomerName)), total, overdue);
     }
 
     /// <summary>Точка <c>due</c> у моїй справі (я керівник чи наставник) з анкетою мого респондента без відповіді; строк — день точки + grace.</summary>
@@ -244,7 +250,7 @@ internal sealed class OnboardingActionSource(
                                 && (c.NewcomerUserId == null || c.NewcomerUserId != me)
                                 && (c.ManagerUserId == me || c.MentorUserId == me)
                           orderby x.DueDate, x.Id
-                          select new { x.Id, x.CaseId, x.Title, x.Day, x.DueDate, x.Forms, IsManager = c.ManagerUserId == me, IsMentor = c.MentorUserId == me, c.DepartmentName })
+                          select new { x.Id, x.CaseId, x.Title, x.Day, x.DueDate, x.Forms, IsManager = c.ManagerUserId == me, IsMentor = c.MentorUserId == me, c.DepartmentName, c.NewcomerName })
             .ToListAsync(ct);
         if (rows.Count == 0) return None;
 
@@ -259,8 +265,9 @@ internal sealed class OnboardingActionSource(
         var pending = rows.Where(x => x.Forms.Any(code => forms.TryGetValue(code, out var respondent)
                 && ((respondent == Respondents.Manager && x.IsManager) || (respondent == Respondents.Mentor && x.IsMentor))
                 && !answered.Contains((x.Id, code)))).ToList();
+        var canSeeCase = user.Has(OnboardingPermissions.CaseRead);
         var items = pending.Select(x => Make(OnboardingActionKinds.CheckpointForm, x.Id, "Заповнити анкету контрольної точки", $"{x.Title} (день {x.Day})",
-            x.DepartmentName, x.DueDate.AddDays(grace), today, $"/onboarding/{x.CaseId}")).ToList();
+            x.DepartmentName, x.DueDate.AddDays(grace), today, x.IsMentor && !canSeeCase ? MenteesLink : $"/onboarding/{x.CaseId}", x.NewcomerName)).ToList();
         return (items.Take(max), items.Count, items.Count(i => i.Overdue));
     }
 
@@ -272,11 +279,11 @@ internal sealed class OnboardingActionSource(
         var query = db.Cases.AsNoTracking()
             .Where(c => c.ManagerUserId == me && (c.NewcomerUserId == null || c.NewcomerUserId != me))
             .DecisionDue(db, horizon)
-            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, End = c.ProbationEndDate });
+            .Select(c => new { c.Id, c.PositionName, c.DepartmentName, End = c.ProbationEndDate, c.NewcomerName });
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(x => x.End < today, ct);
         var rows = await query.OrderBy(x => x.End).ThenBy(x => x.Id).Take(max).ToListAsync(ct);
-        return (rows.Select(x => Make(OnboardingActionKinds.ProbationDecision, x.Id, "Рішення по випробувальному терміну", x.PositionName, x.DepartmentName, x.End, today, $"/onboarding/{x.Id}")),
+        return (rows.Select(x => Make(OnboardingActionKinds.ProbationDecision, x.Id, "Рішення по випробувальному терміну", x.PositionName, x.DepartmentName, x.End, today, $"/onboarding/{x.Id}", x.NewcomerName)),
             total, overdue);
     }
 }

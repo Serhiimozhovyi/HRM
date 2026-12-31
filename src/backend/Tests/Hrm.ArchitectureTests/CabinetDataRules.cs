@@ -114,7 +114,7 @@ public class CabinetDataRules
         }
 
         var paths = root["paths"]!.AsObject().Where(p => p.Key.StartsWith("/api/v1/manager/", StringComparison.Ordinal)).ToList();
-        paths.Count.ShouldBe(11);
+        paths.Count.ShouldBe(12);
         foreach (var (_, item) in paths) Walk(item);
         properties.ShouldNotBeEmpty();
         properties.Where(IsForbidden).Distinct().ShouldBeEmpty();

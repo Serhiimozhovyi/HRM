@@ -23186,6 +23186,37 @@
         }
       }
     },
+    "/api/v1/manager/team/{personId}": {
+      "get": {
+        "tags": [
+          "ManagerCabinet"
+        ],
+        "operationId": "getManagerPerson",
+        "parameters": [
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonCardDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/manager/vacancies": {
       "get": {
         "tags": [
@@ -41828,6 +41859,12 @@
           },
           "link": {
             "type": "string"
+          },
+          "personName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -53494,6 +53531,52 @@
           }
         }
       },
+      "PersonAbsencesDto": {
+        "required": [
+          "from",
+          "to",
+          "intervals",
+          "annualDaysLeft",
+          "balanceAsOf",
+          "balanceWarn"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "intervals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AbsenceIntervalDto"
+            }
+          },
+          "annualDaysLeft": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "balanceAsOf": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "balanceWarn": {
+            "type": "boolean"
+          }
+        }
+      },
       "PersonalSheetDto": {
         "required": [
           "id",
@@ -53534,6 +53617,131 @@
           }
         }
       },
+      "PersonCardDto": {
+        "required": [
+          "personId",
+          "fullName",
+          "departmentId",
+          "departmentPath",
+          "positionName",
+          "headName",
+          "startDate",
+          "companyStartDate",
+          "tenureYears",
+          "positionYears",
+          "absence",
+          "placements",
+          "deadlines",
+          "absences",
+          "onboardingCaseId",
+          "exitCaseId",
+          "dataFreshness"
+        ],
+        "type": "object",
+        "properties": {
+          "personId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "departmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "departmentPath": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "headName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "companyStartDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "tenureYears": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "positionYears": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "absence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TeamAbsenceMarkDto"
+              }
+            ]
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonPlacementDto"
+            }
+          },
+          "deadlines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeadlineDto"
+            }
+          },
+          "absences": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PersonAbsencesDto"
+              }
+            ]
+          },
+          "onboardingCaseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "exitCaseId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "dataFreshness": {
+            "$ref": "#/components/schemas/DataFreshnessDto"
+          }
+        }
+      },
       "PersonDto": {
         "required": [
           "userId",
@@ -53547,6 +53755,34 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "PersonPlacementDto": {
+        "required": [
+          "departmentName",
+          "positionName",
+          "startDate",
+          "endDate"
+        ],
+        "type": "object",
+        "properties": {
+          "departmentName": {
+            "type": "string"
+          },
+          "positionName": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "endDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },
@@ -63241,6 +63477,59 @@
               "null",
               "string"
             ]
+          },
+          "pipeline": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VacancyPipelineDto"
+              }
+            ]
+          }
+        }
+      },
+      "VacancyPipelineDto": {
+        "required": [
+          "active",
+          "new",
+          "overdue",
+          "hired"
+        ],
+        "type": "object",
+        "properties": {
+          "active": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "new": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "overdue": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "hired": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

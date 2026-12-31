@@ -17,8 +17,6 @@ export interface PaletteItem {
   icon: UiIconName;
   url: string;
   keys?: string[];
-  /** Додаткова дія перед переходом. */
-  before?: () => void;
 }
 
 /** Група результатів; `null` в `items` — ще шукаємо, `failed` — запит не вдався. */
@@ -68,8 +66,7 @@ export class PaletteSearch {
     }
     if (has(PERMISSIONS.managerTeamRead) && has(PERMISSIONS.managerCabinetRead) && !this.scope.off()) {
       out.push(guard('people', this.cabinet.getManagerTeam({ q: cyr }, quiet).pipe(map((t) => t.people.slice(0, LIMIT).map((p): PaletteItem => ({
-        id: `p-${p.personId}`, label: p.fullName, hint: `${p.positionName} · ${p.departmentName}`, icon: 'user-check', url: '/manager/team',
-        before: () => this.scope.findPerson.set({ name: p.fullName }),
+        id: `p-${p.personId}`, label: p.fullName, hint: `${p.positionName} · ${p.departmentName}`, icon: 'user-check', url: `/people/${p.personId}`,
       }))))));
     }
     if (has(PERMISSIONS.onboardingCaseRead)) {

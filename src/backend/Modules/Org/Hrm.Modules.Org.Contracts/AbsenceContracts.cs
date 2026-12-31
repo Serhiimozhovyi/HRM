@@ -98,8 +98,12 @@ public interface IAbsenceOverview
     /// <summary>Чисельність і відсутні за видами на день (лише підтверджені відсутності, трудові відносини активні на день).</summary>
     Task<PresenceStats> GetPresence(IReadOnlyCollection<Guid> departmentIds, DateOnly date, CancellationToken ct = default);
 
-    /// <summary>Люди з відсутностями (планові й підтверджені) в [from, to]; сортування за шляхом підрозділу й ПІБ; <paramref name="take"/> до 500.</summary>
-    Task<AbsenceCalendar> ListAbsences(IReadOnlyCollection<Guid> departmentIds, DateOnly from, DateOnly to, int take, CancellationToken ct = default);
+    /// <summary>
+    /// Люди з відсутностями (планові й підтверджені) в [from, to]; сортування за шляхом підрозділу й ПІБ; <paramref name="take"/> до 500.
+    /// <paramref name="personId"/> — лише ця особа (картка працівника).
+    /// </summary>
+    Task<AbsenceCalendar> ListAbsences(
+        IReadOnlyCollection<Guid> departmentIds, DateOnly from, DateOnly to, int take, CancellationToken ct = default, Guid? personId = null);
 
     /// <summary>Конфлікти графіка: зливаються сусідні конфліктні дні однієї групи. Діапазон до 400 днів.</summary>
     Task<IReadOnlyList<OverlapPeriod>> GetOverlaps(

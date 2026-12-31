@@ -91,7 +91,7 @@ describe('Кандидати: стан списку', () => {
       .mockReturnValueOnce(page([]))
       .mockReturnValueOnce(first)
       .mockReturnValueOnce(page([cand('new')]));
-    TestBed.configureTestingModule({ providers: base(provideRouter(listRoutes('candidates', CandidateList)), provideFakeAuth(['recruiting.candidate.read']), { provide: RecruitingService, useValue: { searchCandidates: list, listCandidateViews: () => NEVER } }) });
+    TestBed.configureTestingModule({ providers: base(provideRouter(listRoutes('candidates', CandidateList)), provideFakeAuth(['recruiting.candidate.read']), { provide: RecruitingService, useValue: { searchCandidates: list, listCandidateViews: () => NEVER, listStages: () => NEVER } }) });
     const h = await openList('/candidates', CandidateList);
     const search = (v: string) => {
       const input = h.el.querySelector('[data-test="search"]') as HTMLInputElement;

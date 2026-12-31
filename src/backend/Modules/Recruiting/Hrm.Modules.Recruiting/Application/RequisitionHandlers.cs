@@ -41,7 +41,10 @@ public sealed record RequisitionDto(
 public sealed record VacancyDto(
     Guid Id, Guid RequisitionId, Guid DepartmentId, string DepartmentName, string Title, decimal? Salary,
     int Openings, string Status, DateTimeOffset OpenedAt, bool SalaryVisible,
-    decimal? AdvertSalaryMin, decimal? AdvertSalaryMax, string? AdvertSalaryNote);
+    decimal? AdvertSalaryMin, decimal? AdvertSalaryMax, string? AdvertSalaryNote, VacancyPipelineDto? Pipeline = null);
+
+/// <summary>Кандидати вакансії в роботі: усього, на першому етапі (ще не розібрані), із простроченим етапом; <see cref="Hired"/> — найнято. Лише кількості; <c>null</c>, якщо користувач не бачить кандидатів підрозділу.</summary>
+public sealed record VacancyPipelineDto(int Active, int New, int Overdue, int Hired);
 
 internal static class SalaryScope
 {
@@ -235,7 +238,7 @@ internal sealed class ListRequisitionsHandler(RecruitingDbContext db, IDataScope
 
 public sealed record ListVacanciesQuery : IQuery<IReadOnlyList<VacancyDto>>;
 
-internal sealed class ListVacanciesHandler(RecruitingDbContext db, IDataScope scope)
+internal sealed class ListVacanciesHandler(RecruitingDbContext db, IDataScope scope, TimeProvider time)
     : IQueryHandler<ListVacanciesQuery, IReadOnlyList<VacancyDto>>
 {
     public async Task<IReadOnlyList<VacancyDto>> Handle(ListVacanciesQuery query, CancellationToken ct)
@@ -252,13 +255,28 @@ internal sealed class ListVacanciesHandler(RecruitingDbContext db, IDataScope sc
         var adverts = await db.Requisitions.AsNoTracking().Where(r => requisitionIds.Contains(r.Id))
             .Select(r => new { r.Id, r.AdvertSalaryMin, r.AdvertSalaryMax, r.AdvertSalaryNote }).ToDictionaryAsync(r => r.Id, ct);
         var salaryScope = await SalaryScope.Load(scope, ct);
+        // Кількості кандидатів — лише в області права на кандидатів (служба безпеки бачить вакансії без них).
+        var candidateScope = await scope.DepartmentIds(RecruitingPermissions.CandidateRead, ct);
+        var vacancyIds = rows.Where(v => candidateScope.Allows(v.DepartmentId)).Select(v => v.Id).ToList();
+        var now = time.GetUtcNow();
+        var firstStage = await db.Stages.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.SortOrder).Select(s => s.Code).FirstOrDefaultAsync(ct);
+        var pipelines = await db.Applications.AsNoTracking().Where(a => vacancyIds.Contains(a.VacancyId)).GroupBy(a => a.VacancyId)
+            .Select(g => new
+            {
+                g.Key,
+                Active = g.Count(a => a.Status == ApplicationStatus.Active),
+                New = g.Count(a => a.Status == ApplicationStatus.Active && a.StageCode == firstStage),
+                Overdue = g.Count(a => a.Status == ApplicationStatus.Active && a.SlaDueAt != null && a.SlaDueAt < now),
+                Hired = g.Count(a => a.Status == ApplicationStatus.Hired)
+            }).ToDictionaryAsync(x => x.Key, x => new VacancyPipelineDto(x.Active, x.New, x.Overdue, x.Hired), ct);
         return rows.Select(v =>
         {
             var visible = salaryScope.Allows(v.DepartmentId);
             var advert = adverts.GetValueOrDefault(v.RequisitionId);
             return new VacancyDto(v.Id, v.RequisitionId, v.DepartmentId, v.DepartmentName, v.Title,
                 visible ? v.Salary : null, v.Openings, v.Status, v.OpenedAt, visible,
-                advert?.AdvertSalaryMin, advert?.AdvertSalaryMax, advert?.AdvertSalaryNote);
+                advert?.AdvertSalaryMin, advert?.AdvertSalaryMax, advert?.AdvertSalaryNote,
+                candidateScope.Allows(v.DepartmentId) ? pipelines.GetValueOrDefault(v.Id) ?? new VacancyPipelineDto(0, 0, 0, 0) : null);
         }).ToList();
     }
 }

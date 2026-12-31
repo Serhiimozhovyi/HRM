@@ -126,11 +126,13 @@ export class VacancyPage implements OnInit {
   protected readonly detail = signal<VacancyDetailDto | null>(null);
   protected readonly board = signal<BoardDto | null>(null);
   protected readonly stages = signal<StageDto[]>([]);
-  protected readonly tab = signal<Tab>('board');
   protected readonly applying = signal(false);
   protected readonly moving = signal<MoveRequest | null>(null);
   private readonly auth = inject(AuthService);
   private readonly ai = inject(AiAvailability);
+  /** Без права на кандидатів (напр. служба безпеки) вакансія показує лише публікації: дошка, short list і питання — дані про кандидатів. */
+  private readonly canSeeCandidates = this.auth.hasPermission(PERMISSIONS.candidateRead);
+  protected readonly tab = signal<Tab>(this.canSeeCandidates ? 'board' : 'publications');
   protected readonly canMove = this.auth.hasPermission(PERMISSIONS.applicationMove);
   protected readonly canShortlist = this.auth.hasPermission(PERMISSIONS.shortlistWrite);
   /** Пошук на дошці — за іменем, тож лише в пам'яті сторінки, не в адресі. */
@@ -177,8 +179,9 @@ export class VacancyPage implements OnInit {
   });
 
   ngOnInit(): void {
-    this.api.listStages().subscribe((s) => this.stages.set([...s].sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder))));
     this.loadDetail();
+    if (!this.canSeeCandidates) return;
+    this.api.listStages().subscribe((s) => this.stages.set([...s].sort((a, b) => Number(a.sortOrder) - Number(b.sortOrder))));
     this.loadBoard();
     this.loadRanking();
     const t = this.route.snapshot.queryParamMap.get('tab');
@@ -186,7 +189,7 @@ export class VacancyPage implements OnInit {
   }
 
   protected readonly tabs = computed<UiTab[]>(() => (['board', 'shortlist', 'questions', 'publications'] as const)
-    .filter((k) => k !== 'shortlist' || this.showShortlist())
+    .filter((k) => k === 'publications' || (this.canSeeCandidates && (k !== 'shortlist' || this.showShortlist())))
     .map((key) => ({ key, label: this.i18n.translate(`vacancies.tabs.${key}`), count: key === 'publications' ? this.detail()?.publications.length : null })));
 
   protected setTab(t: Tab): void {
@@ -229,7 +232,10 @@ export class VacancyPage implements OnInit {
   protected currentStageOf(card: BoardCardDto): string { return this.stageByCard().get(card.applicationId) ?? ''; }
 
   protected loadDetail(): void { this.api.getVacancy({ id: this.id() }).subscribe((d) => this.detail.set(d)); }
-  protected loadBoard(): void { this.api.getVacancyBoard({ id: this.id() }).subscribe((b) => this.board.set(b)); }
+  protected loadBoard(): void {
+    if (!this.canSeeCandidates) return;
+    this.api.getVacancyBoard({ id: this.id() }).subscribe((b) => this.board.set(b));
+  }
 
   protected toggleShortlist(r: ShortlistRequest): void {
     this.api.setApplicationShortlist({ id: r.card.applicationId, body: { shortlisted: r.shortlisted } }).subscribe(() => this.loadBoard());

@@ -94,6 +94,36 @@ public class ManagerCabinetRecruitingTests(HrmFixture fx)
     }
 
     [Fact]
+    public async Task Vacancy_list_shows_pipeline_counts_only_to_those_who_see_candidates()
+    {
+        const string api = "/api/v1/recruiting";
+        var s = await Slice1Scenario.Create(fx);
+        var vacancy = await s.OpenVacancy(1);
+        var received = await ApplicationAt(s, vacancy);
+        await ApplicationAt(s, vacancy, "screening");
+        await fx.Exec($"update recruit.application set sla_due_at = now() - interval '2 days' where id = '{received}'");
+
+        async Task<JsonNode> Row(ApiClient client) => (await client.Read<JsonNode>(await client.Get($"{api}/vacancies"))).AsArray().Single(v => v!["id"]!.GetValue<Guid>() == vacancy)!;
+        var pipeline = (await Row(s.RecruiterEast))["pipeline"]!;
+        pipeline["active"]!.GetValue<int>().ShouldBe(2);
+        pipeline["new"]!.GetValue<int>().ShouldBe(1);
+        pipeline["overdue"]!.GetValue<int>().ShouldBe(1);
+        pipeline["hired"]!.GetValue<int>().ShouldBe(0);
+
+        var onlyVacancies = fx.ClientFor(await fx.UserWithRole(await fx.CreateRole("recruiting.vacancy.read"), ScopeKind.Subtree, s.Org.Sales));
+        (await Row(onlyVacancies))["pipeline"].ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Manager_decision_in_inbox_names_the_candidate()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var application = await ApplicationAt(s, await s.OpenVacancy(1), "screening", "hr_interview", "manager_interview");
+        var item = (await s.Manager.GetJson($"{Api}/inbox"))["items"]!.AsArray().Single(i => i!["key"]!.GetValue<string>() == $"recruiting.manager-decision:{application}")!;
+        item["personName"]!.GetValue<string>().ShouldStartWith("Кандидат");
+    }
+
+    [Fact]
     public async Task Vacancy_section_is_hidden_when_recruiting_toggle_is_off()
     {
         var s = await Slice1Scenario.Create(fx);

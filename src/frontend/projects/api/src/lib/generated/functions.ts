@@ -1153,6 +1153,8 @@ export type { GetManagerStaffing$Params as GetManagerStaffing$Params } from './f
 export { getManagerStaffing as getManagerStaffing } from './fn/manager-cabinet/get-manager-staffing';
 export type { GetManagerTeam$Params as GetManagerTeam$Params } from './fn/manager-cabinet/get-manager-team';
 export { getManagerTeam as getManagerTeam } from './fn/manager-cabinet/get-manager-team';
+export type { GetManagerPerson$Params as GetManagerPerson$Params } from './fn/manager-cabinet/get-manager-person';
+export { getManagerPerson as getManagerPerson } from './fn/manager-cabinet/get-manager-person';
 export type { GetManagerVacancies$Params as GetManagerVacancies$Params } from './fn/manager-cabinet/get-manager-vacancies';
 export { getManagerVacancies as getManagerVacancies } from './fn/manager-cabinet/get-manager-vacancies';
 export type { GetManagerNewcomers$Params as GetManagerNewcomers$Params } from './fn/manager-cabinet/get-manager-newcomers';

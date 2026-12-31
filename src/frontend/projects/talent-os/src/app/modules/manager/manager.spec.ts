@@ -56,8 +56,10 @@ describe('ManagerLayout', () => {
     expect(text(q(el, '[data-test="freshness"]'))).toContain('Оргструктура з імпорту від 09.12.2026');
     expect(q(el, '[data-test="department-select"]')).toBeNull();
     expect(q(el, '[data-test="tab-team"]')).not.toBeNull();
-    expect(q(el, '[data-test="tab-newcomers"]')).not.toBeNull();
-    expect(q(el, '[data-test="tab-vacancies"]')).toBeNull();
+    // У групі лишилася одна сторінка: вкладка має її назву й веде одразу на неї.
+    expect(text(q(el, '[data-test="tab-hiring"]'))).toBe('Новачки');
+    expect(q(el, '[data-test="tab-hiring"]')?.getAttribute('href')).toBe('/manager/newcomers');
+    expect(q(el, '[data-test="tab-inbox"]')).toBeNull();
   });
 
   it('кілька коренів: перемикач підрозділу змінює обраний підрозділ', async () => {
@@ -209,6 +211,12 @@ describe('ManagerInboxPage', () => {
     expect(all(el, '[data-test="inbox-open"]').map((a) => a.getAttribute('href'))).toEqual(['/offboarding/e1', '/my-exit', '/offboarding/e1', '/offboarding/e2']);
   });
 
+  it('ім\'я людини, якщо сервер його дав, — першим, предмет — під ним', async () => {
+    const { el } = await mount(ManagerInboxPage, { getManagerInbox: vi.fn(() => of(inboxFx([inboxItem({ personName: 'Тест Новачок' }), inboxItem({ key: 'k2' })]))) });
+    expect(all(el, '[data-test="inbox-person"]').map(text)).toEqual(['Тест Новачок']);
+    expect(text(el)).toContain('Агроном 3Р');
+  });
+
   it('фільтр за модулем запитує сервер; сторонні посилання не відображаються', async () => {
     const getManagerInbox = vi.fn((p?: { module?: string }) => of(inboxFx(p?.module ? items.filter((i) => i.module === p.module) : [...items, inboxItem({ key: 'x', link: 'https://evil.example/x' })])));
     const { fixture, el } = await mount(ManagerInboxPage, { getManagerInbox });
@@ -250,6 +258,16 @@ describe('ManagerTeam', () => {
     expect(all(el, '[data-test="on-adaptation"]').length).toBe(1);
     expect(all(el, '[data-test="vacant-row"]').length).toBe(1);
     expect(all(el, '[data-test="tree-node"]').length).toBe(2);
+  });
+
+  it('ім\'я веде на картку працівника; довідник не бере підрозділ кабінету', async () => {
+    const getManagerTeam = vi.fn(() => of(teamFx(1)));
+    const { el, fixture } = await mount(ManagerTeam, { getManagerScope: () => of(scopeFx()), getManagerTeam });
+    expect(q(el, '[data-test="person-name"]')?.getAttribute('href')).toBe('/people/p0');
+    expect(getManagerTeam).toHaveBeenLastCalledWith({ departmentId: 'root-1', q: undefined, cursor: undefined });
+    fixture.componentRef.setInput('directory', true);
+    await fixture.whenStable();
+    expect(getManagerTeam).toHaveBeenLastCalledWith({ departmentId: undefined, q: undefined, cursor: undefined });
   });
 
   it('«Показати ще» додає наступну сторінку за курсором, вакантні не дублюються', async () => {

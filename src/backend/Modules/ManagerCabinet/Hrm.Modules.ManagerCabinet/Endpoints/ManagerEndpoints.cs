@@ -30,6 +30,10 @@ internal static class ManagerEndpoints
                 d.Query(new GetTeamQuery(departmentId, q, cursor), ct))
             .WithName("getManagerTeam").RequireFeature(feature).RequirePermission(ManagerCabinetPermissions.TeamRead);
 
+        // Картка працівника: та сама область, що й у «Команді»; особа поза нею — 404. Перегляд пишеться в журнал доступу.
+        g.MapGet("/team/{personId:guid}", (Guid personId, IDispatcher d, CancellationToken ct) => d.Query(new GetPersonQuery(personId), ct))
+            .WithName("getManagerPerson").RequireFeature(feature).RequirePermission(ManagerCabinetPermissions.TeamRead);
+
         // Кабінет + дозвіл джерела: дві перевірки, область — перетин (кабінет доступу не розширює).
         g.MapGet("/vacancies", (Guid? departmentId, bool? mine, IDispatcher d, CancellationToken ct) =>
                 d.Query(new GetVacanciesQuery(departmentId, mine == true), ct))

@@ -74,9 +74,17 @@ internal sealed class OrgOverview(OrgDbContext db) : IOrgOverview
         Guid PersonId, string LastName, string FirstName, string MiddleName, Guid DepartmentId, string DepartmentName, string Path,
         string PositionName, DateOnly StartDate);
 
-    public async Task<EmployeePage> ListEmployees(
-        IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, string? query, string? cursor, int take, CancellationToken ct = default)
+    public Task<EmployeePage> ListEmployees(
+        IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, string? query, string? cursor, int take, CancellationToken ct = default) =>
+        Employees(departmentIds, asOf, query, cursor, take, null, ct);
+
+    public async Task<EmployeeRow?> GetEmployee(Guid personId, IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, CancellationToken ct = default) =>
+        (await Employees(departmentIds, asOf, null, null, 1, personId, ct)).Items.SingleOrDefault();
+
+    private async Task<EmployeePage> Employees(
+        IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, string? query, string? cursor, int take, Guid? personId, CancellationToken ct)
     {
+        var (anyone, person) = (personId is null, personId ?? Guid.Empty);
         take = Math.Clamp(take, 1, 200);
         var ids = departmentIds.ToArray();
         var pattern = string.IsNullOrWhiteSpace(query)
@@ -99,6 +107,7 @@ internal sealed class OrgOverview(OrgDbContext db) : IOrgOverview
                 join org.person pr on pr.id = e.person_id
                 where e.start_date <= {asOf} and (e.end_date is null or e.end_date >= {asOf})
                   and s.department_id = any({ids})
+                  and ({anyone} or e.person_id = {person}::uuid)
                   and ({pattern}::text is null
                        or (pr.last_name || ' ' || pr.first_name || ' ' || coalesce(pr.middle_name, '')) ilike {pattern}::text)
                 order by e.person_id, e.start_date desc, d.path, e.id

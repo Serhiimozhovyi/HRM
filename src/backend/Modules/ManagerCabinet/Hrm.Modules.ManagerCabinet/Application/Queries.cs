@@ -299,7 +299,7 @@ internal sealed class GetInboxHandler(IEnumerable<IPendingActionSource> sources,
         return new InboxDto(pages.Sum(p => p.Page.Total), pages.Sum(p => p.Page.OverdueTotal), pages.Any(p => p.Page.Truncated),
             pages.GroupBy(p => p.Module).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new InboxModuleDto(g.Key, g.Sum(p => p.Page.Total)))
                 .Where(m => m.Count > 0).ToList(),
-            items.Select(a => new InboxItemDto(a.Key, a.Module, a.Kind, a.Title, a.Subject, a.DepartmentName, a.DueOn, a.Overdue, a.Link)).ToList());
+            items.Select(a => new InboxItemDto(a.Key, a.Module, a.Kind, a.Title, a.Subject, a.DepartmentName, a.DueOn, a.Overdue, a.Link, a.PersonName)).ToList());
     }
 }
 

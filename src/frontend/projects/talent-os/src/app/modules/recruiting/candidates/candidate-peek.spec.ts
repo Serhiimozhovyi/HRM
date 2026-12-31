@@ -79,7 +79,7 @@ describe('CandidateList — швидка картка', () => {
     TestBed.configureTestingModule({ providers: [
       provideRouter([{ path: '**', component: CandidateList }]), provideTestI18n(), provideFakeAuth([]),
       { provide: RecruitingService, useValue: {
-        searchCandidates: () => of({ items: [row], nextCursor: null }), listCandidateViews: () => of([]),
+        searchCandidates: () => of({ items: [row], nextCursor: null }), listCandidateViews: () => of([]), listStages: () => of([]),
         getCandidate: () => of(cand([app('a1', 'Агроном', 'Скринінг')])), getApplication: () => of(), getShortlist: () => of(),
       } },
     ] });
