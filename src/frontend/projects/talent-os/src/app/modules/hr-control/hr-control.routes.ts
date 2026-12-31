@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { anyPermissionGuard, permissionGuard } from '../../core/auth/guards';
+import { anyPermissionGuard } from '../../core/auth/guards';
 import { PERMISSIONS } from '../../core/permissions';
 import { CONTROL_PERMISSIONS } from './control-common';
 
@@ -14,7 +14,7 @@ export const HR_CONTROL_ROUTES: Routes = [
     loadComponent: () => import('./task-card').then((m) => m.ControlTaskCard),
   },
   {
-    path: 'notices/:id', canActivate: [permissionGuard(PERMISSIONS.deadlineNotice)],
+    path: 'notices/:id', canActivate: [anyPermissionGuard(PERMISSIONS.deadlineNotice, PERMISSIONS.dataCheckPay)],
     loadComponent: () => import('./notice-card').then((m) => m.NoticeCard),
   },
 ];

@@ -84,14 +84,14 @@ const OPEN_LABELS = new Set([
   'onboarding.probation-decision', 'onboarding.overdue', 'offboarding.manager-confirm', 'offboarding.task', 'offboarding.manager-form', 'offboarding.hr-attention',
   'processes.approval', 'processes.attention', 'hr-requests.fulfil', 'hr-requests.reply', 'hr-requests.clarification', 'hr-requests.unrouted',
   'hr-events.step', 'hr-events.mismatch', 'hr-events.adapter-failed', 'hr-deadlines.task', 'hr-data.issue', 'hr-military.task',
-  'development.request', 'development.event-notify', 'development.event-fact', 'veterans.post-review',
+  'development.request', 'development.event-notify', 'development.event-fact', 'veterans.post-review', 'portal.questionnaire-verify',
 ]);
 
 const KIND_LABELS = new Set([
   'recruiting.manager-decision', 'recruiting.requisition-approval', 'recruiting.requisition-rework', 'recruiting.offer-approval', 'recruiting.offer-salary', 'onboarding.task-approval', 'onboarding.task',
   'onboarding.checkpoint-form', 'onboarding.probation-decision',
   'offboarding.manager-confirm', 'offboarding.task', 'offboarding.manager-form', 'offboarding.hr-attention',
-  'processes.approval', 'processes.attention', 'hr-requests.fulfil', 'hr-requests.reply', 'hr-requests.clarification', 'hr-requests.unrouted',
+  'processes.approval', 'processes.attention', 'hr-requests.fulfil', 'hr-requests.reply', 'hr-requests.clarification', 'hr-requests.unrouted', 'portal.questionnaire-verify',
 ]);
 
 /** Вакансії області з воронкою за етапами. */

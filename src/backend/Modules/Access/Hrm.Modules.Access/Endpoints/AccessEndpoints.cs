@@ -1,4 +1,5 @@
 using Hrm.Modules.Access.Application;
+using Hrm.Modules.Access.Contracts;
 using Hrm.Platform.Domain;
 using Hrm.Platform.Messaging;
 using Hrm.Platform.Security;
@@ -9,6 +10,10 @@ public sealed record AddRolePermissionRequest(string Permission);
 public sealed record AssignRoleRequest(Guid UserId, string RoleCode, ScopeKind Scope, Guid? RootDepartmentId);
 
 public sealed record SearchUsersRequest([property: Sensitive] string? Query, string? RoleCode, string? Filter, int? Offset);
+
+public sealed record UserNamesRequest(IReadOnlyList<Guid>? Ids);
+
+public sealed record UserNameDto(Guid Id, string Name);
 
 internal static class AccessEndpoints
 {
@@ -56,6 +61,12 @@ internal static class AccessEndpoints
             .WithDescription("Користувачі з ролями за ПІБ чи email (у тілі), роллю або без ролей. Адміністратор з обмеженою областю бачить тих, хто працює чи має роль у його підрозділах.")
             .RequireFeature(AccessFeatureKeys.UserAdmin)
             .RequirePermission(AccessPermissions.AssignmentWrite);
+
+        g.MapPost("/users/names", async (UserNamesRequest body, IAccessDirectory directory, CancellationToken ct) =>
+                (await directory.GetUsers((body.Ids ?? []).Distinct().Take(200).ToList(), ct)).Select(u => new UserNameDto(u.UserId, u.Name)).ToList())
+            .WithName("getAccessUserNames")
+            .WithDescription("Імена користувачів за id для журналу змін (до 200 за раз). Лише ім'я: без email і ролей.")
+            .RequirePermission("audit.read.all");
 
         g.MapGet("/assignable-roles", (IDispatcher d, CancellationToken ct) => d.Query(new ListAssignableRolesQuery(), ct))
             .WithName("listAssignableRoles")

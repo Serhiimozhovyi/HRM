@@ -70,7 +70,7 @@ internal static class ControlEndpoints
             .WithName("runHrDataCheck").RequirePermission(HrControlPermissionCodes.DataCheckRun).RequireFeature(HrControlFeatureKeys.DataCheck);
 
         g.MapGet("/notices/{deadlineId:guid}", (Guid deadlineId, ControlViews v, CancellationToken ct) => v.Notice(deadlineId, ct))
-            .WithName("getHrControlNotice").RequirePermission(HrControlPermissionCodes.DeadlineNotice)
+            .WithName("getHrControlNotice").RequireAnyPermission(HrControlPermissionCodes.DeadlineNotice, HrControlPermissionCodes.DataCheckPay)
             .RequireAnyFeature(HrControlFeatureKeys.Deadlines, HrControlFeatureKeys.Military);
     }
 

@@ -16,6 +16,9 @@ export class HrEventsFeatures {
   private readonly auth = inject(AuthService);
   private readonly state = signal<boolean | null>(null);
   readonly moduleOn = computed(() => this.state() !== false);
+  /** «Зміна доступів» (тогл `hr-events.access-changes`); невідомо = показуємо. */
+  private readonly access = signal<boolean | null>(null);
+  readonly accessOn = computed(() => this.access() !== false);
   private pending: Promise<void> | null = null;
 
   load(): Promise<void> {
@@ -27,6 +30,20 @@ export class HrEventsFeatures {
   markOff(): void { this.state.set(false); }
 
   private async probe(): Promise<void> {
+    await Promise.all([this.probeModule(), this.probeAccess()]);
+  }
+
+  private async probeAccess(): Promise<void> {
+    if (!this.auth.hasPermission(PERMISSIONS.accessAssignmentWrite)) return;
+    try {
+      await firstValueFrom(this.api.listAccessChanges({ status: 'open' }, quiet()));
+      this.access.set(true);
+    } catch (e) {
+      if (e instanceof HttpErrorResponse && e.status === 404) this.access.set(false);
+    }
+  }
+
+  private async probeModule(): Promise<void> {
     if (!this.auth.hasPermission(PERMISSIONS.hrEventRead)) return;
     try {
       await firstValueFrom(this.api.getHrEventsSummary({}, quiet()));

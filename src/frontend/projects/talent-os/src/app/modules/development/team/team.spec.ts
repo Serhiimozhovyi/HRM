@@ -15,7 +15,8 @@ const person = { personId: 'p1', fullName: 'Тест Особа p1', positionNam
   assignment('a1'), assignment('a2', { kind: 'mandatory', assignmentSource: 'manual' }), assignment('a3', { status: 'cancelled', displayStatus: 'cancelled' })] };
 
 const teamApi = (over: Record<string, unknown> = {}) => ({
-  getLearningTeamSummary: vi.fn(() => of(summary)), listLearningTeam: vi.fn(() => of({ items: [row('p1'), row('p2')], nextCursor: null })),
+  getLearningTeamSummary: vi.fn(() => of(summary)),
+  getLearningTeamEffectiveness: vi.fn(() => of({ people: 2, completions: 3, hours: 12.5, hoursPerPerson: 6.3, averageRating: null, topCourses: [{ courseId: 'c1', courseTitle: 'Вигаданий курс', completions: 3 }] })), listLearningTeam: vi.fn(() => of({ items: [row('p1'), row('p2')], nextCursor: null })),
   listLearningCourses: vi.fn(() => of({ items: [course], nextCursor: null })), recommendLearning: vi.fn(() => of({ created: 2, skipped: 0, assignmentIds: [] })), ...over,
 });
 
@@ -39,6 +40,12 @@ describe('Навчання команди', () => {
     const t = await render(TeamPage, teamApi(), READ);
     expect(t.q('team-pick')).toBeNull();
     expect(t.q('to-reserve')).toBeNull();
+  });
+
+  it('ефективність навчання: години, популярні курси, замало оцінок — пояснення', async () => {
+    const { el } = await render(TeamPage, teamApi(), READ);
+    const text = el.querySelector('[data-test="team-effect"]')!.textContent!;
+    for (const t of ['12.5', '6.3', 'Вигаданий курс (3)', 'Оцінок ще замало']) expect(text).toContain(t);
   });
 
   it('прізвище йде на сервер, але не в адресу', async () => {

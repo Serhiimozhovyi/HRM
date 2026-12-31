@@ -196,4 +196,39 @@ public class DevelopmentReportTests(HrmFixture fixture) : DevelopmentHarness(fix
     private static (int, int, int, int, decimal, int, int, int) Stat(JsonNode s) =>
         (s["plannedPeople"]!.GetValue<int>(), s["plannedParticipations"]!.GetValue<int>(), s["attendedPeople"]!.GetValue<int>(), s["attendedParticipations"]!.GetValue<int>(), s["hours"]!.GetValue<decimal>(),
             s["briefedPeople"]!.GetValue<int>(), s["briefedParticipations"]!.GetValue<int>(), s["outsideCount"]!.GetValue<int>());
+
+    [Fact]
+    public async Task Completion_report_and_team_effectiveness_count_only_the_scope()
+    {
+        await using var w = await NewWorld();
+        var title = "Вигадана безпека " + Guid.NewGuid().ToString("N")[..6];
+        var course = await NewCourse(w.Admin, title);
+        var (mine, foreign) = (await NewEmployee(w), await NewEmployee(w, w.Other));
+        await Completed(w.Admin, course, mine, Today().AddDays(-3));
+        await Completed(w.Admin, course, foreign, Today().AddDays(-2));
+        await Completed(w.Admin, course, mine, Today().AddDays(-400));
+
+        var url = $"{Api}/completions/report?from={Today().AddDays(-30):yyyy-MM-dd}&to={Today():yyyy-MM-dd}&departmentId={w.Dept.Id}";
+        var report = await w.Admin.GetJson(url);
+        (report["people"]!.GetValue<int>(), report["completions"]!.GetValue<int>(), report["hours"]!.GetValue<decimal>()).ShouldBe((1, 1, 2m));
+        report["rows"]![0]!["direction"]!.GetValue<string>().ShouldBe("safety");
+        report.ToJsonString().ShouldNotContain(mine.Person.LastName);
+        (await w.Manager.Get(url)).StatusCode.ShouldBe(System.Net.HttpStatusCode.Forbidden);
+        (await w.Admin.Get($"{Api}/completions/report?from=2020-01-01&to=2026-01-01")).StatusCode.ShouldBe(System.Net.HttpStatusCode.UnprocessableEntity);
+
+        var file = await w.Admin.Get(url.Replace("report?", "export.xlsx?"));
+        file.EnsureSuccessStatusCode();
+        using var book = new ClosedXML.Excel.XLWorkbook(new MemoryStream(await file.Content.ReadAsByteArrayAsync()));
+        var row = book.Worksheet(1).Row(2);
+        (row.Cell(4).GetString(), row.Cell(5).GetString(), row.Cell(7).GetDouble()).ShouldBe((title, "Охорона праці й безпека", 2d));
+        row.Cell(1).GetString().ShouldContain(mine.Person.LastName);
+        book.Worksheet(1).LastRowUsed()!.RowNumber().ShouldBe(2);
+
+        // Керівник бачить лише свою команду; оцінок немає — середнього немає.
+        var team = await w.Manager.GetJson($"{Api}/team/effectiveness?departmentId={w.Dept.Id}");
+        team["hours"]!.GetValue<decimal>().ShouldBe(2m);
+        team["averageRating"].ShouldBeNull();
+        team["topCourses"]!.AsArray().Select(c => c!["courseTitle"]!.GetValue<string>()).ShouldBe([title]);
+        (await w.Manager.Get($"{Api}/team/effectiveness?departmentId={w.Other.Id}")).StatusCode.ShouldBe(System.Net.HttpStatusCode.NotFound);
+    }
 }

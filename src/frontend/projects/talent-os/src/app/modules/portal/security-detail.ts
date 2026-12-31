@@ -25,7 +25,8 @@ export const CONCLUSIONS = ['recommended', 'conditional', 'not_recommended'] as 
   ],
   template: `
     @if (content(); as c) {
-      <ui-page-header [title]="c.vacancyTitle" [crumbs]="'questionnaire.security.listTitle' | transloco" [subtitle]="c.departmentName">
+      <ui-page-header [title]="c.candidateName ?? c.vacancyTitle" [crumbs]="'questionnaire.security.listTitle' | transloco"
+                      [subtitle]="c.candidateName ? c.vacancyTitle + ', ' + c.departmentName : c.departmentName">
         <ui-status-badge [tone]="tone()">{{ 'questionnaire.status.' + c.status | transloco }}</ui-status-badge>
         <a uiButton routerLink="/security/questionnaires">{{ 'app.back' | transloco }}</a>
       </ui-page-header>

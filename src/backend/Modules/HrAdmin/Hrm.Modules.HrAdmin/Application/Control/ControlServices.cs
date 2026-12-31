@@ -216,7 +216,7 @@ internal sealed class HrControlNoticeDirectory(HrAdminDbContext db, IEmploymentF
         var name = d.DepartmentId is { } dep ? (await facts.GetDepartmentNames([dep], ct)).GetValueOrDefault(dep, "") : "";
         var links = new Dictionary<string, string>();
         foreach (var audience in recipients.Keys)
-            links[audience] = audience == DeadlineAudiences.Manager
+            links[audience] = audience is DeadlineAudiences.Manager or DeadlineAudiences.Cnb
                 ? $"/hr-control/notices/{d.Id}"
                 : d.IsMilitary ? $"/military/tasks/{taskId}" : $"/hr-control/tasks/{taskId}";
         return new HrControlStepNotice(d.Id, d.Area, d.Kind, DeadlineKinds.Name(d.Kind), name, d.DueOn, DeadlinePlanner.DaysLeft(Kyiv.Today(time), d.DueOn), recipients, links);

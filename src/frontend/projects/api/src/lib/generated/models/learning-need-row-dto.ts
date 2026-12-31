@@ -6,6 +6,7 @@ export interface LearningNeedRowDto {
   courseId: string;
   courseTitle: string;
   coveredCount: (number | string | null);
+  enrolledCount?: (number | string);
   enterpriseId: string;
   enterpriseName: string;
   peopleCount: (number | string);

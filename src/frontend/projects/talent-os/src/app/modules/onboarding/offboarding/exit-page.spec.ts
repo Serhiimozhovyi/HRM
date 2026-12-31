@@ -121,6 +121,20 @@ describe('ExitPage', () => {
     expect(el.querySelector('[data-test="case-close"]')).toBeNull();
   });
 
+  it('керівник, який не встиг до наказу, може вказати «повторний найм» і після нього; кадровика попереджаємо перед закриттям', async () => {
+    const late = { status: 'separated', orderAckAt: '2026-12-11T08:00:00Z' };
+    const manager = await setup(() => of(exitCard({ ...late, canApprove: true })), MANAGER);
+    expect(manager.el.querySelector('[data-test="confirm-open"]')).not.toBeNull();
+    TestBed.resetTestingModule();
+    const done = await setup(() => of(exitCard({ ...late, canApprove: true, managerConfirmedAt: '2026-12-10T08:00:00Z', rehire: 'yes' })), MANAGER);
+    expect(done.el.querySelector('[data-test="confirm-open"]')).toBeNull();
+    TestBed.resetTestingModule();
+    const hr = await setup(() => of(exitCard({ ...late, canManage: true })), HR);
+    click(hr.el, '[data-test="case-close"]');
+    await hr.fixture.whenStable();
+    expect(document.body.textContent).toContain('Керівник ще не вказав');
+  });
+
   it('обхідний лист за фазами: виконавець, «Виконано» лише там, де закриває кадровик, «Не потрібно» викликає спільний ендпоінт', async () => {
     const tasks = [
       exitTask({ id: 'a', title: 'Видати копію наказу', category: 'hr_document', assigneeRole: 'hr_admin' }),

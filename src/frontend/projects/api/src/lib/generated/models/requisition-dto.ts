@@ -25,5 +25,6 @@ export interface RequisitionDto {
   staffingUnitId: string;
   status: string;
   submittedAt: (string | null);
+  vacancyId?: (string | null);
   version: (number | string);
 }

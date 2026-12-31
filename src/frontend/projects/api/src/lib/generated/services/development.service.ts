@@ -113,6 +113,8 @@ import { enrolLearningProgram } from '../fn/development/enrol-learning-program';
 import { EnrolLearningProgram$Params } from '../fn/development/enrol-learning-program';
 import { exportLearningAssignments } from '../fn/development/export-learning-assignments';
 import { ExportLearningAssignments$Params } from '../fn/development/export-learning-assignments';
+import { exportLearningCompletions } from '../fn/development/export-learning-completions';
+import { ExportLearningCompletions$Params } from '../fn/development/export-learning-completions';
 import { exportLmsPendingEnrolments } from '../fn/development/export-lms-pending-enrolments';
 import { ExportLmsPendingEnrolments$Params } from '../fn/development/export-lms-pending-enrolments';
 import { getAssessmentSession } from '../fn/development/get-assessment-session';
@@ -125,6 +127,8 @@ import { getCompetencyModel } from '../fn/development/get-competency-model';
 import { GetCompetencyModel$Params } from '../fn/development/get-competency-model';
 import { getDevelopmentPlan } from '../fn/development/get-development-plan';
 import { GetDevelopmentPlan$Params } from '../fn/development/get-development-plan';
+import { getLearningCompletionReport } from '../fn/development/get-learning-completion-report';
+import { GetLearningCompletionReport$Params } from '../fn/development/get-learning-completion-report';
 import { getLearningPerson } from '../fn/development/get-learning-person';
 import { GetLearningPerson$Params } from '../fn/development/get-learning-person';
 import { getLearningProgram } from '../fn/development/get-learning-program';
@@ -133,6 +137,8 @@ import { getLearningRequest } from '../fn/development/get-learning-request';
 import { GetLearningRequest$Params } from '../fn/development/get-learning-request';
 import { getLearningRule } from '../fn/development/get-learning-rule';
 import { GetLearningRule$Params } from '../fn/development/get-learning-rule';
+import { getLearningTeamEffectiveness } from '../fn/development/get-learning-team-effectiveness';
+import { GetLearningTeamEffectiveness$Params } from '../fn/development/get-learning-team-effectiveness';
 import { getLearningTeamSummary } from '../fn/development/get-learning-team-summary';
 import { GetLearningTeamSummary$Params } from '../fn/development/get-learning-team-summary';
 import { getLmsStatus } from '../fn/development/get-lms-status';
@@ -188,6 +194,7 @@ import { LearningBriefingPeopleDto } from '../models/learning-briefing-people-dt
 import { LearningBulkPreviewDto } from '../models/learning-bulk-preview-dto';
 import { LearningBulkResultDto } from '../models/learning-bulk-result-dto';
 import { LearningCompletionDto } from '../models/learning-completion-dto';
+import { LearningCompletionReportDto } from '../models/learning-completion-report-dto';
 import { LearningCourseDto } from '../models/learning-course-dto';
 import { LearningCoursePageDto } from '../models/learning-course-page-dto';
 import { LearningDashboardDto } from '../models/learning-dashboard-dto';
@@ -228,6 +235,7 @@ import { LearningRequestPageDto } from '../models/learning-request-page-dto';
 import { LearningRuleApplicationPageDto } from '../models/learning-rule-application-page-dto';
 import { LearningRuleDto } from '../models/learning-rule-dto';
 import { LearningRulePageDto } from '../models/learning-rule-page-dto';
+import { LearningTeamEffectivenessDto } from '../models/learning-team-effectiveness-dto';
 import { LearningTeamMandatoryDto } from '../models/learning-team-mandatory-dto';
 import { LearningTeamPageDto } from '../models/learning-team-page-dto';
 import { LearningTeamSummaryDto } from '../models/learning-team-summary-dto';
@@ -483,6 +491,37 @@ export class DevelopmentService extends BaseService {
     const resp = this.getLearningTeamSummary$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<LearningTeamSummaryDto>): LearningTeamSummaryDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getLearningTeamEffectiveness()` */
+  static readonly GetLearningTeamEffectivenessPath = '/api/v1/development/team/effectiveness';
+
+  /**
+   * Години, проходження, популярні курси й середня оцінка заходів команди за 365 днів. averageRating = null — оцінок замало. Код: department_not_found (404).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getLearningTeamEffectiveness()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getLearningTeamEffectiveness$Response(params?: GetLearningTeamEffectiveness$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningTeamEffectivenessDto>> {
+    const obs = getLearningTeamEffectiveness(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Години, проходження, популярні курси й середня оцінка заходів команди за 365 днів. averageRating = null — оцінок замало. Код: department_not_found (404).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getLearningTeamEffectiveness$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getLearningTeamEffectiveness(params?: GetLearningTeamEffectiveness$Params, context?: HttpContext): Observable<LearningTeamEffectivenessDto> {
+    const resp = this.getLearningTeamEffectiveness$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningTeamEffectivenessDto>): LearningTeamEffectivenessDto => r.body)
     );
   }
 
@@ -780,6 +819,68 @@ export class DevelopmentService extends BaseService {
     const resp = this.createLearningAssignment$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<LearningAssignmentDto>): LearningAssignmentDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getLearningCompletionReport()` */
+  static readonly GetLearningCompletionReportPath = '/api/v1/development/completions/report';
+
+  /**
+   * Пройдене навчання за період (за замовчуванням — з початку року) за підприємством і напрямом. Коди: department_not_found (404); too_many_rows (409); range_invalid (422).
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getLearningCompletionReport()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getLearningCompletionReport$Response(params?: GetLearningCompletionReport$Params, context?: HttpContext): Observable<StrictHttpResponse<LearningCompletionReportDto>> {
+    const obs = getLearningCompletionReport(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Пройдене навчання за період (за замовчуванням — з початку року) за підприємством і напрямом. Коди: department_not_found (404); too_many_rows (409); range_invalid (422).
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getLearningCompletionReport$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getLearningCompletionReport(params?: GetLearningCompletionReport$Params, context?: HttpContext): Observable<LearningCompletionReportDto> {
+    const resp = this.getLearningCompletionReport$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<LearningCompletionReportDto>): LearningCompletionReportDto => r.body)
+    );
+  }
+
+  /** Path part for operation `exportLearningCompletions()` */
+  static readonly ExportLearningCompletionsPath = '/api/v1/development/completions/export.xlsx';
+
+  /**
+   * Те саме поіменно, xlsx: працівник, підприємство, підрозділ, курс, напрям, дата, години. Вивантаження — у журналі доступу. Коди — як у звіті.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `exportLearningCompletions()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  exportLearningCompletions$Response(params?: ExportLearningCompletions$Params, context?: HttpContext): Observable<StrictHttpResponse<string>> {
+    const obs = exportLearningCompletions(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Те саме поіменно, xlsx: працівник, підприємство, підрозділ, курс, напрям, дата, години. Вивантаження — у журналі доступу. Коди — як у звіті.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `exportLearningCompletions$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  exportLearningCompletions(params?: ExportLearningCompletions$Params, context?: HttpContext): Observable<string> {
+    const resp = this.exportLearningCompletions$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<string>): string => r.body)
     );
   }
 

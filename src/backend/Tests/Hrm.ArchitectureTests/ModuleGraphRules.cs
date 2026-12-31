@@ -208,12 +208,12 @@ public class ModuleGraphRules
     [Fact]
     public void Psychology_does_not_implement_the_pending_action_port()
     {
-        // Вхідні дії — не для психолога: порт реалізують Recruiting, Onboarding, HR Admin і Processes (ручне погодження).
+        // Вхідні дії — не для психолога: порт реалізують модулі, де є черга дій (список нижче).
         var psychology = Modules.All.Single(m => m.Name == "Psychology").Implementation;
         psychology.GetTypes().Where(t => typeof(Hrm.Platform.Work.IPendingActionSource).IsAssignableFrom(t)).ShouldBeEmpty();
         var implementors = Modules.All.Select(m => (m.Name, Types: m.Implementation.GetTypes().Where(t => !t.IsAbstract && typeof(Hrm.Platform.Work.IPendingActionSource).IsAssignableFrom(t))))
             .Where(x => x.Types.Any()).Select(x => x.Name).Order().ToList();
-        implementors.ShouldBe(["Development", "HrAdmin", "Onboarding", "Processes", "Recruiting", "Reports", "Veterans"]);
+        implementors.ShouldBe(["CandidatePortal", "Development", "HrAdmin", "Onboarding", "Processes", "Recruiting", "Reports", "Veterans"]);
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public class ModuleGraphRules
         var names = Modules.All.Single(m => m.Name == "HrAdmin").Contracts.GetExportedTypes()
             .SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())
             .Select(a => a.Name).Order().ToList();
-        names.ShouldBe(["hr-control.personal-data-reminder", "hr-control.purged", "hr-control.task-opened", "hr-deadlines.step-reached", "hr-events.closed", "hr-events.mismatch", "hr-events.opened", "hr-events.order-registered", "hr-events.order-signed", "hr-events.purged", "hr-events.step-overdue", "hr-military.event", "hr-requests.cancelled", "hr-requests.claimed", "hr-requests.comment-added", "hr-requests.decided", "hr-requests.dismissal-approved",
+        names.ShouldBe(["hr-control.personal-data-reminder", "hr-control.purged", "hr-control.task-opened", "hr-deadlines.step-reached", "hr-events.access-change-opened", "hr-events.closed", "hr-events.mismatch", "hr-events.opened", "hr-events.order-registered", "hr-events.order-signed", "hr-events.purged", "hr-events.step-overdue", "hr-military.event", "hr-requests.cancelled", "hr-requests.claimed", "hr-requests.comment-added", "hr-requests.decided", "hr-requests.dismissal-approved",
             "hr-requests.done", "hr-requests.overdue", "hr-requests.purged", "hr-requests.submitted", "hr-requests.training-approved"]);
         Modules.All.Single(m => m.Name == "Processes").Contracts.GetExportedTypes()
             .SelectMany(t => t.GetCustomAttributes(typeof(Hrm.Platform.Messaging.IntegrationEventAttribute), false).Cast<Hrm.Platform.Messaging.IntegrationEventAttribute>())

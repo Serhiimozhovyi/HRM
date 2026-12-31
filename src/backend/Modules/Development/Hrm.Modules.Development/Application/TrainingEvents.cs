@@ -337,7 +337,8 @@ internal sealed class TrainingEvents(
         var existing = (await db.TrainingParticipants.Where(p => p.EventId == e.Id).Select(p => p.PersonId).ToListAsync(ct)).ToHashSet();
         var fresh = eligible.Where(p => !existing.Contains(p.PersonId)).ToList();
         var free = Math.Max(0, capacity - existing.Count);
-        if (fresh.Count > free)
+        // BRD, БВ-11: перевищення місткості — попередження. Адміністратор навчання підтверджує його явно; керівник — лише в межах вільних місць (Q-293).
+        if (fresh.Count > free && !(manage && b.AllowOver == true))
             throw new AppException("capacity_exceeded", $"Вільних місць {free}, а нових учасників {fresh.Count}. Зменште вибір або збільште кількість місць.", 409,
                 new Dictionary<string, object?> { ["free"] = free, ["requested"] = fresh.Count });
         if (fresh.Count > 0) await MonthlyReports.Changed(db, [Kyiv.DateOf(locked.StartsAt)], time, ct);
@@ -347,7 +348,7 @@ internal sealed class TrainingEvents(
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         logger.LogInformation("Захід {EventId}: записано {Added}, уже були {Existing}", e.Id, fresh.Count, eligible.Count - fresh.Count);
-        return new LearningEventAddResultDto(fresh.Count, eligible.Count - fresh.Count, inactive, free - fresh.Count);
+        return new LearningEventAddResultDto(fresh.Count, eligible.Count - fresh.Count, inactive, Math.Max(0, free - fresh.Count));
     }
 
     public async Task RemoveParticipant(Guid id, Guid personId, CancellationToken ct)
@@ -533,9 +534,11 @@ public sealed record LearningEventListDto(IReadOnlyList<LearningEventDto> Items,
 
 public sealed record LearningEventNeedSource(Guid CalcId, Guid? EnterpriseId);
 
-/// <summary>Джерела запису: <c>DepartmentIds</c> — з піддеревом (<c>PositionIds</c> — фільтр), <c>PersonIds</c> — окремі особи, <c>FromNeed</c> — потреба року за курсом заходу.</summary>
+/// <summary>Джерела запису: <c>DepartmentIds</c> — з піддеревом (<c>PositionIds</c> — фільтр), <c>PersonIds</c> — окремі особи, <c>FromNeed</c> — потреба року за курсом заходу,
+/// <c>AllowOver</c> — записати понад кількість місць (лише <c>development.events.manage</c>).</summary>
 public sealed record LearningEventParticipantsBody(
-    IReadOnlyList<Guid>? DepartmentIds, IReadOnlyList<Guid>? PositionIds, IReadOnlyList<Guid>? PersonIds, LearningEventNeedSource? FromNeed);
+    IReadOnlyList<Guid>? DepartmentIds, IReadOnlyList<Guid>? PositionIds, IReadOnlyList<Guid>? PersonIds, LearningEventNeedSource? FromNeed,
+    bool? AllowOver = null);
 
 /// <summary><c>SkippedExisting</c> — уже в заході; <c>SkippedInactive</c> — без чинних трудових відносин або поза областю; <c>FreeSeats</c> — після запису.</summary>
 public sealed record LearningEventAddResultDto(int Added, int SkippedExisting, int SkippedInactive, int FreeSeats);

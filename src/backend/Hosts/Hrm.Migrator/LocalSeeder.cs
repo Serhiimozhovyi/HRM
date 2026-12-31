@@ -127,7 +127,6 @@ internal static class LocalSeeder
         await SeedPlans(sp, ct);
         if (sales is { } assessmentRoot) await SeedAssessments(sp, assessmentRoot, ct);
         if (sales is { } veteransRoot) await SeedVeterans(sp, veteransRoot, ct);
-        await SeedVeteranSources(sp.GetRequiredService<VeteransDbContext>(), ct);
         await SeedControl(sp, ct);
         if (sales is { } eventsRoot) await SeedHrEvents(sp, eventsRoot, ct);
         if (sales is { } exitRoot) await SeedOffboarding(sp.GetRequiredService<OnboardingDbContext>(), sp.GetRequiredService<AccessDbContext>(), sp.GetRequiredService<OrgDbContext>(), exitRoot, sp.GetRequiredService<TimeProvider>(), ct);
@@ -303,28 +302,6 @@ internal static class LocalSeeder
             if (stage == "done") r.MarkDone(hr, now, "");
             await db.SaveChangesAsync(ct);
         }
-    }
-
-    /// <summary>
-    /// Стартовий перелік офіційних джерел AI-моніторингу (БВ-1): лише публічні сайти й сторінки. Один раз — якщо джерел ще немає (адміністратор міг їх змінити).
-    /// </summary>
-    private static async Task SeedVeteranSources(VeteransDbContext db, CancellationToken ct)
-    {
-        if (await db.Sources.AnyAsync(ct)) return;
-        (string Name, string Url, string Kind, string Domain)[] sources =
-        [
-            ("Мінветеранів", "https://mva.gov.ua", SourceKinds.Site, "mva.gov.ua"),
-            ("Ветеран PRO", "https://veteranpro.gov.ua", SourceKinds.Site, "veteranpro.gov.ua"),
-            ("Український ветеранський фонд", "https://veteranfund.com.ua", SourceKinds.Site, "veteranfund.com.ua"),
-            ("НСЗУ", "https://nszu.gov.ua", SourceKinds.Site, "nszu.gov.ua"),
-            ("МОЗ України", "https://moz.gov.ua", SourceKinds.Site, "moz.gov.ua"),
-            ("Юридична сотня", "https://legal100.org.ua", SourceKinds.Site, "legal100.org.ua"),
-            ("Принцип", "https://pryncyp.org", SourceKinds.Site, "pryncyp.org"),
-            ("Український ветеранський фонд у Facebook", "https://www.facebook.com/veteranfundua", SourceKinds.Facebook, "facebook.com"),
-            ("Мінветеранів у Facebook", "https://www.facebook.com/mva.gov.ua", SourceKinds.Facebook, "facebook.com")
-        ];
-        foreach (var (name, url, kind, domain) in sources) db.Sources.Add(new MonitoringSource(name, url, kind, [domain], true));
-        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>

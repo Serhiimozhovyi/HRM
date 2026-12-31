@@ -147,8 +147,11 @@ export class NavModel {
         it(has(P.orgImport), 'orgImport', 'file-up', '/org/import'),
         it(has(P.processRunManage), 'processes', 'workflow', '/admin/processes'),
         it(has(P.accessAssignmentWrite), 'users', 'users', '/admin/users'),
+        // Доступи після переведення (БВ-2): тогл перевіряє сам екран.
+        it(this.hrEvents.accessOn() && has(P.accessAssignmentWrite), 'accessChanges', 'workflow', '/hr-events/access'),
         it(has(P.togglesRead), 'toggles', 'toggle', '/admin/toggles'),
         it(has(P.togglesRead), 'settingsValues', 'settings', '/admin/settings'),
+        it(has(P.auditReadAll), 'audit', 'file-clock', '/admin/audit'),
         it(has(P.aiAgentClientManage), 'aiAgents', 'bot', '/admin/ai'),
         // Лише коли замість бота працює заглушка (Local, CI).
         it(this.telegram.test(), 'telegramTest', 'bot', '/admin/telegram-test'),

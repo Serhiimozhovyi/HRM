@@ -23,6 +23,9 @@ public sealed record StaffingUnitInfo(
 
     /// <summary>Посада штатної одиниці (довідник Org); додано в зрізі 4 з <c>init</c>, щоб не ламати позиційних викликачів.</summary>
     public Guid? PositionId { get; init; }
+
+    /// <summary>Підприємство підрозділу: анкета кандидата підставляє його сама.</summary>
+    public string? EnterpriseName { get; init; }
 }
 
 public interface IOrgDirectory

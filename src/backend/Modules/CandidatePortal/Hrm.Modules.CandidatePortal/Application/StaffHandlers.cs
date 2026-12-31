@@ -19,7 +19,12 @@ namespace Hrm.Modules.CandidatePortal.Application;
 /// <summary>Статус анкети без змісту: його бачать рекрутер і керівник.</summary>
 public sealed record QuestionnaireStatusDto(
     Guid Id, Guid ApplicationId, Guid CandidateId, string VacancyTitle, string DepartmentName, string Status,
-    DateTimeOffset SentAt, DateTimeOffset? OpenedAt, DateTimeOffset? SubmittedAt, DateTimeOffset? VerifiedAt, DateTimeOffset? TransferredAt);
+    DateTimeOffset SentAt, DateTimeOffset? OpenedAt, DateTimeOffset? SubmittedAt, DateTimeOffset? VerifiedAt, DateTimeOffset? TransferredAt)
+{
+    /// <summary>ПІБ кандидата: лише в списках анкет і черзі служби безпеки (кого перевіряють). Null — кандидата знеособлено.</summary>
+    [Hrm.Platform.Domain.Sensitive]
+    public string? CandidateName { get; init; }
+}
 
 public sealed record QuestionnaireDocumentDto(Guid FileId, string Kind, string Name, long Size, string ScanStatus, DateTimeOffset CreatedAt);
 
@@ -41,7 +46,8 @@ public sealed record QuestionnaireContentDto(
 /// </summary>
 public sealed record SecuritySectionDto(
     Guid Id, Guid ApplicationId, string VacancyTitle, string DepartmentName, string Status, string SectionId, JsonElement Data, IReadOnlyList<CorrectionDto> Corrections,
-    IReadOnlyList<QuestionnaireDocumentDto> Documents, JsonElement SecurityFields, int TemplateVersion);
+    IReadOnlyList<QuestionnaireDocumentDto> Documents, JsonElement SecurityFields, int TemplateVersion,
+    [property: Hrm.Platform.Domain.Sensitive] string? CandidateName = null);
 
 /// <summary>Версії текстів розділу V, зафіксовані під час підпису (null — анкету ще не підписано або підписано до PR 2).</summary>
 public sealed record ConsentMetaDto(
@@ -60,6 +66,12 @@ internal static class StaffMapping
     public static QuestionnaireStatusDto ToStatus(this Questionnaire q) =>
         new(q.Id, q.ApplicationId, q.CandidateId, q.VacancyTitle, q.DepartmentName, q.Status, q.SentAt, q.OpenedAt, q.SubmittedAt,
             q.VerifiedAt, q.TransferredAt);
+
+    public static async Task<IReadOnlyList<QuestionnaireStatusDto>> WithNames(this IReadOnlyList<Questionnaire> rows, ICandidateContactDirectory contacts, CancellationToken ct)
+    {
+        var names = await contacts.Names(rows.Where(q => q.PurgedAt is null).Select(q => q.CandidateId).Distinct().ToList(), ct);
+        return rows.Select(q => q.ToStatus() with { CandidateName = names.GetValueOrDefault(q.CandidateId) }).ToList();
+    }
 
     public static IReadOnlyList<CorrectionDto> Corrections(this Questionnaire q, string? sectionId = null) =>
         (JsonSerializer.Deserialize<List<CorrectionDto>>(q.CorrectionsJson, JsonSerializerOptions.Web) ?? [])
@@ -152,7 +164,7 @@ internal sealed class GetQuestionnaireStatusHandler(QuestionnaireAccess access)
 
 public sealed record ListQuestionnairesQuery(string? Status, int Limit) : IQuery<IReadOnlyList<QuestionnaireStatusDto>>;
 
-internal sealed class ListQuestionnairesHandler(QuestionnaireAccess access)
+internal sealed class ListQuestionnairesHandler(QuestionnaireAccess access, ICandidateContactDirectory contacts)
     : IQueryHandler<ListQuestionnairesQuery, IReadOnlyList<QuestionnaireStatusDto>>
 {
     public async Task<IReadOnlyList<QuestionnaireStatusDto>> Handle(ListQuestionnairesQuery query, CancellationToken ct)
@@ -160,14 +172,14 @@ internal sealed class ListQuestionnairesHandler(QuestionnaireAccess access)
         var all = await access.Visible(PortalPermissions.QuestionnaireRead, ct);
         if (query.Status is { Length: > 0 } status) all = all.Where(q => q.Status == status);
         var rows = await all.AsNoTracking().OrderByDescending(q => q.CreatedAt).ThenByDescending(q => q.Id).Take(Math.Clamp(query.Limit, 1, 100)).ToListAsync(ct);
-        return rows.Select(q => q.ToStatus()).ToList();
+        return await rows.WithNames(contacts, ct);
     }
 }
 
 /// <summary>Служба безпеки бачить лише список анкет зі статусом (без змісту): інакше їй нема як знайти анкету для розділу IV.</summary>
 public sealed record ListSecurityQuestionnairesQuery(string? Status, int Limit) : IQuery<IReadOnlyList<QuestionnaireStatusDto>>;
 
-internal sealed class ListSecurityQuestionnairesHandler(QuestionnaireAccess access)
+internal sealed class ListSecurityQuestionnairesHandler(QuestionnaireAccess access, ICandidateContactDirectory contacts)
     : IQueryHandler<ListSecurityQuestionnairesQuery, IReadOnlyList<QuestionnaireStatusDto>>
 {
     public async Task<IReadOnlyList<QuestionnaireStatusDto>> Handle(ListSecurityQuestionnairesQuery query, CancellationToken ct)
@@ -177,7 +189,7 @@ internal sealed class ListSecurityQuestionnairesHandler(QuestionnaireAccess acce
         all = all.Where(q => q.Status != QuestionnaireStatuses.Sent && q.Status != QuestionnaireStatuses.Opened);
         if (query.Status is { Length: > 0 } status) all = all.Where(q => q.Status == status);
         var rows = await all.AsNoTracking().OrderByDescending(q => q.CreatedAt).ThenByDescending(q => q.Id).Take(Math.Clamp(query.Limit, 1, 100)).ToListAsync(ct);
-        return rows.Select(q => q.ToStatus()).ToList();
+        return await rows.WithNames(contacts, ct);
     }
 }
 
@@ -223,7 +235,7 @@ internal sealed class GetPersonalSheetHandler(QuestionnaireAccess access, IField
 public sealed record GetSecuritySectionQuery(Guid Id) : IQuery<SecuritySectionDto>;
 
 internal sealed class GetSecuritySectionHandler(
-    PortalDbContext db, QuestionnaireAccess access, IFieldProtector protector, IFileStore files, IAccessLog accessLog)
+    PortalDbContext db, QuestionnaireAccess access, IFieldProtector protector, IFileStore files, IAccessLog accessLog, ICandidateContactDirectory contacts)
     : IQueryHandler<GetSecuritySectionQuery, SecuritySectionDto>
 {
     public async Task<SecuritySectionDto> Handle(GetSecuritySectionQuery query, CancellationToken ct)
@@ -248,7 +260,8 @@ internal sealed class GetSecuritySectionHandler(
         }
         await accessLog.Record("Questionnaire", questionnaire.Id, AccessActions.View, ct);
         return new SecuritySectionDto(questionnaire.Id, questionnaire.ApplicationId, questionnaire.VacancyTitle, questionnaire.DepartmentName, questionnaire.Status, section.Id, data.ToElement(),
-            questionnaire.Corrections(section.Id), documents, securityFields.ToElement(), questionnaire.TemplateVersion);
+            questionnaire.Corrections(section.Id), documents, securityFields.ToElement(), questionnaire.TemplateVersion,
+            (await contacts.Get(questionnaire.CandidateId, ct))?.FullName);
     }
 }
 

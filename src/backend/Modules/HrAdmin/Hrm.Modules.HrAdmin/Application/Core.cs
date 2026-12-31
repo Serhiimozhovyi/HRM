@@ -233,7 +233,14 @@ public sealed record HrRequestCardDto(
     Guid? DecidedByUserId, string? DecidedByName, DateTimeOffset? DecidedAt, string? DecisionComment, DateTimeOffset? DoneAt, string? DoneNote,
     DateTimeOffset? CancelledAt, string? CancelReason, Guid? HandlerUserId, string? HandlerName, Guid? CopiedFromId, bool Purged, uint Version,
     HrRequestProcessDto Process, IReadOnlyList<HrRequestFileDto> Files, IReadOnlyList<HrRequestEventDto> History, IReadOnlyList<HrRequestCommentDto> Comments,
-    HrRequestActionsDto Actions, HrRequestHrEventDto? HrEvent, HrRequestPayReviewDto? PayReview);
+    HrRequestActionsDto Actions, HrRequestHrEventDto? HrEvent, HrRequestPayReviewDto? PayReview)
+{
+    /// <summary>
+    /// Попередження для того, хто вирішує (переведення до рішення): <c>staffing_unit_occupied</c> — вільної ставки на цільовій посаді немає,
+    /// <c>position_not_in_department</c> — посади немає в штатному розкладі підрозділу. Рішення не блокують.
+    /// </summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
 
 /// <summary>
 /// Кадрова подія, у яку передано погоджений запит: номер, статус і активний крок з назвою (<c>HrEventCatalog.StepName</c>). Без кроків, строків,

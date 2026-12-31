@@ -48,6 +48,7 @@ internal sealed class ZupPackage
         Person("Електронна пошта", "email", "personal", "email");
         Person("Військовий облік", "militaryRegistration", "personal", "military_registration");
         Person("Іноземні мови", "foreignLanguages", "personal", "foreign_languages");
+        Person("Наукові праці й винаходи", "works", "education", "works");
         Person("Державні нагороди", "awards", "personal", "awards");
         // §17 листка (шаблон v3): пільги (Protected, розшифровані лише тут) і дати ознайомлень — дата підпису анкети.
         string? Flag(string key) => (data["consent"] as JsonObject)?[key] is JsonValue v && v.TryGetValue<bool>(out var b) ? (b ? "Так" : "Ні") : null;

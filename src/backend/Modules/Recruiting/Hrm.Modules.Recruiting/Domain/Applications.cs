@@ -245,11 +245,12 @@ public sealed class ManagerDecision : Entity
 
     private ManagerDecision() { }
 
-    public ManagerDecision(Guid applicationId, string decision, string? comment)
+    public ManagerDecision(Guid applicationId, string decision, string? comment, Guid? by = null)
     {
         ApplicationId = applicationId;
         Decision = decision;
         Comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
+        Raise(new ApplicationDecided(Id, applicationId, decision, by));
     }
 }
 
@@ -274,10 +275,11 @@ public sealed class SecurityCheck : Entity
 
     private SecurityCheck() { }
 
-    public SecurityCheck(Guid applicationId, string conclusion, string? comment)
+    public SecurityCheck(Guid applicationId, string conclusion, string? comment, Guid? by = null)
     {
         ApplicationId = applicationId;
         Conclusion = conclusion;
         Comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
+        Raise(new SecurityCheckRecorded(Id, applicationId, by));
     }
 }

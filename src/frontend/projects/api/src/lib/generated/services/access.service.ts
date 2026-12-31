@@ -17,6 +17,8 @@ import { AnonymousTypeOfGuid } from '../models/anonymous-type-of-guid';
 import { AssignableRoleDto } from '../models/assignable-role-dto';
 import { assignRole } from '../fn/access/assign-role';
 import { AssignRole$Params } from '../fn/access/assign-role';
+import { getAccessUserNames } from '../fn/access/get-access-user-names';
+import { GetAccessUserNames$Params } from '../fn/access/get-access-user-names';
 import { getMe } from '../fn/access/get-me';
 import { GetMe$Params } from '../fn/access/get-me';
 import { listAssignableRoles } from '../fn/access/list-assignable-roles';
@@ -29,6 +31,7 @@ import { RevokeRole$Params } from '../fn/access/revoke-role';
 import { RoleDto } from '../models/role-dto';
 import { searchAccessUsers } from '../fn/access/search-access-users';
 import { SearchAccessUsers$Params } from '../fn/access/search-access-users';
+import { UserNameDto } from '../models/user-name-dto';
 
 @Injectable({ providedIn: 'root' })
 export class AccessService extends BaseService {
@@ -203,6 +206,37 @@ export class AccessService extends BaseService {
     const resp = this.searchAccessUsers$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<AccessUserPage>): AccessUserPage => r.body)
+    );
+  }
+
+  /** Path part for operation `getAccessUserNames()` */
+  static readonly GetAccessUserNamesPath = '/api/v1/access/users/names';
+
+  /**
+   * Імена користувачів за id для журналу змін (до 200 за раз). Лише ім'я: без email і ролей.
+   *
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getAccessUserNames()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  getAccessUserNames$Response(params: GetAccessUserNames$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<UserNameDto>>> {
+    const obs = getAccessUserNames(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * Імена користувачів за id для журналу змін (до 200 за раз). Лише ім'я: без email і ролей.
+   *
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getAccessUserNames$Response()` instead.
+   *
+   * This method sends `application/json` and handles request body of type `application/json`.
+   */
+  getAccessUserNames(params: GetAccessUserNames$Params, context?: HttpContext): Observable<Array<UserNameDto>> {
+    const resp = this.getAccessUserNames$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<Array<UserNameDto>>): Array<UserNameDto> => r.body)
     );
   }
 

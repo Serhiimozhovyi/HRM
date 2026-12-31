@@ -82,6 +82,13 @@ describe('RequestCard', () => {
     expect(el.querySelector('[data-test="request-status"]')?.textContent).toContain('Відхилено');
   });
 
+  it('переведення без вільної ставки: попередження видно до рішення', async () => {
+    const { fixture, el } = setup(hrCard({ warnings: ['staffing_unit_occupied'], actions: { ...noActions, canDecide: true } }));
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="warning-staffing_unit_occupied"]')?.textContent).toContain('немає вільної ставки');
+    expect(el.querySelector('[data-test="act-approve"]')).not.toBeNull();
+  });
+
   it('BPMS: показано крок процесу, кнопок рішення немає; звільнення: посилання на справу звільнення', async () => {
     const bpms = setup(hrCard({ process: { runId: 'r', engine: 'bpms', status: 'step-2', assigneeName: null, assigneeUserId: null, claimedAt: null, engineChanged: false } }));
     await bpms.fixture.whenStable();

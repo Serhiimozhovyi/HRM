@@ -64,6 +64,9 @@ type Dialog = 'approve' | 'reject' | 'done' | 'cancel' | 'delete';
         @if (exitCaseId(); as ex) { <a uiButton [routerLink]="['/offboarding', ex]" data-test="to-exit-case">{{ 'hrRequests.actions.exitCase' | transloco }}</a> }
       </div>
 
+      @for (w of c.warnings; track w) {
+        <p class="notice warn" [attr.data-test]="'warning-' + w"><ui-icon name="alert" [size]="14" /> {{ 'hrRequests.card.warnings.' + w | transloco }}</p>
+      }
       <app-pay-review [card]="c" (reviewed)="reviewed($event)" />
       <app-salary-check [card]="c" />
       @if (c.hrEvent; as ev) { <div class="event-line"><app-request-event-line [event]="ev" /></div> }

@@ -75,6 +75,8 @@ export const PERMISSIONS = {
   hrRequestDecideDevelopment: 'hradmin.request.decide-development',
   /** Видає доступи в системі; з ним ІТ закриває задачі «змінити доступи» після переведення. */
   accessAssignmentWrite: 'access.assignment.write',
+  /** Журнал змін усіх модулів. */
+  auditReadAll: 'audit.read.all',
   hrEventRead: 'hradmin.hr-event.read',
   hrEventHandle: 'hradmin.hr-event.handle',
   hrEventPay: 'hradmin.hr-event.pay',

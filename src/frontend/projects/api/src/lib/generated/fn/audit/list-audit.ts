@@ -12,6 +12,11 @@ import { AuditEntryDto } from '../../models/audit-entry-dto';
 export interface ListAudit$Params {
   entity?: string;
   id?: string;
+  module?: string;
+  userId?: string;
+  before?: string;
+  beforeId?: string;
+  peopleOnly?: boolean;
 }
 
 export function listAudit(http: HttpClient, rootUrl: string, params?: ListAudit$Params, context?: HttpContext): Observable<StrictHttpResponse<Array<AuditEntryDto>>> {
@@ -19,6 +24,11 @@ export function listAudit(http: HttpClient, rootUrl: string, params?: ListAudit$
   if (params) {
     rb.query('entity', params.entity, {});
     rb.query('id', params.id, {});
+    rb.query('module', params.module, {});
+    rb.query('userId', params.userId, {});
+    rb.query('before', params.before, {});
+    rb.query('beforeId', params.beforeId, {});
+    rb.query('peopleOnly', params.peopleOnly, {});
   }
 
   return http.request(

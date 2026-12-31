@@ -153,10 +153,34 @@ public interface IAcceptedOfferDirectory
 
 public sealed record CandidateContact(string FullName, string? Email);
 
+/// <summary>Керівник вніс рішення за кандидатом. Без ПІБ і коментаря; адресатів дає <see cref="IApplicationNoticeDirectory"/>.</summary>
+[IntegrationEvent("recruiting.application-decided")]
+public sealed record ApplicationDecided(Guid DecisionId, Guid ApplicationId, string Decision, Guid? ByUserId) : IIntegrationEvent;
+
+/// <summary>Служба безпеки внесла висновок. Самого висновку в події немає: його бачать на картці за правами.</summary>
+[IntegrationEvent("recruiting.security-check-recorded")]
+public sealed record SecurityCheckRecorded(Guid CheckId, Guid ApplicationId, Guid? ByUserId) : IIntegrationEvent;
+
+/// <summary>Чернетку оферу створено без окладу: його має внести C&amp;B (Q-340).</summary>
+[IntegrationEvent("recruiting.offer-salary-needed")]
+public sealed record OfferSalaryNeeded(Guid OfferId, Guid ApplicationId, Guid DepartmentId) : IIntegrationEvent;
+
+/// <summary>Дані найму для сповіщення працівників: без ПІБ кандидата. Рекрутери — відповідальний за наймом, керівники — як у праві на рішення.</summary>
+public sealed record ApplicationNotice(
+    Guid ApplicationId, Guid DepartmentId, string VacancyTitle, string DepartmentName, IReadOnlyList<Guid> Recruiters, IReadOnlyList<Guid> Managers);
+
+public interface IApplicationNoticeDirectory
+{
+    Task<ApplicationNotice?> Get(Guid applicationId, CancellationToken ct = default);
+}
+
 /// <summary>Контакти кандидата для листів: ПІБ і email не передаються в подіях outbox.</summary>
 public interface ICandidateContactDirectory
 {
     Task<CandidateContact?> Get(Guid candidateId, CancellationToken ct = default);
+
+    /// <summary>ПІБ кандидатів для списків працівників; доступ до самого списку перевіряє викликач.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> Names(IReadOnlyCollection<Guid> candidateIds, CancellationToken ct = default);
 }
 
 /// <summary>Щоденні задачі Worker (джоби recruiting-sla і vacancy-age).</summary>

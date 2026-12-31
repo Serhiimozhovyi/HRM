@@ -1,6 +1,9 @@
 @if (requisition(); as r) {
   <ui-page-header [title]="r.positionName ?? ('requisitions.detail.title' | transloco)" [crumbs]="'requisitions.title' | transloco">
     <app-requisition-status [status]="r.status" />
+    @if (r.vacancyId) {
+      <a uiButton [routerLink]="['/recruiting/vacancies', r.vacancyId]" data-test="to-vacancy">{{ 'requisitions.detail.openVacancy' | transloco }}</a>
+    }
     @if (r.canEdit) {
       <a uiButton [routerLink]="['/recruiting/requisitions', r.id, 'edit']" data-test="edit">{{ 'requisitions.detail.edit' | transloco }}</a>
     }

@@ -90,7 +90,7 @@ describe('ТЗ 8: заходи обов\'язкового навчання', () 
     await stable();
     $(el, '[data-test="ev-add"]')!.click();
     await stable();
-    expect(api.addTrainingEventParticipants).toHaveBeenCalledWith({ id: 'e1', body: { departmentIds: ['d2'], positionIds: null, personIds: [], fromNeed: null } });
+    expect(api.addTrainingEventParticipants).toHaveBeenCalledWith({ id: 'e1', body: { departmentIds: ['d2'], positionIds: null, personIds: [], fromNeed: null, allowOver: false } }, expect.anything());
   });
 
   it('адміністратор записує з потреби року за курсом заходу', async () => {
@@ -102,7 +102,7 @@ describe('ТЗ 8: заходи обов\'язкового навчання', () 
     await stable();
     $(el, '[data-test="ev-add-need"]')!.click();
     await stable();
-    expect(api.addTrainingEventParticipants).toHaveBeenCalledWith({ id: 'e1', body: { departmentIds: null, positionIds: null, personIds: null, fromNeed: { calcId: 'k1', enterpriseId: 'ent1' } } });
+    expect(api.addTrainingEventParticipants).toHaveBeenCalledWith({ id: 'e1', body: { departmentIds: null, positionIds: null, personIds: null, fromNeed: { calcId: 'k1', enterpriseId: 'ent1' }, allowOver: false } }, expect.anything());
   });
 
   it('немає вільних місць — запис не пропонується', async () => {
@@ -159,5 +159,42 @@ describe('ТЗ 8: заходи обов\'язкового навчання', () 
     $(el, '[data-test="ev-today"]')!.click();
     await stable();
     expect(api.listTrainingEvents).toHaveBeenLastCalledWith({ from: days[0], to: days[6] });
+  });
+
+  it('фільтри виду й підприємства звужують календар; якщо збігів немає — скидання одним натисканням', async () => {
+    api.listTrainingEvents.mockReturnValue(of({ items: [ev(), ev({ id: 'e2', courseId: 'c2', courseTitle: 'Інший вид', title: 'Група 2', enterpriseId: 'ent2', enterpriseName: 'Друге' })], truncated: false }));
+    const { el, stable } = await mount(['development.events.read']);
+    const pick = async (key: string, value: string) => {
+      const s = $(el, `[data-test="ev-filter-${key}"]`) as HTMLSelectElement;
+      s.value = value;
+      s.dispatchEvent(new Event('change'));
+      await stable();
+    };
+    expect($$(el, '[data-test="ev-chip"]')).toHaveLength(2);
+    await pick('course', 'c2');
+    expect($$(el, '[data-test="ev-chip"]').map((c) => c.textContent)).toEqual([expect.stringContaining('Група 2')]);
+    await pick('enterprise', 'ent1');
+    $(el, '[data-test="ev-reset"]')!.click();
+    await stable();
+    expect($$(el, '[data-test="ev-chip"]')).toHaveLength(2);
+  });
+
+  it.each([['development.events.manage', true], ['development.events.fact', false]] as const)('понад місткість (%s): окреме підтвердження — %s', async (perm, asks) => {
+    api.listTrainingEvents.mockReturnValue(of({ items: [ev()], truncated: false }));
+    api.addTrainingEventParticipants
+      .mockImplementationOnce(() => throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'capacity_exceeded', title: 'Вільних місць 0' } })))
+      .mockReturnValue(of({ added: 1, skippedExisting: 0, skippedInactive: 0, freeSeats: 0 }));
+    const { el, stable } = await mount([perm, 'development.events.read']);
+    $(el, '[data-test="ev-chip"]')!.click();
+    await stable();
+    $(document.body, '[data-test="ev-dep"]')!.click();
+    await stable();
+    $(document.body, '[data-test="ev-add"]')!.click();
+    await stable();
+    const confirm = $(document.body, '[data-test="ev-over-confirm"]');
+    expect(!!confirm).toBe(asks);
+    confirm?.click();
+    await stable();
+    expect(api.addTrainingEventParticipants.mock.calls.map((c) => c[0].body.allowOver)).toEqual(asks ? [false, true] : [false]);
   });
 });

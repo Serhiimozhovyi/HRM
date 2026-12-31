@@ -711,6 +711,36 @@ public class HrControlTests(HrmFixture fx) : IAsyncLifetime
         (await fx.Sql<string>($"select status as \"Value\" from hradmin.control_task where id = '{lateTask}'")).ShouldBe("auto_closed");
     }
 
+    [Fact]
+    public async Task Cnb_opens_only_the_allowance_notice_addressed_to_them()
+    {
+        await using var s = await Build();
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var source = $"file:alw-{tag}";
+        var hr = fx.ClientFor(await fx.CreateUser("hr_admin", ScopeKind.All, null));
+        var bytes = OrgWorkbook.Build(
+            [new("D1", $"Підрозділ доплат {tag}")], [new("P1", "Агроном")], [new("U1", "D1", "P1", "2", "30000")],
+            [new("E1", $"Доплатний{tag}", "Тест", null, null, "U1", "1", Iso(Today().AddDays(-300)), "30000"),
+             new("E2", $"Суміщений{tag}", "Тест", null, null, "U1", "1", Iso(Today().AddDays(-300)), "30000")],
+            [new("T1", "E1", "temporary_allowance", null, Iso(Today().AddDays(7))), new("T2", "E2", "combination", null, Iso(Today().AddDays(7)))]);
+        (await hr.Read<JsonNode>(await hr.PostFile($"/api/v1/org/import?source={source}", bytes, "o.xlsx")))["errors"]!.AsArray().ShouldBeEmpty();
+        var dept = await fx.Sql<Guid>($"select id as \"Value\" from org.department where source = '{source}'");
+        var cnbUser = await fx.CreateUser("cnb", ScopeKind.Subtree, dept);
+        var cnb = fx.ClientFor(cnbUser);
+
+        using var factory = At(KyivAt(Today(), 6, 30));
+        await Jobs(factory, j => j.RunDeadlines());
+        await Deliver();
+        Task<Guid> Deadline(string name) => fx.Sql<Guid>($"select d.id as \"Value\" from hradmin.deadline d join org.person p on p.id = d.person_id where p.source = '{source}' and p.last_name = '{name}{tag}'");
+        var allowance = await Deadline("Доплатний");
+        var link = await fx.Sql<string>($"select link as \"Value\" from notify.inbox_item where user_id = '{cnbUser.Id}' and dedupe_key like 'hr-deadlines:{allowance}:%'");
+        link.ShouldBe($"/hr-control/notices/{allowance}");
+        (await cnb.GetJson($"{Hp}/notices/{allowance}"))["deadlineId"]!.GetValue<Guid>().ShouldBe(allowance);
+        // Не адресоване C&B — як неіснуюче; пізніше призначений C&B серед адресатів не числиться.
+        (await cnb.Get($"{Hp}/notices/{await Deadline("Суміщений")}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await fx.ClientFor(await fx.CreateUser("cnb", ScopeKind.Subtree, dept)).Get($"{Hp}/notices/{allowance}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
     // ---- Ретенція ----
 
     [Fact]

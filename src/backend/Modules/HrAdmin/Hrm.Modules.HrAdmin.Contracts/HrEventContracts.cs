@@ -130,6 +130,10 @@ public sealed record HrEventOrderRegistered(Guid EventId, string Kind, string? S
 [IntegrationEvent("hr-events.order-signed")]
 public sealed record HrEventOrderSigned(Guid EventId, string Kind, string? SourceRef, bool Skipped) : IIntegrationEvent;
 
+/// <summary>Після наказу про переведення ІТ має змінити доступи до <see cref="DueOn"/>. Лише id і дата.</summary>
+[IntegrationEvent("hr-events.access-change-opened")]
+public sealed record HrEventAccessChangeOpened(Guid EventId, Guid DepartmentId, Guid? TargetDepartmentId, Guid? PersonId, DateOnly DueOn) : IIntegrationEvent;
+
 /// <summary>Ретенція знеособила подію: Notifications видаляє повідомлення про неї.</summary>
 [IntegrationEvent("hr-events.purged")]
 public sealed record HrEventPurged(Guid EventId) : IIntegrationEvent;

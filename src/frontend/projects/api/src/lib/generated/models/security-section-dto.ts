@@ -6,6 +6,7 @@ import { JsonElement } from '../models/json-element';
 import { QuestionnaireDocumentDto } from '../models/questionnaire-document-dto';
 export interface SecuritySectionDto {
   applicationId: string;
+  candidateName?: (string | null);
   corrections: Array<CorrectionDto>;
   data: JsonElement;
   departmentName: string;

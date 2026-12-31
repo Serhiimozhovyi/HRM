@@ -11,8 +11,9 @@ internal sealed class OrgDirectory(OrgDbContext db) : IOrgDirectory
             from s in db.StaffingUnits.AsNoTracking()
             join d in db.Departments on s.DepartmentId equals d.Id
             join p in db.Positions on s.PositionId equals p.Id
+            join e in db.Enterprises on d.EnterpriseId equals e.Id
             where s.Id == staffingUnitId
-            select new { s.Id, s.DepartmentId, s.PositionId, DepartmentName = d.Name, PositionName = p.Name, s.Salary, s.Rate, d.HeadPersonId })
+            select new { s.Id, s.DepartmentId, s.PositionId, DepartmentName = d.Name, PositionName = p.Name, s.Salary, s.Rate, d.HeadPersonId, EnterpriseName = e.Name })
             .FirstOrDefaultAsync(ct);
         if (row is null) return null;
 
@@ -23,7 +24,7 @@ internal sealed class OrgDirectory(OrgDbContext db) : IOrgDirectory
             managerName = person?.FullName;
         }
         return new StaffingUnitInfo(row.Id, row.DepartmentId, row.DepartmentName, row.PositionName,
-            row.Salary, row.Rate, row.HeadPersonId, managerName) { PositionId = row.PositionId };
+            row.Salary, row.Rate, row.HeadPersonId, managerName) { PositionId = row.PositionId, EnterpriseName = row.EnterpriseName };
     }
 
     public Task<bool> DepartmentExists(Guid departmentId, CancellationToken ct = default) =>

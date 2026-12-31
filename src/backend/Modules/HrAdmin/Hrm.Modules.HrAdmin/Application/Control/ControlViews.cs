@@ -126,7 +126,9 @@ internal sealed class ControlViews(
         }
         else
         {
-            if (!s.Features.Deadlines || d.DepartmentId is not { } dep || !s.DeadlineNotice.Allows(dep)) throw ControlAccess.DeadlineNotFound();
+            // C&B не має загального дозволу на повідомлення про строки: лише те, що адресоване саме йому (кінець тимчасової доплати).
+            var asCnb = recipients.Any(r => r.TryGetValue(DeadlineAudiences.Cnb, out var ids) && ids.Contains(s.Me));
+            if (!s.Features.Deadlines || d.DepartmentId is not { } dep || !(s.DeadlineNotice.Allows(dep) || (asCnb && s.DataPay.Allows(dep)))) throw ControlAccess.DeadlineNotFound();
             if (d.Kind == TermEndKinds.TemporaryAllowanceEnd && !anyRecipient) throw ControlAccess.DeadlineNotFound();
             hint = "Зверніться до кадровика.";
         }

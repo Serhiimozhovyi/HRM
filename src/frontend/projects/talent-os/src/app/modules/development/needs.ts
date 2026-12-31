@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { DevelopmentService, LearningNeedCalcDto, LearningNeedDto, LearningNeedPersonDto, LearningNeedRowDto } from 'api';
 import { UiButton, UiCell, UiColumn, UiDataTable, UiDrawer, UiEmptyState, UiFormField, UiPageHeader, UiStatusBadge, UiToastService } from 'ui';
@@ -21,7 +22,7 @@ type NeedView = Omit<LearningNeedDto, 'rows'> & { rows: NeedRow[] };
  */
 @Component({
   selector: 'app-needs',
-  imports: [DevelopmentNav, TranslocoPipe, KyivDatePipe, UiFormField, UiPageHeader, UiDataTable, UiCell, UiEmptyState, UiStatusBadge, UiDrawer, UiButton],
+  imports: [RouterLink, DevelopmentNav, TranslocoPipe, KyivDatePipe, UiFormField, UiPageHeader, UiDataTable, UiCell, UiEmptyState, UiStatusBadge, UiDrawer, UiButton],
   template: `
     <ui-page-header [title]="'development.need.title' | transloco" [subtitle]="'development.need.subtitle' | transloco" />
     <app-development-nav />
@@ -63,6 +64,7 @@ type NeedView = Omit<LearningNeedDto, 'rows'> & { rows: NeedRow[] };
             <ng-template uiCell="cluster" let-row><span class="muted" data-test="need-cluster">{{ asRow(row).cluster ?? ('development.need.clusterUnknown' | transloco) }}</span></ng-template>
             <ng-template uiCell="peopleCount" let-row><strong>{{ asRow(row).peopleCount }}</strong></ng-template>
             <ng-template uiCell="coveredCount" let-row>{{ asRow(row).coveredCount ?? '—' }}</ng-template>
+            <ng-template uiCell="leftCount" let-row><span [class.warn]="left(row) > 0" data-test="need-left">{{ left(row) }}</span></ng-template>
             <ng-template uiCell="validCount" let-row>{{ asRow(row).validCount ?? '—' }}</ng-template>
           </ui-data-table>
           <p class="total" data-test="need-total">{{ 'development.need.total' | transloco: { n: total() } }}</p>
@@ -129,6 +131,8 @@ export class Needs {
     { key: 'cluster', header: this.t.translate('development.need.col.cluster'), width: '140px' },
     { key: 'peopleCount', header: this.t.translate('development.need.col.need'), width: '150px' },
     { key: 'coveredCount', header: this.t.translate('development.need.col.covered'), width: '120px' },
+    { key: 'enrolledCount', header: this.t.translate('development.need.col.enrolled'), width: '150px' },
+    { key: 'leftCount', header: this.t.translate('development.need.col.left'), width: '150px' },
     { key: 'validCount', header: this.t.translate('development.need.col.valid'), width: '150px' },
   ]);
   protected readonly peopleColumns = computed<UiColumn[]>(() => [
@@ -146,6 +150,8 @@ export class Needs {
   }
 
   protected asRow(row: unknown): LearningNeedRowDto { return row as LearningNeedRowDto; }
+  /** Скільки людей із потреби ще не записано в жодну групу. */
+  protected left(row: unknown): number { const r = row as LearningNeedRowDto; return Math.max(0, Number(r.peopleCount) - Number(r.enrolledCount ?? 0)); }
   protected asPerson(row: unknown): LearningNeedPersonDto { return row as LearningNeedPersonDto; }
   protected key(r: Pick<LearningNeedRowDto, 'courseId' | 'enterpriseId'>): string { return `${r.courseId}:${r.enterpriseId}`; }
 

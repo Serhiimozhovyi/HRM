@@ -136,6 +136,12 @@ public sealed class Offer : Entity
         RespondBy = previous.RespondBy;
     }
 
+    /// <summary>Нова чернетка без окладу: C&amp;B дізнається, що його треба внести (Q-340).</summary>
+    public void RequestSalary()
+    {
+        if (SalaryAmount is null) Raise(new OfferSalaryNeeded(Id, ApplicationId, DepartmentId));
+    }
+
     /// <summary>
     /// Подає чернетку на погодження й повертає кроки раунду. Умови мають бути повними: погоджувачі й кандидат бачать саме цю версію, а офер без
     /// окладу обійшов би C&amp;B (Q-300).

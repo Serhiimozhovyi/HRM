@@ -126,4 +126,27 @@ public partial class OfferApprovalTests
         (await a.Cnb.Get(url)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await a.S.Hr.Get($"{url}?from=2026-12-02&to=2026-12-01")).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
     }
+
+    [Fact]
+    public async Task Cnb_learns_about_a_new_offer_and_the_manager_about_its_return()
+    {
+        var a = await Arrange();
+        await fx.Drain();
+        // Новий офер рекрутера без окладу (у першому оклад уже є: повідомляти нема про що).
+        var second = await a.S.Apply(a.S.RecruiterEast, a.Vacancy, await a.S.NewCandidate(a.S.RecruiterEast, $"Безокладний{a.S.Tag} Кандидат"), sendLetter: false);
+        await a.S.MoveOk(a.S.RecruiterEast, second, "offer", sendLetter: false);
+        (await Codes(a.CnbUser.Id)).ShouldNotContain("salary-needed");
+        (await a.S.RecruiterEast.Put($"{Api}/applications/{second}/offer", new { startDate = "2030-02-04" })).EnsureSuccessStatusCode();
+        await fx.Drain();
+        async Task<string> Codes(Guid user) => await fx.Sql<string>(
+            $"select coalesce(string_agg(dedupe_key, ' '), '') as \"Value\" from notify.inbox_item where user_id = '{user}' and dedupe_key like 'recruiting.offer%'");
+        (await Codes(a.CnbUser.Id)).ShouldContain("recruiting.offer.salary-needed");
+        (await Codes(a.S.ManagerUser.Id)).ShouldNotContain("salary-needed");
+
+        await Submit(a);
+        (await Decide(a.Cnb, a, "salary", false, "Вигадане пояснення")).EnsureSuccessStatusCode();
+        await fx.Drain();
+        (await Codes(a.S.ManagerUser.Id)).ShouldContain("recruiting.offer.returned");
+        (await Codes(a.S.RecruiterEastUser.Id)).ShouldContain("recruiting.offer.returned");
+    }
 }

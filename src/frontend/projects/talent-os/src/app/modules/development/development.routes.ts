@@ -26,6 +26,7 @@ export const DEVELOPMENT_ROUTES: Routes = [
     children: [
       { path: 'courses', canActivate: [permissionGuard(PERMISSIONS.learningCatalogRead)], loadComponent: () => import('./catalog/courses').then((m) => m.Courses) },
       { path: 'assignments', canActivate: [permissionGuard(PERMISSIONS.learningAssignmentManage)], loadComponent: () => import('./assignments/assignments').then((m) => m.Assignments) },
+      { path: 'completed', canActivate: [permissionGuard(PERMISSIONS.learningAssignmentManage)], loadComponent: () => import('./admin/completed-report').then((m) => m.CompletedReport) },
       { path: 'programs', canActivate: [permissionGuard(PERMISSIONS.learningCatalogRead)], loadComponent: () => import('./programs/programs').then((m) => m.Programs) },
       { path: 'rules', canActivate: [permissionGuard(PERMISSIONS.learningRuleManage)], loadComponent: () => import('./rules/rules').then((m) => m.Rules) },
       { path: 'lms', canActivate: [permissionGuard(PERMISSIONS.learningLmsImport)], loadComponent: () => import('./lms/lms').then((m) => m.Lms) },

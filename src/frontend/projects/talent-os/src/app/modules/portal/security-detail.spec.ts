@@ -17,7 +17,7 @@ describe('SecurityDetail', () => {
 
   async function setup(perms = ['portal.questionnaire.security', 'recruiting.security-check.write']) {
     portal.getQuestionnaireSecuritySection.mockReset().mockReturnValue(of({
-      id: 'q1', applicationId: 'a1', vacancyTitle: 'Менеджер', departmentName: 'Схід', status: 'submitted', sectionId: 'family',
+      id: 'q1', applicationId: 'a1', candidateName: 'Вигаданий Кандидат', vacancyTitle: 'Менеджер', departmentName: 'Схід', status: 'submitted', sectionId: 'family',
       data: { verification_consent: true }, corrections: [], documents: [],
       securityFields: { personal: { criminal_record: 'yes', criminal_details: 'Тестовий зміст судимості' } },
     }));
@@ -42,6 +42,7 @@ describe('SecurityDetail', () => {
   it('показує лише розділ IV і історію; «умовно» без коментаря не надсилається, з коментарем — надсилається за id заявки', async () => {
     const { f, el } = await setup();
     expect(el.querySelector('[data-test="security-section"]')!.textContent).toContain('IV. Родина й перевірка');
+    expect(el.querySelector('h1')!.textContent).toContain('Вигаданий Кандидат');
     expect(portal.getQuestionnaireSecuritySection).toHaveBeenCalledWith({ id: 'q1' });
     expect(recruiting.listSecurityChecks).toHaveBeenCalledWith({ id: 'a1' });
     set(el, '[data-test="conclusion"]', 'conditional');

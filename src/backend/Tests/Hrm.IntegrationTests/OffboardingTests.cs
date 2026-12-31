@@ -306,6 +306,23 @@ public partial class OnboardingTests
         (await w.Hr.Post($"{ExitApi}/cases/{id}/manager-confirm", new { rehire = "yes" })).EnsureSuccessStatusCode();
     }
 
+    [Fact]
+    public async Task Late_manager_still_answers_about_rehire_after_the_order_but_cannot_change_the_answer()
+    {
+        await using var w = await NewExitWorld();
+        var id = (await CreateExit(w, await NewExitLeaver(w), 10))["id"]!.GetValue<Guid>();
+        (await w.Hr.Put($"{ExitApi}/cases/{id}/reason", new { category = "voluntary", code = "pay", legalBasis = "kzpp-38" })).EnsureSuccessStatusCode();
+        (await w.Hr.Post($"{ExitApi}/cases/{id}/order-ack", new { })).EnsureSuccessStatusCode();
+        await fx.Exec($"update onboard.exit_case set status = 'separated' where id = '{id}'");
+
+        (await InboxKeys(w.Manager)).ShouldContain($"offboarding.manager-confirm:{id}");
+        (await w.Manager.Post($"{ExitApi}/cases/{id}/manager-confirm", new { rehire = "yes" })).EnsureSuccessStatusCode();
+        (await InboxKeys(w.Manager)).ShouldNotContain($"offboarding.manager-confirm:{id}");
+        var again = await w.Manager.Post($"{ExitApi}/cases/{id}/manager-confirm", new { rehire = "no", comment = "Вигадано" });
+        again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await again.Code()).ShouldBe("exit_order_acked");
+    }
+
     // ---- Анкети ----
 
     [Fact]

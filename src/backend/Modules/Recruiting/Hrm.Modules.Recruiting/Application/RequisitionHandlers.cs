@@ -21,6 +21,9 @@ public sealed record RequisitionDto(
     /// <summary>Департамент → управління → відділ заявки (БВ-1); лише в картці заявки, у списку порожньо.</summary>
     public IReadOnlyList<string> DepartmentPath { get; init; } = [];
 
+    /// <summary>Вакансія, відкрита за погодженою заявкою; лише в картці заявки й лише тим, хто бачить вакансії.</summary>
+    public Guid? VacancyId { get; init; }
+
     /// <summary>Оклад — лише з <c>org.salary.read</c> на підрозділ заявки (як у штатному розкладі Org); інакше <c>null</c> і <c>SalaryVisible = false</c>.</summary>
     public static RequisitionDto From(Requisition r, RequisitionAccess access)
     {
@@ -204,7 +207,10 @@ internal sealed class GetRequisitionHandler(RecruitingDbContext db, IDataScope s
         var names = await facts.GetDepartmentNames(chain, ct);
         return RequisitionDto.From(requisition, await RequisitionAccess.Load(scope, user, ct)) with
         {
-            DepartmentPath = [.. chain.Select(id => names.GetValueOrDefault(id)).OfType<string>()]
+            DepartmentPath = [.. chain.Select(id => names.GetValueOrDefault(id)).OfType<string>()],
+            VacancyId = user.Has(RecruitingPermissions.VacancyRead)
+                ? await db.Vacancies.AsNoTracking().Where(v => v.RequisitionId == requisition.Id).OrderBy(v => v.OpenedAt).Select(v => (Guid?)v.Id).FirstOrDefaultAsync(ct)
+                : null
         };
     }
 }
