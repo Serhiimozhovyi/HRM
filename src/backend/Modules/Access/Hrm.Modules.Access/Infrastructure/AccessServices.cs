@@ -15,7 +15,13 @@ internal sealed class AccessResolver(AccessDbContext db, TimeProvider time, ICor
         if (user.Name != name || user.Email != email)
         {
             user.UpdateProfile(name, email);
-            await db.SaveChangesAsync(ct);
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Паралельний вхід того самого користувача вже оновив профіль: читаємо актуальний запис.
+                db.ChangeTracker.Clear();
+                user = await FindOrCreate(subject, name, email, ct);
+            }
         }
         if (emailVerified && email is not null) await employeeRole.TryGrant(user, email, ct);
         return await Load(user, subject, ct);
