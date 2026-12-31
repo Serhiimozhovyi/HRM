@@ -212,7 +212,8 @@ keyset і `pg_trgm`), ADR-0006, ADR-0010, ADR-0013, ADR-0014, ADR-0017, [SDR-000
 **Рядок списку** (`CandidateRowDto`): `id`, `number`, `fullName`, `email`, `phones`, `city`, `source`, `createdAt`,
 `activeApplications` (кількість видимих), `nextDueAt` і `primaryApplication`. `primaryApplication` — видимий активний
 найм з найближчим строком, а без строку — найновіший: `id`, `number`, `vacancyId`, `vacancyTitle`, `stage`,
-`stageName`, `stageEnteredAt`, `slaDueAt`, `isOverdue`, `version`.
+`stageName`, `stageEnteredAt`, `slaDueAt`, `isOverdue`, `version`. З 2026-12-31: за фільтром вакансії чи етапу першим іде найм, що
+відповідає фільтру ([TDD](../../2026-12-everyday-usability/tdd/people-lists-navigation.md)).
 
 ### Лічильники фасетів
 
