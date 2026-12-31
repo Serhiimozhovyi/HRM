@@ -429,3 +429,8 @@ Task<PendingActionPage> ForCurrentUser(int max, CancellationToken ct)   // Pendi
 
 Ознака спрацьовує, коли частка людей, у яких понаднормових за останній завантажений місяць більше за `manager-cabinet.risk.overtime-hours` (20), досягає
 `manager-cabinet.risk.overtime-people-pct` (20 %). Обидва пороги — припущення. Імен і годин окремої людини немає. Потрібен тогл `org.overtime`.
+
+## Доповнення 2026-12-31
+
+Довідник і картку працівника, імена у «Вхідних» (`PendingAction.PersonName`) і групи вкладок кабінету описує окремий
+[TDD](../../2026-12-everyday-usability/tdd/people-lists-navigation.md). Де він розходиться з цим документом, чинний він.

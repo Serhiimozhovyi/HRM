@@ -1,5 +1,8 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Hrm.Modules.Access.Domain;
+using Hrm.Modules.Access.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Hrm.Platform.Security;
 
 namespace Hrm.IntegrationTests;
@@ -91,6 +94,58 @@ public class ManagerCabinetRecruitingTests(HrmFixture fx)
         // Кандидатів і оцінок у відповіді немає.
         (await (await s.Manager.Get($"{Api}/vacancies")).Content.ReadAsStringAsync()).ShouldNotContain("Кандидат");
         interview.ShouldNotBe(security);
+    }
+
+    [Fact]
+    public async Task Vacancy_list_shows_pipeline_counts_only_to_those_who_see_candidates()
+    {
+        const string api = "/api/v1/recruiting";
+        var s = await Slice1Scenario.Create(fx);
+        var vacancy = await s.OpenVacancy(1);
+        var received = await ApplicationAt(s, vacancy);
+        await ApplicationAt(s, vacancy, "screening");
+        await fx.Exec($"update recruit.application set sla_due_at = now() - interval '2 days' where id = '{received}'");
+
+        async Task<JsonNode> Row(ApiClient client) => (await client.Read<JsonNode>(await client.Get($"{api}/vacancies"))).AsArray().Single(v => v!["id"]!.GetValue<Guid>() == vacancy)!;
+        var pipeline = (await Row(s.RecruiterEast))["pipeline"]!;
+        pipeline["active"]!.GetValue<int>().ShouldBe(2);
+        pipeline["new"]!.GetValue<int>().ShouldBe(1);
+        pipeline["overdue"]!.GetValue<int>().ShouldBe(1);
+        pipeline["hired"]!.GetValue<int>().ShouldBe(0);
+
+        var onlyVacancies = fx.ClientFor(await fx.UserWithRole(await fx.CreateRole("recruiting.vacancy.read"), ScopeKind.Subtree, s.Org.Sales));
+        (await Row(onlyVacancies))["pipeline"].ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Manager_decision_in_inbox_names_the_candidate()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var application = await ApplicationAt(s, await s.OpenVacancy(1), "screening", "hr_interview", "manager_interview");
+        var item = (await s.Manager.GetJson($"{Api}/inbox"))["items"]!.AsArray().Single(i => i!["key"]!.GetValue<string>() == $"recruiting.manager-decision:{application}")!;
+        item["personName"]!.GetValue<string>().ShouldStartWith("Кандидат");
+    }
+
+    [Fact]
+    public async Task Candidate_name_in_inbox_needs_candidate_scope_of_that_department_not_just_the_permission()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var vacancy = await s.OpenVacancy(1);
+        var application = await ApplicationAt(s, vacancy, "screening", "hr_interview", "manager_interview");
+        // Рішення — у «Сході», а право на кандидатів — лише в «Заході»: дія є, імені немає.
+        var user = await fx.UserWithRole(await fx.CreateRole("manager.cabinet.read", "recruiting.decision.write"), ScopeKind.Subtree, s.Org.Sales);
+        var reader = await fx.CreateRole("recruiting.candidate.read");
+        await using (var services = fx.Factory.Services.CreateAsyncScope())
+        {
+            var db = services.ServiceProvider.GetRequiredService<AccessDbContext>();
+            var role = await db.Roles.AsNoTracking().FirstAsync(r => r.Code == reader);
+            db.RoleAssignments.Add(new RoleAssignment(user.Id, role.Id, ScopeKind.Subtree, s.Org.West));
+            await db.SaveChangesAsync();
+        }
+        await fx.Exec($"update recruit.requisition set created_by = '{user.Id}' where id = (select requisition_id from recruit.vacancy where id = '{vacancy}')");
+
+        var item = (await fx.ClientFor(user).GetJson($"{Api}/inbox"))["items"]!.AsArray().Single(i => i!["key"]!.GetValue<string>() == $"recruiting.manager-decision:{application}")!;
+        item["personName"].ShouldBeNull();
     }
 
     [Fact]

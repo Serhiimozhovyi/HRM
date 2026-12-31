@@ -10,6 +10,13 @@ import { matches } from '../../../layout/keyboard-layout';
 import { KyivDatePipe, UahPipe } from '../../../core/format/format.pipes';
 import { advertSalaryText } from '../advert-salary';
 
+interface Row extends VacancyDto { hired: number | null; active: number | null; fresh: number | null; overdue: number | null }
+/** Кількості кандидатів — полями рядка, щоб таблиця сортувала їх як числа. Без права на кандидатів сервер їх не дає. */
+const toRow = (v: VacancyDto): Row => {
+  const p = v.pipeline;
+  return { ...v, hired: p ? Number(p.hired) : null, active: p ? Number(p.active) : null, fresh: p ? Number(p.new) : null, overdue: p ? Number(p.overdue) : null };
+};
+
 const TONES: Record<string, UiBadgeTone> = { open: 'ok', closed: 'neutral' };
 
 @Component({
@@ -47,6 +54,9 @@ const TONES: Record<string, UiBadgeTone> = { open: 'ok', closed: 'neutral' };
       (rowActivate)="open($any($event))"
     >
       <ng-template uiCell="salary" let-row>{{ ($any(row).salary ?? null) !== null ? ($any(row).salary | uah) : $any(row).salaryVisible ? ('requisitions.salaryNotSet' | transloco) : '' }}</ng-template>
+      <ng-template uiCell="openings" let-row>@if ($any(row).hired !== null) { {{ $any(row).hired }} / }{{ $any(row).openings }}</ng-template>
+      <ng-template uiCell="fresh" let-row>@if ($any(row).fresh) { <span class="pill" data-test="fresh">{{ $any(row).fresh }}</span> } @else { <span class="ui-mute">0</span> }</ng-template>
+      <ng-template uiCell="overdue" let-row>@if ($any(row).overdue) { <ui-status-badge tone="bad" data-test="overdue">{{ $any(row).overdue }}</ui-status-badge> } @else { <span class="ui-mute">0</span> }</ng-template>
       <ng-template uiCell="advert" let-row>{{ advert($any(row)) }}</ng-template>
       <ng-template uiCell="status" let-row>
         <ui-status-badge [tone]="tone($any(row).status)">{{ 'vacancies.status.' + $any(row).status | transloco }}</ui-status-badge>
@@ -54,6 +64,7 @@ const TONES: Record<string, UiBadgeTone> = { open: 'ok', closed: 'neutral' };
       <ng-template uiCell="openedAt" let-row>{{ $any(row).openedAt | kyivDate }}</ng-template>
     </ui-data-table>
   `,
+  styles: `.pill { display: inline-block; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--ui-acc-2); color: var(--ui-acc); text-align: center; font-weight: 600; }`,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class VacancyList implements OnInit {
@@ -64,14 +75,14 @@ export class VacancyList implements OnInit {
 
   protected readonly ls = listState('vacancies', { status: 'open' });
   protected readonly statuses = ['open', 'closed', 'all'] as const;
-  protected readonly rows = signal<VacancyDto[]>([]);
+  protected readonly rows = signal<Row[]>([]);
   protected readonly loading = signal(false);
 
-  private readonly allColumns: UiColumn[] = ['title', 'department', 'openings', 'salary', 'advert', 'status', 'openedAt'].map((k) => ({
+  private readonly allColumns: UiColumn[] = ['title', 'department', 'openings', 'active', 'fresh', 'overdue', 'salary', 'advert', 'status', 'openedAt'].map((k) => ({
     key: k === 'department' ? 'departmentName' : k,
     header: this.i18n.translate(`vacancies.columns.${k}`),
     sortable: k !== 'advert' && k !== 'status',
-    mono: k === 'openings' || k === 'salary' || k === 'openedAt',
+    mono: k === 'openings' || k === 'active' || k === 'fresh' || k === 'overdue' || k === 'salary' || k === 'openedAt',
   }));
 
   /** Усі фільтри, крім статусу: від них рахуються кількості на перемикачі статусу. */
@@ -94,7 +105,10 @@ export class VacancyList implements OnInit {
     const rows = this.rows();
     const showSalary = rows.some((r) => r.salaryVisible);
     const showAdvert = rows.some((r) => advertSalaryText(this.i18n, r) !== '');
-    return this.allColumns.filter((c) => (c.key !== 'salary' || showSalary) && (c.key !== 'advert' || showAdvert));
+    const showPipeline = rows.some((r) => r.active !== null);
+    // Статус у колонці потрібен, лише коли в переліку різні статуси.
+    const hide = new Set([...(showSalary ? [] : ['salary']), ...(showAdvert ? [] : ['advert']), ...(showPipeline ? [] : ['active', 'fresh', 'overdue']), ...(this.ls.v('status') === 'all' ? [] : ['status'])]);
+    return this.allColumns.filter((c) => !hide.has(c.key));
   });
 
   protected advert(row: VacancyDto): string { return advertSalaryText(this.i18n, row); }
@@ -102,7 +116,7 @@ export class VacancyList implements OnInit {
   ngOnInit(): void {
     this.loading.set(true);
     this.api.listVacancies().subscribe({
-      next: (v) => { this.rows.set(v); this.loading.set(false); this.ls.pageLoaded(true, false); },
+      next: (v) => { this.rows.set(v.map(toRow)); this.loading.set(false); this.ls.pageLoaded(true, false); },
       error: () => this.loading.set(false),
     });
   }

@@ -96,6 +96,52 @@ public class ManagerAbsencesTests(HrmFixture fx)
     private async Task<int> AccessRows(string where = "") =>
         await fx.Sql<int>($"select count(*)::int from audit.access_log where entity_type = 'ManagerAbsences' {where}");
 
+    // ---- Картка працівника ----
+
+    [Fact]
+    public async Task Person_card_shows_work_and_absences_in_scope_and_logs_every_view()
+    {
+        await using var s = await Build();
+        var person = s.Agronomists[0];
+        await s.Org.Absence(person, AbsenceKinds.AnnualLeave, Day(-5), Day(2));
+        await s.Org.Absence(person, AbsenceKinds.SickLeave, Day(-400), Day(-390));   // давніше за період картки
+        await s.Org.Absence(s.Agronomists[1], AbsenceKinds.SickLeave, Day(-1), Day(1));
+        await s.Org.Balance(person, 12m, Day(-1));
+        var manager = await Manager(s);
+
+        var card = await manager.GetJson($"{Api}/team/{person.PersonId}");
+
+        card["fullName"]!.GetValue<string>().ShouldBe("Агрономенко1 Тест");
+        card["departmentPath"]!.AsArray().Select(x => x!.GetValue<string>()).ShouldBe([s.Root.Name, s.Center.Name]);
+        card["placements"]!.AsArray().Count.ShouldBe(1);
+        card["absence"]!["kind"]!.GetValue<string>().ShouldBe(AbsenceKinds.AnnualLeave);
+        var interval = card["absences"]!["intervals"]!.AsArray().Single()!;
+        interval["kind"]!.GetValue<string>().ShouldBe(AbsenceKinds.AnnualLeave);
+        interval["end"]!.GetValue<string>().ShouldBe(Iso(Day(2)));
+        card["absences"]!["annualDaysLeft"]!.GetValue<decimal>().ShouldBe(12m);
+        card.ToJsonString().ShouldNotContain("777");                    // ні окладу, ні контактів
+        card.ToJsonString().ShouldNotContain("agro1@example.test");
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from audit.access_log where entity_type = 'ManagerPerson' and entity_id = '{person.PersonId}'")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Person_card_of_foreign_or_unknown_person_is_404_and_absences_need_their_own_permission()
+    {
+        await using var s = await Build();
+        await s.Org.Absence(s.Agronomists[0], AbsenceKinds.SickLeave, Day(-1), Day(1));
+        var manager = await Manager(s);
+        foreach (var id in new[] { s.Outsider.PersonId, Guid.NewGuid() })
+            (await manager.Get($"{Api}/team/{id}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await fx.Sql<int>($"select count(*)::int as \"Value\" from audit.access_log where entity_type = 'ManagerPerson' and entity_id = '{s.Outsider.PersonId}'")).ShouldBe(0);
+
+        var teamOnly = fx.ClientFor(await fx.CreateUser(await fx.CreateRole("manager.cabinet.read", "manager.team.read"), ScopeKind.Subtree, s.Root.Id));
+        var card = await teamOnly.GetJson($"{Api}/team/{s.Agronomists[0].PersonId}");
+        card["absences"].ShouldBeNull();
+        card["absence"].ShouldBeNull();
+        var cabinetOnly = fx.ClientFor(await fx.CreateUser(await fx.CreateRole("manager.cabinet.read"), ScopeKind.Subtree, s.Root.Id));
+        (await cabinetOnly.Get($"{Api}/team/{s.Agronomists[0].PersonId}")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
     // ---- «Стан працівників» ----
 
     [Fact]

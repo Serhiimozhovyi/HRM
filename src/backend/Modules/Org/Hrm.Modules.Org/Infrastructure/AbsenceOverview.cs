@@ -53,7 +53,7 @@ internal sealed class AbsenceOverview(OrgDbContext db) : IAbsenceOverview
         Guid EmploymentId, DateOnly EmploymentStart, string Kind, bool Planned, DateOnly Start, DateOnly End);
 
     public async Task<AbsenceCalendar> ListAbsences(
-        IReadOnlyCollection<Guid> departmentIds, DateOnly rangeFrom, DateOnly to, int take, CancellationToken ct = default)
+        IReadOnlyCollection<Guid> departmentIds, DateOnly rangeFrom, DateOnly to, int take, CancellationToken ct = default, Guid? personId = null)
     {
         EnsureRange(rangeFrom, to);
         take = Math.Clamp(take, 1, MaxTake);
@@ -65,7 +65,7 @@ internal sealed class AbsenceOverview(OrgDbContext db) : IAbsenceOverview
             join d in db.Departments on s.DepartmentId equals d.Id
             join p in db.Positions on s.PositionId equals p.Id
             join pr in db.People on e.PersonId equals pr.Id
-            where ids.Contains(s.DepartmentId) && a.StartDate <= to && a.EndDate >= rangeFrom
+            where ids.Contains(s.DepartmentId) && a.StartDate <= to && a.EndDate >= rangeFrom && (personId == null || a.PersonId == personId)
                   && e.StartDate <= to && (e.EndDate == null || e.EndDate >= rangeFrom)
             select new CalendarRow(a.PersonId, pr.LastName, pr.FirstName, pr.MiddleName, d.Id, d.Name, d.Path, p.Name, e.Id, e.StartDate,
                 a.Kind, a.Planned, a.StartDate, a.EndDate)).ToListAsync(ct);

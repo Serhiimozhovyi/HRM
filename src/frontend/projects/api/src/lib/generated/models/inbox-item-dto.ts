@@ -9,6 +9,7 @@ export interface InboxItemDto {
   link: string;
   module: string;
   overdue: boolean;
+  personName?: (string | null);
   subject: string;
   title: string;
 }

@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { ManagerCabinetService, OrgService } from 'api';
 import { of, throwError } from 'rxjs';
 import {
@@ -20,7 +20,7 @@ const all$ = ['manager.cabinet.read', 'manager.team.read', 'manager.absence.read
 
 async function mount<T>(component: new () => T, api: Api, permissions = all$, extra: { provide: unknown; useValue: unknown }[] = []) {
   TestBed.configureTestingModule({
-    providers: [provideTestI18n(), provideRouter([]), provideFakeAuth(permissions), { provide: ManagerCabinetService, useValue: api }, ...extra],
+    providers: [provideTestI18n(), provideRouter([{ path: '**', children: [] }]), provideFakeAuth(permissions), { provide: ManagerCabinetService, useValue: api }, ...extra],
   });
   const scope = TestBed.inject(ManagerScope);
   if (api['getManagerScope']) await scope.load();
@@ -109,13 +109,15 @@ describe('Головна: «Стан працівників»', () => {
 describe('ManagerLayout: вкладки відсутностей', () => {
   it('«Відсутності» лише за прапорцем sections.absences; давність оргструктури береться з structure', async () => {
     const on = await mount(ManagerLayout, base());
-    expect(q(on.el, '[data-test="tab-absences"]')).not.toBeNull();
-    expect(q(on.el, '[data-test="tab-deadlines"]')).not.toBeNull();
+    await TestBed.inject(Router).navigateByUrl('/manager/absences');
+    await on.fixture.whenStable();
+    expect(q(on.el, '[data-test="tab-team"]')?.classList).toContain('on');
+    expect(q(on.el, '[data-test="sub-absences"]')?.getAttribute('aria-current')).toBe('page');
+    expect(q(on.el, '[data-test="sub-deadlines"]')).not.toBeNull();
     expect(text(q(on.el, '[data-test="freshness"]'))).toContain('Оргструктура з імпорту від 09.12.2026');
     TestBed.resetTestingModule();
     const off = await mount(ManagerLayout, { ...base(), getManagerScope: () => of(scopeFx({ sections: { vacancies: true, newcomers: true, team: false, turnover: false, absences: false } })) });
-    expect(q(off.el, '[data-test="tab-absences"]')).toBeNull();
-    expect(q(off.el, '[data-test="tab-deadlines"]')).toBeNull();
+    expect(q(off.el, '[data-test="tab-team"]')).toBeNull();
   });
 });
 

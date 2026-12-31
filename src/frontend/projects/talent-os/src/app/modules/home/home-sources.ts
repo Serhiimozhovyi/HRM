@@ -27,7 +27,7 @@ const APP_LINK = /^\/recruiting\/applications\/([0-9a-f-]{36})(?:[/?#]|$)/i;
 
 /** Пункт «Вхідних» → рядок черги. Назва виду дії — з довідника, інакше заголовок із сервера. */
 export function inboxRow(it: InboxItemDto, label: (it: InboxItemDto) => string): HomeRow {
-  return { key: it.key, title: label(it), subject: it.subject, meta: it.departmentName, dueOn: it.dueOn, overdue: it.overdue, link: it.link, kind: it.kind, module: it.module };
+  return { key: it.key, title: label(it), subject: it.personName ? `${it.personName} · ${it.subject}` : it.subject, meta: it.departmentName, dueOn: it.dueOn, overdue: it.overdue, link: it.link, kind: it.kind, module: it.module };
 }
 
 /** Відповідь «Вхідних» → сторінка: глобальні total/overdueTotal (уся область користувача) і ознака обрізаної вибірки. */

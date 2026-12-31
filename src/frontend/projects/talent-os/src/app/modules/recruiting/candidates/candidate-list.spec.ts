@@ -15,6 +15,8 @@ describe('CandidateList: види й резерв (Q-120)', () => {
     searchCandidates: vi.fn(() => of({ items: [row('k1', 12), row('k2', null)], nextCursor: null })),
     listCandidateViews: vi.fn(() => of([view('v-all', 'Усі', 9, true), view('v-res', 'Резерв', 3)])),
     runCandidateBulkAction: vi.fn(),
+    listStages: vi.fn(() => of([{ code: 'screening', name: 'Скринінг', sortOrder: 2 }, { code: 'received', name: 'Резюме отримано', sortOrder: 1 }])),
+    listVacancies: vi.fn(() => of([{ id: 'v1', title: 'Агроном', departmentName: 'Поле', status: 'open' }, { id: 'v2', title: 'Водій', departmentName: 'Гараж', status: 'closed' }])),
   };
   async function setup(perms: string[], url = '/candidates') {
     Object.values(api).forEach((m) => m.mockClear());
@@ -40,6 +42,27 @@ describe('CandidateList: види й резерв (Q-120)', () => {
     await stable();
     expect(api.searchCandidates).toHaveBeenLastCalledWith({ body: expect.objectContaining({ viewId: null, filter: { inReserve: true } }) });
     expect(currentQuery(router).get('view')).toBeNull();
+  });
+
+  it('фільтри вакансії й етапу діють разом; рядок показує вакансію, етап і бал AI', async () => {
+    const { el, $, router, stable } = await setup([...read, 'recruiting.vacancy.read']);
+    api.searchCandidates.mockReturnValue(of({ items: [{ ...row('k3', null), activeApplications: 2, primaryApplication: { id: 'a', number: 1, stage: 'screening', stageName: 'Скринінг', stageEnteredAt: '', slaDueAt: null, isOverdue: true, vacancyId: 'v1', vacancyTitle: 'Агроном', version: 1, aiScore: 82 } }], nextCursor: null }) as never);
+    const pick = async (t: string, v: string) => { const s = $(t) as HTMLSelectElement; s.value = v; s.dispatchEvent(new Event('change')); await stable(); };
+    expect([...($('filter-vacancy') as HTMLSelectElement).options].map((o) => o.value)).toEqual(['', 'v1']);
+    await pick('filter-vacancy', 'v1');
+    await pick('filter-stage', 'screening');
+    expect(api.searchCandidates).toHaveBeenLastCalledWith({ body: expect.objectContaining({ filter: { vacancyIds: ['v1'], stages: ['screening'], applicationStatuses: ['active'] } }) });
+    expect(currentQuery(router).get('stage')).toBe('screening');
+    expect($('row-vacancy').textContent).toBe('Агроном');
+    expect($('row-more').textContent).toBe('+1');
+    expect($('row-stage').textContent).toBe('Скринінг');
+    expect($('row-overdue')).not.toBeNull();
+    expect($('row-score').textContent).toContain('82');
+    $('reset').click();
+    await stable();
+    expect(api.searchCandidates).toHaveBeenLastCalledWith({ body: expect.objectContaining({ filter: null }) });
+    expect(el.querySelector('[data-test=reset]')).toBeNull();
+    api.searchCandidates.mockReturnValue(of({ items: [row('k1', 12), row('k2', null)], nextCursor: null }));
   });
 
   it('пошук до 3 символів не надсилається: підказка', async () => {

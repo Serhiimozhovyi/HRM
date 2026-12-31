@@ -124,7 +124,8 @@ try {
   const manager = await login(browser, 'manager');
   await check('керівник: вкладка «Навчання»', async () => {
     await manager.goto(`${BASE}/manager`);
-    await manager.click('[data-test="tab-training"]');
+    await manager.click('[data-test="tab-growth"]');
+    await manager.click('[data-test="sub-training"]');
     must((await text(manager, 'tr-rows')).includes(TITLE), 'немає виду');
     must((await text(manager, 'tr-events')).includes('Навчальний клас'), 'немає заходу');
     await shot(manager, 'manager-training');

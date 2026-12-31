@@ -22,6 +22,11 @@ export const routes: Routes = [
         loadChildren: () => import('./modules/manager/manager.routes').then((m) => m.MANAGER_ROUTES),
       },
       {
+        path: 'people',
+        canActivate: [permissionGuard(PERMISSIONS.managerTeamRead)],
+        loadChildren: () => import('./modules/people/people.routes').then((m) => m.PEOPLE_ROUTES),
+      },
+      {
         path: 'recruiting/requisitions',
         canActivate: [permissionGuard(PERMISSIONS.requisitionRead)],
         loadChildren: () => import('./modules/recruiting/recruiting.routes').then((m) => m.RECRUITING_ROUTES),

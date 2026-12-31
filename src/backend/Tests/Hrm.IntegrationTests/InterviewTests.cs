@@ -150,7 +150,8 @@ public class InterviewTests(HrmFixture fx)
         slots.Select(x => KyivHour(x!)).ShouldNotContain(busyHour);
 
         // Зайнятий в Outlook час: 409 з причиною.
-        var free = slots.First(x => KyivHour(x!) != busyHour)!;
+        // День — не сьогодні: інакше зайнята година могла вже минути, і відповідь була б 400 «час у минулому», а не 409.
+        var free = slots.First(x => KyivHour(x!) != busyHour && x!["startsAt"]!.GetValue<DateTimeOffset>() > DateTimeOffset.UtcNow.AddDays(1))!;
         var day = free["startsAt"]!.GetValue<DateTimeOffset>();
         var clash = System.Text.Json.JsonSerializer.SerializeToNode(new { startsAt = day.AddHours(busyHour - KyivHour(free)), endsAt = day.AddHours(busyHour - KyivHour(free) + 1) })!;
         var refused = await recruiter.Post($"{Api}/applications/{application}/interviews", Body(clash, [s.ManagerUser.Id], place: null));

@@ -183,7 +183,6 @@ export class CommandPalette implements OnInit {
 
   private open(item: PaletteItem, newTab: boolean): void {
     if (newTab) { window.open(item.url, '_blank', 'noopener'); return; }
-    item.before?.();
     this.closed.emit();
     void this.router.navigateByUrl(item.url);
   }

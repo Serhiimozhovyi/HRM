@@ -114,7 +114,7 @@ internal sealed class SearchCandidatesHandler(
         _ => null
     };
 
-    /// <summary>Рядки списку: активні видимі найми кандидатів сторінки, основний найм — найближчий строк, а без строку — найновіший.</summary>
+    /// <summary>Рядки списку: активні видимі найми кандидатів сторінки, основний найм — той, що відповідає фільтру, далі найближчий строк, а без строку — найновіший.</summary>
     private async Task<List<CandidateRowDto>> ToItems(SearchPlan plan, List<CandidateSearchEngine.Row> rows, CancellationToken ct)
     {
         if (rows.Count == 0) return [];
@@ -133,7 +133,9 @@ internal sealed class SearchCandidatesHandler(
         return rows.Select(r =>
         {
             var active = byCandidate[r.Id].ToList();
-            var primary = active.OrderBy(a => a.SlaDueAt is null).ThenBy(a => a.SlaDueAt).ThenByDescending(a => a.Id).FirstOrDefault();
+            // За фільтром вакансії чи етапу показуємо саме той найм, через який кандидат потрапив у список.
+            var primary = active.OrderByDescending(a => (!plan.VacancyActive || plan.VacancyIds.Contains(a.VacancyId)) && (plan.Stages.Count == 0 || plan.Stages.Contains(a.StageCode)))
+                .ThenBy(a => a.SlaDueAt is null).ThenBy(a => a.SlaDueAt).ThenByDescending(a => a.Id).FirstOrDefault();
             return new CandidateRowDto(r.Id, r.Number, r.FullName, r.Email, r.Phones, r.City, sources.GetValueOrDefault(r.SourceId, ""),
                 r.CreatedAt, active.Count, r.NextDue,
                 primary is null ? null : new PrimaryApplicationDto(primary.Id, primary.Number, primary.VacancyId, primary.VacancyTitle, primary.StageCode,

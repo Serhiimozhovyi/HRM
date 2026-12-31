@@ -594,8 +594,11 @@ export type { PayrollReportVersionRequest } from './models/payroll-report-versio
 export type { PayrollRowDto } from './models/payroll-row-dto';
 export type { PayrollRowErrorDto } from './models/payroll-row-error-dto';
 export type { PendingRetentionDto } from './models/pending-retention-dto';
+export type { PersonAbsencesDto } from './models/person-absences-dto';
 export type { PersonalSheetDto } from './models/personal-sheet-dto';
+export type { PersonCardDto } from './models/person-card-dto';
 export type { PersonDto } from './models/person-dto';
+export type { PersonPlacementDto } from './models/person-placement-dto';
 export type { PlanActionDto } from './models/plan-action-dto';
 export type { PlanDto } from './models/plan-dto';
 export type { PlanSummaryDto } from './models/plan-summary-dto';
@@ -824,6 +827,7 @@ export type { UserRoleDto } from './models/user-role-dto';
 export type { VacanciesDto } from './models/vacancies-dto';
 export type { VacancyDetailDto } from './models/vacancy-detail-dto';
 export type { VacancyDto } from './models/vacancy-dto';
+export type { VacancyPipelineDto } from './models/vacancy-pipeline-dto';
 export type { VacancyRowDto } from './models/vacancy-row-dto';
 export type { VacancySummaryDto } from './models/vacancy-summary-dto';
 export type { VacancyTileDto } from './models/vacancy-tile-dto';
@@ -2055,6 +2059,8 @@ export type { GetManagerStaffing$Params as GetManagerStaffing$Params } from './f
 export { getManagerStaffing as getManagerStaffing } from './fn/manager-cabinet/get-manager-staffing';
 export type { GetManagerTeam$Params as GetManagerTeam$Params } from './fn/manager-cabinet/get-manager-team';
 export { getManagerTeam as getManagerTeam } from './fn/manager-cabinet/get-manager-team';
+export type { GetManagerPerson$Params as GetManagerPerson$Params } from './fn/manager-cabinet/get-manager-person';
+export { getManagerPerson as getManagerPerson } from './fn/manager-cabinet/get-manager-person';
 export type { GetManagerVacancies$Params as GetManagerVacancies$Params } from './fn/manager-cabinet/get-manager-vacancies';
 export { getManagerVacancies as getManagerVacancies } from './fn/manager-cabinet/get-manager-vacancies';
 export type { GetManagerNewcomers$Params as GetManagerNewcomers$Params } from './fn/manager-cabinet/get-manager-newcomers';

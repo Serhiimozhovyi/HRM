@@ -61,14 +61,18 @@ internal sealed class RecruitingActionSource(
                           && (allowed.Unrestricted || ids.Contains(a.DepartmentId))
                           && !db.Decisions.Any(d => d.ApplicationId == a.Id && d.CreatedBy == me && d.CreatedAt >= a.StageEnteredAt)
                     orderby a.SlaDueAt == null, a.SlaDueAt, a.Id
-                    select new { a.Id, v.Title, v.DepartmentName, a.SlaDueAt };
+                    select new { a.Id, v.Title, v.DepartmentName, a.SlaDueAt, a.CandidateId, a.DepartmentId, a.CreatedBy };
         var total = await query.CountAsync(ct);
         var overdue = await query.CountAsync(x => x.SlaDueAt != null && x.SlaDueAt < now, ct);
         var rows = await query.Take(max).ToListAsync(ct);
+        // Ім'я — лише там, де картка найму за посиланням відкриється саме цьому користувачеві (область, як у Visibility.Allows), а не за самою наявністю дозволу.
+        var readable = await scope.DepartmentIds(RecruitingPermissions.CandidateRead, ct);
+        var candidateIds = rows.Where(r => readable.Allows(r.DepartmentId) || (readable.Own && r.CreatedBy == me)).Select(r => r.CandidateId).Distinct().ToList();
+        var names = await db.Candidates.AsNoTracking().Where(c => candidateIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.FullName, ct);
         return (rows.Select(x => new PendingAction(
             $"{RecruitingActionKinds.ManagerDecision}:{x.Id}", ModuleName, RecruitingActionKinds.ManagerDecision,
             "Рішення по кандидату", x.Title, x.DepartmentName,
-            x.SlaDueAt is { } due ? ToKyivDate(due) : null, x.SlaDueAt is { } d && d < now, $"/recruiting/applications/{x.Id}")), total, overdue);
+            x.SlaDueAt is { } due ? ToKyivDate(due) : null, x.SlaDueAt is { } d && d < now, $"/recruiting/applications/{x.Id}", names.GetValueOrDefault(x.CandidateId))), total, overdue);
     }
 
     private async Task<(IEnumerable<PendingAction> Items, int Total, int Overdue)> RequisitionApprovals(Guid me, int max, CancellationToken ct)

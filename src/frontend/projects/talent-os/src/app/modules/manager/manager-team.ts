@@ -1,22 +1,24 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { ManagerCabinetService, ManagerTeamMemberDto, TeamDepartmentDto, VacantSlotDto } from 'api';
 import { UiCell, UiColumn, UiDataTable, UiEmptyState, UiFormField } from 'ui';
-import { HasPermissionDirective } from '../../core/auth/has-permission.directive';
+import { AuthService } from '../../core/auth/auth.service';
 import { KyivDatePipe } from '../../core/format/format.pipes';
+import { listState } from '../../core/list-state';
 import { PERMISSIONS } from '../../core/permissions';
-import { ABSENCE_STYLES, MANAGER_STYLES, ManagerScope, absenceKind, rate, years } from './manager-common';
+import { ABSENCE_STYLES, MANAGER_STYLES, ManagerScope, absenceKind, quiet, rate, years } from './manager-common';
 
 interface TreeRow { d: TeamDepartmentDto; depth: number }
 
 /**
  * «Команда»: ліворуч дерево підрозділів, праворуч люди (ПІБ, посада, підрозділ, дата прийому, стаж, «на адаптації»)
- * з пошуком за ПІБ і keyset-пагінацією («Показати ще»), нижче вакантні ставки.
+ * з пошуком за ПІБ і keyset-пагінацією («Показати ще»), нижче вакантні ставки. Рядок відкриває картку працівника; повернення
+ * з неї відновлює підрозділ, пошук і довжину списку. Той самий екран — довідник `/people` (`directory`): уся область без перемикача кабінету.
  */
 @Component({
   selector: 'app-manager-team',
-  imports: [TranslocoPipe, UiDataTable, UiCell, UiFormField, UiEmptyState, KyivDatePipe, RouterLink, HasPermissionDirective],
+  imports: [TranslocoPipe, UiDataTable, UiCell, UiFormField, UiEmptyState, KyivDatePipe, RouterLink],
   template: `
     <div class="layout">
       <aside class="card tree" data-test="team-tree" [attr.aria-label]="'manager.team.tree' | transloco">
@@ -41,16 +43,17 @@ interface TreeRow { d: TeamDepartmentDto; depth: number }
         <ui-data-table
           [caption]="'manager.team.people' | transloco" [columns]="columns" [rows]="people()" [hasMore]="nextCursor() !== null"
           [loading]="loading()" [emptyTitle]="'manager.team.empty' | transloco" [emptyDescription]="'manager.team.emptyText' | transloco"
-          [loadMoreLabel]="'manager.team.more' | transloco" [loadingLabel]="'app.loading' | transloco" (loadMore)="load(false)">
+          [loadMoreLabel]="'manager.team.more' | transloco" [loadingLabel]="'app.loading' | transloco"
+          [clickable]="true" rowKey="personId" (rowActivate)="open($any($event).personId)" (loadMore)="load(false)">
           <ng-template uiCell="fullName" let-row>
-            <strong data-test="person-name">{{ $any(row).fullName }}</strong>
+            <a class="name" [routerLink]="['/people', $any(row).personId]" (click)="$event.stopPropagation(); ls.opened($any(row).personId)" data-test="person-name">{{ $any(row).fullName }}</a>
             @if ($any(row).absence; as a) { <span class="chip abs" [class]="'chip abs k-' + absenceKind(a.kind)" data-test="absent-until">{{ 'manager.team.absentUntil' | transloco: { kind: ('manager.absenceKind.' + absenceKind(a.kind) | transloco), date: (a.until | kyivDate) } }}</span> }
             @if ($any(row).onAdaptation) { <span class="chip warn" data-test="on-adaptation">{{ 'manager.team.onAdaptation' | transloco }}</span> }
           </ng-template>
           <ng-template uiCell="startDate" let-row>{{ $any(row).startDate | kyivDate }}</ng-template>
           <ng-template uiCell="tenureYears" let-row>{{ years($any(row).tenureYears) }}</ng-template>
           <ng-template uiCell="actions" let-row>
-            <a *hasPermission="perms.hrRequestCreate" routerLink="/hr-requests/new" [queryParams]="{ personId: $any(row).personId, search: $any(row).fullName }" data-test="hr-request-for">{{ 'manager.team.hrRequest' | transloco }}</a>
+            <a routerLink="/hr-requests/new" [queryParams]="{ personId: $any(row).personId, search: $any(row).fullName }" (click)="$event.stopPropagation()" data-test="hr-request-for">{{ 'manager.team.hrRequest' | transloco }}</a>
           </ng-template>
         </ui-data-table>
 
@@ -79,6 +82,7 @@ interface TreeRow { d: TeamDepartmentDto; depth: number }
   `,
   styles: `${MANAGER_STYLES}${ABSENCE_STYLES}
     .chip.abs { background: color-mix(in srgb, var(--abs) 14%, var(--ui-bg)); color: var(--abs); margin-left: 6px; }
+    .name { color: var(--ui-ink); font-weight: 600; text-decoration: none; } .name:hover { color: var(--ui-acc); text-decoration: underline; }
     .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; }
     .tree { gap: 2px; }
     .tree h2 { margin-bottom: 6px; }
@@ -89,13 +93,16 @@ interface TreeRow { d: TeamDepartmentDto; depth: number }
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ManagerTeam {
+  /** Довідник: область користувача цілком, підрозділ кабінету не застосовується. */
+  readonly directory = input(false);
   private readonly api = inject(ManagerCabinetService);
+  private readonly router = inject(Router);
+  private readonly auth = inject(AuthService);
   private readonly i18n = inject(TranslocoService);
   private readonly scope = inject(ManagerScope);
   protected readonly absenceKind = absenceKind;
   protected readonly years = years;
   protected readonly rate = rate;
-  protected readonly perms = PERMISSIONS;
 
   protected readonly people = signal<ManagerTeamMemberDto[]>([]);
   protected readonly vacant = signal<VacantSlotDto[]>([]);
@@ -103,8 +110,10 @@ export class ManagerTeam {
   protected readonly nextCursor = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly failed = signal(false);
-  protected readonly query = signal('');
-  protected readonly nodeId = signal<string | null>(null);
+  /** Підрозділ дерева й довжина списку — в адресі; пошук за ПІБ — лише в пам'яті вкладки. */
+  protected readonly ls = listState('people');
+  protected readonly query = signal(this.ls.text('q'));
+  protected readonly nodeId = computed(() => this.ls.v('node') || null);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   private seq = 0;
 
@@ -116,7 +125,7 @@ export class ManagerTeam {
       { key: 'departmentName', header: t('department') },
       { key: 'startDate', header: t('start'), mono: true },
       { key: 'tenureYears', header: t('tenure'), mono: true },
-      { key: 'actions', header: t('actions') },
+      ...(this.auth.hasPermission(PERMISSIONS.hrRequestCreate) ? [{ key: 'actions', header: t('actions') }] : []),
     ];
   })();
 
@@ -140,27 +149,33 @@ export class ManagerTeam {
   });
 
   constructor() {
+    let first = true;
     effect(() => {
-      this.scope.departmentId();
-      // Людину обрали в пошуку Ctrl+K: список одразу відфільтровано за нею.
-      const person = this.scope.findPerson();
+      if (!this.directory()) this.scope.departmentId();
       untracked(() => {
-        if (person) { this.query.set(person.name); this.scope.findPerson.set(null); }
-        this.nodeId.set(null);
+        // Перше завантаження бере вузол з адреси; інший підрозділ кабінету скидає вибраний вузол.
+        if (!first) void this.ls.set({ node: '' });
+        first = false;
         this.load(true);
       });
     });
   }
 
   protected selectNode(id: string | null): void {
-    this.nodeId.set(id);
+    void this.ls.set({ node: id });
     this.load(true);
+  }
+
+  protected open(personId: string): void {
+    this.ls.opened(personId);
+    void this.router.navigate(['/people', personId]);
   }
 
   protected onSearch(v: string): void {
     this.query.set(v);
+    this.ls.setText('q', v);
     if (this.searchTimer) clearTimeout(this.searchTimer);
-    this.searchTimer = setTimeout(() => this.load(true), 300);
+    this.searchTimer = setTimeout(() => { void this.ls.set({}); this.load(true); }, 300);
   }
 
   /** Keyset: `reset` — з першої сторінки (змінено підрозділ чи пошук); інакше — наступна за курсором. */
@@ -172,7 +187,7 @@ export class ManagerTeam {
     const node = this.nodeId();
     const q = this.query().trim();
     this.api.getManagerTeam({
-      departmentId: node ?? this.scope.departmentId() ?? undefined,
+      departmentId: node ?? this.areaId() ?? undefined,
       q: q || undefined,
       cursor: reset ? undefined : (this.nextCursor() ?? undefined),
     }).subscribe({
@@ -182,9 +197,18 @@ export class ManagerTeam {
         this.nextCursor.set(t.nextCursor ?? null);
         if (reset) this.vacant.set(t.vacantSlots);
         if (reset && node === null) this.departments.set(t.departments); // дерево лишається повним, поки обрано вузол
+        else if (this.departments().length === 0) this.loadTree();
         this.loading.set(false);
+        if (this.ls.pageLoaded(reset, !!t.nextCursor)) this.load(false);
       },
       error: () => { if (seq === this.seq) { this.loading.set(false); this.failed.set(true); } },
     });
+  }
+
+  private areaId(): string | null { return this.directory() ? null : this.scope.departmentId(); }
+
+  /** Вузол узято з адреси, тож відповідь містить лише його: дерево всієї області читаємо окремо. */
+  private loadTree(): void {
+    this.api.getManagerTeam({ departmentId: this.areaId() ?? undefined }, quiet()).subscribe({ next: (t) => this.departments.set(t.departments), error: () => undefined });
   }
 }

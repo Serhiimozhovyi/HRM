@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { DeadlineDto, DeadlinesDto, ManagerCabinetService } from 'api';
 import { UiEmptyState, UiFormField } from 'ui';
@@ -11,7 +12,7 @@ const HORIZONS = [7, 14, 30, 60, 90];
 /** Таблиця строків (ПІБ, вид строку, дата); без виду відсутності: «вихід з довгої відсутності» не розкриває її вид. */
 @Component({
   selector: 'app-deadline-table',
-  imports: [TranslocoPipe, KyivDatePipe],
+  imports: [TranslocoPipe, KyivDatePipe, RouterLink],
   template: `
     <table class="t" data-test="deadline-table">
       <thead>
@@ -28,7 +29,7 @@ const HORIZONS = [7, 14, 30, 60, 90];
           <tr data-test="deadline-row" [attr.data-kind]="r.kind">
             <td class="mono">{{ r.date | kyivDate }}</td>
             <td>{{ 'manager.deadlines.kind.' + r.kind | transloco }}</td>
-            <td><strong data-test="deadline-name">{{ r.fullName }}</strong></td>
+            <td>@if (r.personId) { <a [routerLink]="['/people', r.personId]" data-test="deadline-name">{{ r.fullName }}</a> } @else { <strong data-test="deadline-name">{{ r.fullName }}</strong> }</td>
             <td>{{ r.positionName }}</td>
             @if (!compact()) { <td>{{ r.departmentName }}</td> }
           </tr>

@@ -91,6 +91,23 @@ public sealed record VacantSlotDto(Guid DepartmentId, string DepartmentName, Gui
 public sealed record TeamDto(
     IReadOnlyList<TeamDepartmentDto> Departments, IReadOnlyList<ManagerTeamMemberDto> People, string? NextCursor, IReadOnlyList<VacantSlotDto> VacantSlots);
 
+/// <summary>Місце роботи особи в підрозділах області (чинне чи минуле), з копії 1С. Без окладу.</summary>
+public sealed record PersonPlacementDto(string DepartmentName, string PositionName, DateOnly StartDate, DateOnly? EndDate);
+
+/// <summary>Відсутності особи за [<see cref="From"/>, <see cref="To"/>] і залишок щорічної відпустки. Лише з <c>manager.absence.read</c>.</summary>
+public sealed record PersonAbsencesDto(
+    DateOnly From, DateOnly To, IReadOnlyList<AbsenceIntervalDto> Intervals, decimal? AnnualDaysLeft, DateOnly? BalanceAsOf, bool BalanceWarn);
+
+/// <summary>
+/// Картка працівника: те саме, що рядок «Команди», плюс шлях підрозділу, керівник, місця роботи в області, строки, відсутності (за дозволом) і
+/// посилання на справи прийому й звільнення (за дозволами цих справ). Без контактів, окладу й військового обліку.
+/// </summary>
+public sealed record PersonCardDto(
+    Guid PersonId, string FullName, Guid DepartmentId, IReadOnlyList<string> DepartmentPath, string PositionName, string? HeadName,
+    DateOnly StartDate, DateOnly CompanyStartDate, decimal? TenureYears, decimal? PositionYears, TeamAbsenceMarkDto? Absence,
+    IReadOnlyList<PersonPlacementDto> Placements, IReadOnlyList<DeadlineDto> Deadlines, PersonAbsencesDto? Absences,
+    Guid? OnboardingCaseId, Guid? ExitCaseId, DataFreshnessDto DataFreshness);
+
 public sealed record FunnelStageDto(string Code, string Name, int SortOrder, int Count);
 
 public sealed record VacancyRowDto(
@@ -107,7 +124,8 @@ public sealed record NewcomerRowDto(
 public sealed record NewcomersDto(IReadOnlyList<NewcomerRowDto> Items);
 
 public sealed record InboxItemDto(
-    string Key, string Module, string Kind, string Title, string Subject, string? DepartmentName, DateOnly? DueOn, bool Overdue, string Link);
+    string Key, string Module, string Kind, string Title, string Subject, string? DepartmentName, DateOnly? DueOn, bool Overdue, string Link,
+    string? PersonName = null);
 
 public sealed record InboxModuleDto(string Module, int Count);
 

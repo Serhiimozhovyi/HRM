@@ -37,7 +37,7 @@ export interface InboxReview { key: string; id: string; title: string; subject: 
               <strong>{{ kindLabel(it) }}</strong>
               <div class="mute small">{{ 'manager.module.' + moduleKey(it) | transloco }}</div>
             </td>
-            <td>{{ it.subject }}</td>
+            <td>@if (it.personName) { <strong data-test="inbox-person">{{ it.personName }}</strong><div class="mute small">{{ it.subject }}</div> } @else { {{ it.subject }} }</td>
             <td>{{ it.departmentName ?? '—' }}</td>
             <td class="mono">
               {{ it.dueOn ? (it.dueOn | kyivDate) : '—' }}
@@ -45,7 +45,7 @@ export interface InboxReview { key: string; id: string; title: string; subject: 
             </td>
             <td>
               @if (hrId(it); as rid) {
-                <button type="button" class="linkbtn" aria-haspopup="dialog" (click)="review.emit({ key: it.key, id: rid, title: kindLabel(it), subject: it.subject })" [attr.data-key]="it.key" data-test="inbox-review">{{ 'hrRequests.panel.review' | transloco }}</button>
+                <button type="button" class="linkbtn" aria-haspopup="dialog" (click)="review.emit({ key: it.key, id: rid, title: kindLabel(it), subject: it.personName ? it.personName + ' · ' + it.subject : it.subject })" [attr.data-key]="it.key" data-test="inbox-review">{{ 'hrRequests.panel.review' | transloco }}</button>
               }
               @switch (target(it).state) {
                 @case ('open') { <a [routerLink]="link(it)" data-test="inbox-open">{{ openLabel(it) }}</a> }

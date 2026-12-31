@@ -22,6 +22,8 @@ import { getManagerNewcomers } from '../fn/manager-cabinet/get-manager-newcomers
 import { GetManagerNewcomers$Params } from '../fn/manager-cabinet/get-manager-newcomers';
 import { getManagerPeople } from '../fn/manager-cabinet/get-manager-people';
 import { GetManagerPeople$Params } from '../fn/manager-cabinet/get-manager-people';
+import { getManagerPerson } from '../fn/manager-cabinet/get-manager-person';
+import { GetManagerPerson$Params } from '../fn/manager-cabinet/get-manager-person';
 import { getManagerRisks } from '../fn/manager-cabinet/get-manager-risks';
 import { GetManagerRisks$Params } from '../fn/manager-cabinet/get-manager-risks';
 import { getManagerScope } from '../fn/manager-cabinet/get-manager-scope';
@@ -37,6 +39,7 @@ import { GetManagerVacancies$Params } from '../fn/manager-cabinet/get-manager-va
 import { InboxDto } from '../models/inbox-dto';
 import { ManagerPeopleDto } from '../models/manager-people-dto';
 import { NewcomersDto } from '../models/newcomers-dto';
+import { PersonCardDto } from '../models/person-card-dto';
 import { RisksDto } from '../models/risks-dto';
 import { ScopeDto } from '../models/scope-dto';
 import { StaffingDto } from '../models/staffing-dto';
@@ -155,6 +158,33 @@ export class ManagerCabinetService extends BaseService {
     const resp = this.getManagerTeam$Response(params, context);
     return resp.pipe(
       map((r: StrictHttpResponse<TeamDto>): TeamDto => r.body)
+    );
+  }
+
+  /** Path part for operation `getManagerPerson()` */
+  static readonly GetManagerPersonPath = '/api/v1/manager/team/{personId}';
+
+  /**
+   * This method provides access to the full `HttpResponse`, allowing access to response headers.
+   * To access only the response body, use `getManagerPerson()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getManagerPerson$Response(params: GetManagerPerson$Params, context?: HttpContext): Observable<StrictHttpResponse<PersonCardDto>> {
+    const obs = getManagerPerson(this.http, this.rootUrl, params, context);
+    return obs;
+  }
+
+  /**
+   * This method provides access only to the response body.
+   * To access the full response (for headers, for example), `getManagerPerson$Response()` instead.
+   *
+   * This method doesn't expect any request body.
+   */
+  getManagerPerson(params: GetManagerPerson$Params, context?: HttpContext): Observable<PersonCardDto> {
+    const resp = this.getManagerPerson$Response(params, context);
+    return resp.pipe(
+      map((r: StrictHttpResponse<PersonCardDto>): PersonCardDto => r.body)
     );
   }
 

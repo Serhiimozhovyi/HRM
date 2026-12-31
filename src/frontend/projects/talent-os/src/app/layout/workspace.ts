@@ -20,6 +20,7 @@ const KINDS: readonly RecordKind[] = [
   kind('/recruiting/vacancies', 'briefcase'),
   kind('/recruiting/applications', 'user-check', '/recruiting/candidates'),
   kind('/recruiting/candidates', 'users'),
+  kind('/people', 'user-check'),
   kind('/recruiting/requisitions', 'file-pen'),
   kind('/recruiting/offers', 'file-check', '/manager/inbox'),
   kind('/onboarding/templates', 'layout-template'),

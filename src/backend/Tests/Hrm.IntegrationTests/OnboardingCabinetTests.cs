@@ -162,6 +162,15 @@ public partial class OnboardingTests
         var managerItem = (await h.S.Manager.GetJson($"{Cabinet}/inbox"))["items"]!.AsArray()
             .Single(i => i!["key"]!.GetValue<string>() == $"onboarding.task:{ids[1]}")!;
         managerItem["link"]!.GetValue<string>().ShouldBe($"/onboarding/{h.Case}");
+        managerItem["personName"]!.GetValue<string>().ShouldBe(await fx.Sql<string>($"select newcomer_name as \"Value\" from onboard.onboarding_case where id = '{h.Case}'"));
+
+        // Наставник без права на картки справ потрапляє на «Мої підопічні», а не на закриту сторінку.
+        var mentor = await fx.CreateUser("employee", ScopeKind.Own, null);
+        await fx.Exec($"update onboard.onboarding_case set mentor_user_id = '{mentor.Id}' where id = '{h.Case}'");
+        await fx.Exec($"update onboard.case_task set assignee_user_id = '{mentor.Id}' where id = '{ids[0]}'");
+        var mentorItem = (await fx.ClientFor(mentor).GetJson($"{Cabinet}/inbox"))["items"]!.AsArray()
+            .Single(i => i!["key"]!.GetValue<string>() == $"onboarding.task:{ids[0]}")!;
+        mentorItem["link"]!.GetValue<string>().ShouldBe("/my/mentees");
     }
 
     [Fact]

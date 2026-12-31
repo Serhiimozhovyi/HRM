@@ -263,6 +263,9 @@ public interface IOrgOverview
     Task<EmployeePage> ListEmployees(
         IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, string? query, string? cursor, int take, CancellationToken ct = default);
 
+    /// <summary>Той самий рядок, що в <see cref="ListEmployees"/>, для однієї особи; <c>null</c> — чинних трудових відносин у підрозділах немає.</summary>
+    Task<EmployeeRow?> GetEmployee(Guid personId, IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, CancellationToken ct = default);
+
     Task<TenureStats> GetTenure(IReadOnlyCollection<Guid> departmentIds, DateOnly asOf, CancellationToken ct = default);
 
     Task<TurnoverStats> GetTurnover(

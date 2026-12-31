@@ -49,6 +49,22 @@ public class CandidateSearchTests(HrmFixture fx)
         return await client.Read<JsonNode>(response);
     }
 
+    [Fact]
+    public async Task Filter_by_vacancy_makes_the_matching_application_primary()
+    {
+        var s = await Slice1Scenario.Create(fx);
+        var (first, second) = (await s.OpenVacancy(), await s.OpenVacancy());
+        var candidate = (await Create(s.RecruiterEast, $"Двічі Поданий{s.Tag}"))["id"]!.GetValue<Guid>();
+        await s.Apply(s.RecruiterEast, first, candidate);
+        await s.Apply(s.RecruiterEast, second, candidate);
+        foreach (var vacancy in new[] { first, second })
+        {
+            var row = (await s.RecruiterEast.Search(new { filter = new { vacancyIds = new[] { vacancy } } }))["items"]!.AsArray().Single()!;
+            row["primaryApplication"]!["vacancyId"]!.GetValue<Guid>().ShouldBe(vacancy);
+            row["activeApplications"]!.GetValue<int>().ShouldBe(2);
+        }
+    }
+
     // ---- Номери й індекси ----
 
     [Fact]

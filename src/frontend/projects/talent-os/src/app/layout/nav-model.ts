@@ -29,7 +29,7 @@ export const NAV_ALIASES: Readonly<Record<string, string>> = { '/me/idp': '/me/l
 
 /** Другі клавіші переходів «G, потім …» (фізичні клавіші, тож працюють і в українській розкладці). */
 export const GO_KEYS: Readonly<Record<string, string>> = {
-  home: 'KeyH', inbox: 'KeyI', requisitions: 'KeyR', vacancies: 'KeyV', candidates: 'KeyC', onboarding: 'KeyO', offboarding: 'KeyE',
+  home: 'KeyH', inbox: 'KeyI', staffList: 'KeyL', requisitions: 'KeyR', vacancies: 'KeyV', candidates: 'KeyC', onboarding: 'KeyO', offboarding: 'KeyE',
   hrRequests: 'KeyQ', events: 'KeyK', manager: 'KeyM', development: 'KeyD', psychology: 'KeyP', military: 'KeyB', veterans: 'KeyW', hrMetrics: 'KeyA',
 };
 
@@ -117,6 +117,7 @@ export class NavModel {
         it(has(P.militaryRead), 'military', 'shield', '/military'),
       ),
       g('people',
+        it(!this.manager.off() && has(P.managerCabinetRead) && has(P.managerTeamRead), 'staffList', 'users', '/people'),
         it(!this.manager.off() && has(P.managerCabinetRead), 'manager', 'network', '/manager'),
         it(this.hrRequests.moduleOn() && has(P.hrRequestRead), 'hrRequests', 'clipboard-list', '/hr-requests'),
         // Ті самі дозволи, що й у guard маршруту /development; із самим читанням заходів пункт веде одразу на «Заходи».
